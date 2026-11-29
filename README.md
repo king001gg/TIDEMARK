@@ -5,16 +5,12 @@
 <h1 align="center">TIDEMARK-《潮痕》</h1>
 
 <p align="center">
-  <b>简体中文</b> · <a href="README.en.md">English</a>
-</p>
-
-<p align="center">
   一款原创的《斯普拉遁》风格 4v4 涂地射击游戏，直接在浏览器中运行。<br>
   涂满地面，在自己的墨水里潜游，用涂地面积压过对手。
 </p>
 
 <p align="center">
-  <a href="https://inkwave-aah.pages.dev"><b>▶ 立即游玩</b></a> ·
+  <a href="https://king001gg.github.io/TIDEMARK/"><b>▶ 立即游玩</b></a> ·
   <a href="#操作">操作</a> ·
   <a href="#本地运行">本地运行</a> ·
   <a href="#实现原理">实现原理</a> ·
@@ -22,7 +18,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jaydendavisnc/inkwave/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/jaydendavisnc/inkwave/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/king001gg/TIDEMARK/actions/workflows/deploy.yml"><img alt="Deploy" src="https://github.com/king001gg/TIDEMARK/actions/workflows/deploy.yml/badge.svg"></a>
   <img alt="three.js r186" src="https://img.shields.io/badge/three.js-r186-000000?logo=three.js&logoColor=white">
   <img alt="无需构建" src="https://img.shields.io/badge/build-none%20needed-2ea44f">
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
@@ -67,8 +63,8 @@
 本项目没有构建步骤。任何静态文件服务器都可以；自带的服务器还会向局域网提供服务，并发送 no-cache 响应头，确保模块更新永远不会读到旧版本。
 
 ```bash
-git clone https://github.com/jaydendavisnc/inkwave.git
-cd inkwave
+git clone https://github.com/king001gg/TIDEMARK.git
+cd TIDEMARK
 npm start        # http://localhost:8490
 ```
 

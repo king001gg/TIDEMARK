@@ -1,5 +1,5 @@
 {
-  "name": "inkwave",
+  "name": "tidemark",
   "version": "1.0.0",
   "description": "TIDEMARK-《潮痕》 — an original Splatoon-style 4v4 turf-war shooter for the browser, built on three.js.",
   "scripts": {
@@ -27,12 +27,12 @@
   "devDependencies": {
     "puppeteer-core": "^25.12.0"
   },
-  "homepage": "https://inkwave-aah.pages.dev",
+  "homepage": "https://king001gg.github.io/TIDEMARK/",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jaydendavisnc/inkwave.git"
+    "url": "https://github.com/king001gg/TIDEMARK.git"
   },
   "bugs": {
-    "url": "https://github.com/jaydendavisnc/inkwave/issues"
+    "url": "https://github.com/king001gg/TIDEMARK/issues"
   }
 }
