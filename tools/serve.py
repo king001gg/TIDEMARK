@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""INKWAVE dev/LAN server: static files from the repo root on 0.0.0.0 (reachable from other machines on the network).
+"""TIDEMARK 开发/局域网服务器：从仓库根目录提供静态文件，监听 0.0.0.0（局域网内其他机器可访问）。
 
-Every response carries `Cache-Control: no-cache`, so browsers revalidate each module on load (cheap 304s via
-Last-Modified) and can never mix a fresh main.js with a stale cached module — plain `python -m http.server` sends no
-cache headers and browsers apply heuristic caching to ES modules.
+每个响应都带有 `Cache-Control: no-cache`，因此浏览器每次加载模块都会重新验证（通过 Last-Modified
+完成开销很小的 304），绝不会把新的 main.js 与过期的缓存模块混用——而普通的 `python -m http.server`
+不发送缓存头，浏览器会对 ES 模块应用启发式缓存。
 
-usage: python3 tools/serve.py [port=8490] [--dir <root>]
+用法：python3 tools/serve.py [port=8490] [--dir <root>]
 """
 import http.server
 import os
@@ -28,7 +28,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-cache')
         super().end_headers()
 
-    def log_message(self, fmt, *args):   # quiet: only errors
+    def log_message(self, fmt, *args):   # 安静模式：仅输出错误
         if args and str(args[1] if len(args) > 1 else '').startswith(('4', '5')):
             super().log_message(fmt, *args)
 
@@ -38,14 +38,14 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
 
     def handle_error(self, request, client_address):
-        # a browser cancelling a download (tab closed, reload) is normal — don't print a traceback for it
+        # 浏览器取消下载（关闭标签页、刷新）是正常现象——不要为此输出 traceback
         import sys as _s
         if isinstance(_s.exc_info()[1], (BrokenPipeError, ConnectionResetError)):
             return
         super().handle_error(request, client_address)
 
     def server_bind(self):
-        # dual-stack: IPv6 + IPv4 on one socket, so both http://localhost and http://<lan-ip> work
+        # 双栈：在同一个套接字上同时支持 IPv6 + IPv4，因此 http://localhost 和 http://<局域网 IP> 都可访问
         try:
             self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
         except (AttributeError, OSError):
@@ -67,7 +67,7 @@ def lan_ips():
 
 if __name__ == '__main__':
     httpd = Server(('::', port), partial(Handler, directory=root))
-    print(f'INKWAVE serving {root}')
+    print(f'TIDEMARK serving {root}')
     print(f'  this machine : http://localhost:{port}')
     for ip in lan_ips():
         print(f'  your network : http://{ip}:{port}')

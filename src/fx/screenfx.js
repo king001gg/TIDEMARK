@@ -1,17 +1,17 @@
-// INKWAVE — screen FX. One full-screen composite pass inserted after the grade pass, before OutputPass
-// (linear HDR), plus a GPU "lens ink" field: glossy metaball ink blobs on the camera lens that splat, drip and slide.
+// TIDEMARK — 屏幕特效。一条全屏合成通道，插在调色通道之后、OutputPass 之前
+// （线性 HDR），外加一个 GPU “镜头墨水”场：镜头上的光泽元球墨团，会溅开、滴落、滑移。
 //
-//   const sfx = new ScreenFX(R, G)      // R = core/renderer.js wrapper; installs itself with R.setExtraPass()
-//   sfx.update(dt, game)                // every frame (main.js), before the composer renders
-//   sfx.test(name, opts)                // debug/audit triggers: 'splat' 'water' 'flood' 'reveal' 'blast' 'jump' 'land' …
+//   const sfx = new ScreenFX(R, G)      // R = core/renderer.js 封装；通过 R.setExtraPass() 自行安装
+//   sfx.update(dt, game)                // 每帧（main.js），在合成器渲染之前
+//   sfx.test(name, opts)                // 调试/审计触发器：'splat' 'water' 'flood' 'reveal' 'blast' 'jump' 'land' …
 //
-// Effects (all event/state driven, idle cost = zero because the pass disables itself):
-//   lens ink splats (enemy hits, stepping in enemy ink, storm rain, sea water) · enemy-ink edge goo · low-HP heartbeat
-//   vignette · hit chromatic kick + zoom punch · explosion/slam radial blur + shock ring + chroma pulse · swim speed
-//   streaks + lens stretch + submerged ripple · super-jump charge glow, launch whiteout, flight streaks, landing punch ·
-//   special aura · kill-confirm edge flash · spawn shimmer · charger focus tunnel · splatted ink flood + respawn iris
-//   reveal · GO pop · final-10 s urgency pulse · time's-up freeze.
-// Respects settings.cameraShake + prefers-reduced-motion for the intense ones (blur, chroma, punch, streaks, flash).
+// 效果（全部由事件/状态驱动，空闲零开销，因为该通道会自行禁用）：
+//   镜头墨溅（被敌方击中、踩到敌方墨水、暴风雨、海水）· 敌方墨水边缘黏稠物 · 低血量心跳
+//   暗角 · 受击色差冲击 + 缩放推镜 · 爆炸/重砸径向模糊 + 冲击环 + 色差脉冲 · 游速
+//   拖影 + 镜头拉伸 + 水下波纹 · 超级跳蓄力辉光、起跳白屏、飞行拖影、落地冲击 ·
+//   特殊武器光环 · 击倒确认边缘闪光 · 出生微光 · 蓄能枪聚焦隧道 · 被击倒墨水淹没 + 重生光圈
+//   揭幕 · GO 弹出 · 最后 10 秒紧迫脉冲 · 时间到定格。
+// 对高强度效果（模糊、色差、推镜、拖影、闪光）遵守 settings.cameraShake 与 prefers-reduced-motion。
 import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { on, G as CTX, clamp, damp, lerp } from '../core/ctx.js';
@@ -29,7 +29,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const RM_Q = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 const reducedMotion = () => !!(RM_Q && RM_Q.matches);
 
-// ------------------------------------------------------------------------------------------------ composite shader
+// ------------------------------------------------------------------------------------------------ 合成着色器
 const VERT = /* glsl */`varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
 const FRAG = /* glsl */`
@@ -80,28 +80,28 @@ const FRAG = /* glsl */`
   }
   float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
 
-  // distance (in screen-height units) to the nearest screen edge, with rounded inner corners
+  // 到最近屏幕边缘的距离（以屏幕高度为单位），内角为圆角
   float edgeD(vec2 uv) {
     vec2 p = uv * vec2(uAspect, 1.0);
     float dx = min(p.x, uAspect - p.x), dy = min(p.y, 1.0 - p.y);
     const float k = 16.0;
     return -log(exp(-k * dx) + exp(-k * dy)) / k;
   }
-  // gooey ink band hugging the screen edges: > 0 inside the ink
+  // 紧贴屏幕边缘的黏稠墨水带：墨水内部为 > 0
   float gooBand(vec2 uv, float width, float wob, float seed) {
     vec2 p = uv * vec2(uAspect, 1.0);
     float n = fbm(p * 3.2 + vec2(seed, uTime * 0.12)) - 0.44;
     float n2 = vnoise(p * 10.0 + vec2(uTime * 0.25, seed * 1.7)) - 0.5;
     return width * (1.0 + n * wob * 2.2 + n2 * wob * 0.7) - edgeD(uv);
   }
-  // ink drips hanging from the top edge: > 0 inside
+  // 从上边缘垂挂的墨滴：内部为 > 0
   float drips(vec2 uv, float len, float seed, float top) {
     const float N = 19.0;
     float x = uv.x * N;
     float id = floor(x);
     float h = hash12(vec2(id, seed));
     float h2 = hash12(vec2(id, seed + 7.3));
-    float fx = (fract(x) - 0.5 - (h2 - 0.5) * 0.5) / N * uAspect;   // horizontal distance, height units
+    float fx = (fract(x) - 0.5 - (h2 - 0.5) * 0.5) / N * uAspect;   // 水平距离，以屏幕高度为单位
     float L = len * (0.12 + 0.88 * h * h) * (0.9 + 0.1 * sin(uTime * (0.7 + h) + h * 6.28));
     float y = 1.0 - uv.y - top;
     if (y < -0.02) return -1.0;
@@ -113,7 +113,7 @@ const FRAG = /* glsl */`
     float d = length(vec2(fx, max(y - L, 0.0))) - rad;
     return -d;
   }
-  // glossy wet-ink shading for a surface with normal n
+  // 法线为 n 的表面的亮泽湿墨着色
   vec3 inkShade(vec3 inkCol, vec3 behind, vec3 n, float thick) {
     vec3 L = normalize(vec3(-0.42, 0.62, 0.66));
     float ndl = clamp(dot(n, L), 0.0, 1.0);
@@ -137,7 +137,7 @@ const FRAG = /* glsl */`
     vec2 q = c0 * vec2(uAspect, 1.0);
     float r = length(q);
 
-    // ---------------------------------------------------------------- geometric distortion
+    // ---------------------------------------------------------------- 几何畸变
     uv = uPunchPos + (uv - uPunchPos) * (1.0 - uPunch);
     if (uStretch > 0.0001) { vec2 d = uv - 0.5; vec2 da = d * vec2(uAspect, 1.0); uv = 0.5 + d * (1.0 - uStretch * dot(da, da)); }
     if (uSwim.a > 0.001) uv += vec2(sin(uv.y * 37.0 + uTime * 2.6) + 0.5 * sin(uv.y * 71.0 - uTime * 3.3), cos(uv.x * 29.0 + uTime * 2.1)) * 0.0011 * uSwim.a;
@@ -148,7 +148,7 @@ const FRAG = /* glsl */`
       uv -= (bd / max(bl, 1e-4)) / vec2(uAspect, 1.0) * ring * 0.028 * uBlast;
     }
 
-    // ---------------------------------------------------------------- sampling: radial blurs + chromatic split
+    // ---------------------------------------------------------------- 采样：径向模糊 + 色散分离
     float edgeW = smoothstep(0.22, 0.95, r);
     vec2 blurDir = (vec2(0.5) - uv) * (uSpeed * 0.055 * edgeW) + (uBlastPos - uv) * (uBlast * 0.05);
     vec2 ca = c0 * uChroma * 0.011 * (0.35 + r);
@@ -164,7 +164,7 @@ const FRAG = /* glsl */`
       col = sceneTap(uv, ca);
     }
 
-    // ---------------------------------------------------------------- grading-type adjustments
+    // ---------------------------------------------------------------- 调色类调整
     float l0 = luma(col);
     col = max(mix(vec3(l0), col, uSat * (1.0 - uDesat)), 0.0);
     if (uFocus > 0.001) {
@@ -173,7 +173,7 @@ const FRAG = /* glsl */`
       col += uCharge.rgb * exp(-abs(r - mix(0.95, 0.3, uCharge.a)) * 40.0) * uCharge.a * 0.35 * step(0.01, uCharge.a);
     }
 
-    // ---------------------------------------------------------------- speed streaks
+    // ---------------------------------------------------------------- 速度拖影
     if (uSpeed > 0.001) {
       float ang = atan(q.y, q.x);
       float a = ang / 6.28318 * 96.0;
@@ -188,7 +188,7 @@ const FRAG = /* glsl */`
       col += uSpeedTint * s * 1.3;
     }
 
-    // ---------------------------------------------------------------- swim: submerged tint + caustic glints
+    // ---------------------------------------------------------------- 游泳：水下色调 + 焦散闪光
     if (uSwim.a > 0.001) {
       float v = smoothstep(0.35, 1.05, r);
       col = mix(col, col * (0.55 + uSwim.rgb * 0.9), v * 0.45 * uSwim.a);
@@ -196,20 +196,20 @@ const FRAG = /* glsl */`
       col += uSwim.rgb * pow(cst, 3.0) * 1.6 * uSwim.a * v;
     }
 
-    // ---------------------------------------------------------------- low HP heartbeat vignette
+    // ---------------------------------------------------------------- 低生命值心跳暗角
     if (uHeart.a > 0.001 || uHurt > 0.001) {
       float v = smoothstep(0.42, 1.08, r + (fbm(q * 2.6 + uTime * 0.08) - 0.44) * 0.18);
       float k = clamp(v * (uHurt * 0.5 + uHeart.a * 0.65), 0.0, 0.9);
       col = mix(col, col * 0.3 + uHeart.rgb * (0.12 + 0.22 * uHeart.a), k);
     }
 
-    // ---------------------------------------------------------------- final-seconds urgency
+    // ---------------------------------------------------------------- 最后几秒的紧迫感
     if (uUrgency.a > 0.001) {
       float v = smoothstep(0.5, 1.12, r);
       col = mix(col, col * vec3(1.1, 0.78, 0.72) + uUrgency.rgb * 0.2, v * uUrgency.a);
     }
 
-    // ---------------------------------------------------------------- special aura / super-jump charge / kill flash / spawn shimmer
+    // ---------------------------------------------------------------- 特殊武器光环 / 超级跳跃蓄力 / 击倒闪光 / 出生点微光
     if (uAura.a > 0.001) {
       float e = edgeD(vUv);
       float ang = atan(q.y, q.x);
@@ -227,13 +227,13 @@ const FRAG = /* glsl */`
       col += uShimmer.rgb * smoothstep(0.62, 1.12, r) * s * uShimmer.a * 0.35;
     }
 
-    // ---------------------------------------------------------------- blast glow
+    // ---------------------------------------------------------------- 爆炸辉光
     if (uBlast > 0.001) {
       float bd = length((vUv - uBlastPos) * vec2(uAspect, 1.0));
       col += uBlastColor * exp(-bd * 6.0) * uBlast * 0.2;
     }
 
-    // ---------------------------------------------------------------- enemy ink underfoot: gooey edge band
+    // ---------------------------------------------------------------- 脚下敌方墨水：黏稠边缘带
     if (uEdgeInk.a > 0.001) {
       float bottom = smoothstep(0.6, 0.0, vUv.y);
       float w = uEdgeInk.a * (0.002 + 0.08 * bottom * bottom + 0.012 * bottom);
@@ -247,7 +247,7 @@ const FRAG = /* glsl */`
       }
     }
 
-    // ---------------------------------------------------------------- lens ink (metaball field rendered by LensInk)
+    // ---------------------------------------------------------------- 透镜墨水（由 LensInk 渲染的 metaball 场）
     if (uLensOn > 0.5) {
       vec4 Lc = texture2D(tLens, vUv);
       float fs = Lc.r + Lc.g;
@@ -287,7 +287,7 @@ const FRAG = /* glsl */`
       }
     }
 
-    // ---------------------------------------------------------------- splatted ink flood + respawn iris reveal
+    // ---------------------------------------------------------------- 被击倒后的墨水淹没 + 重生光圈揭示
     if (uFlood.a > 0.001) {
       float width = uFlood.a * 1.05;
       float f = gooBand(vUv, width, 0.3 * (1.0 - 0.5 * smoothstep(0.7, 1.0, uFlood.a)), 3.7);
@@ -299,12 +299,12 @@ const FRAG = /* glsl */`
       float aa = fwidth(f) + 0.0015;
       float m = smoothstep(-aa, aa, f);
       if (m > 0.0) {
-        // thickness: bevelled rim + slow glossy undulations inside the sheet
+        // 厚度：斜面边缘 + 液面内部缓慢的亮泽起伏
         float und = fbm(q * 2.2 + vec2(uTime * 0.05, -uTime * 0.03)) - 0.44;
         float hgt = smoothstep(0.0, 0.05, f) + und * 1.6 * smoothstep(0.01, 0.16, f);
         vec3 n = normalize(vec3(-vec2(dFdx(hgt), dFdy(hgt)) * 0.05 * uRes.y * 0.8, 1.0));
         if (uFloodClear > 0.5) {
-          // sea water sheet: refract + tint instead of opaque ink
+          // 海水液面：折射 + 着色，而非不透明墨水
           vec3 refr = texture2D(tDiffuse, vUv - n.xy * 0.09).rgb;
           vec3 L = normalize(vec3(-0.42, 0.62, 0.66));
           float spec = pow(clamp(dot(n, normalize(L + vec3(0.0, 0.0, 1.0))), 0.0, 1.0), 70.0);
@@ -321,19 +321,19 @@ const FRAG = /* glsl */`
       }
     }
 
-    // ---------------------------------------------------------------- whiteout flash
+    // ---------------------------------------------------------------- 白屏闪光
     if (uFlash.a > 0.001) {
       col = mix(col, vec3(luma(col)), clamp(uFlash.a * 0.35, 0.0, 0.5));
-      col += uFlash.rgb * uFlash.a * (0.2 + 0.8 * smoothstep(0.12, 0.95, r));   // edge-weighted: the centre (the action) stays readable
+      col += uFlash.rgb * uFlash.a * (0.2 + 0.8 * smoothstep(0.12, 0.95, r));   // 按边缘加权：中心（动作区域）保持清晰可读
     }
     gl_FragColor = vec4(col, 1.0);
   }
 `;
 
-// ------------------------------------------------------------------------------------------------ lens ink field
+// ------------------------------------------------------------------------------------------------ 镜头墨水场
 const LENS_VERT = /* glsl */`
-  attribute vec4 iA;   // x, y (uv), rx, ry (screen-height units)
-  attribute vec4 iB;   // rotation, intensity, channel, unused
+  attribute vec4 iA;   // x、y（uv）、rx、ry（屏幕高度单位）
+  attribute vec4 iB;   // 旋转、强度、通道、未使用
   uniform float uAspect;
   varying vec2 vP; varying float vI; varying vec3 vCh;
   void main() {
@@ -355,7 +355,7 @@ const LENS_FRAG = /* glsl */`
     gl_FragColor = vec4(vCh * k * vI, 0.0);
   }`;
 
-const MAXS = 220;       // sprite capacity (drops + trails)
+const MAXS = 220;       // 精灵容量（墨滴 + 拖尾）
 const CH_ENEMY = 0, CH_OWN = 1, CH_WATER = 2;
 
 class LensInk {
@@ -397,7 +397,7 @@ class LensInk {
 
   _new() {
     if (this.parts.length >= MAXS) {
-      // recycle the weakest/oldest trail first
+      // 优先回收最弱/最旧的拖尾
       let k = -1, best = Infinity;
       for (let i = 0; i < this.parts.length; i++) { const p = this.parts[i]; const s = p.kind === 'trail' ? p.I : p.I + 10; if (s < best) { best = s; k = i; } }
       const p = this.parts[k]; this.parts.splice(k, 1); this.pool.push(p);
@@ -415,14 +415,14 @@ class LensInk {
     return p;
   }
 
-  // One ink splat: a lumpy core, a few fat bulb-tipped arms of uneven length, flung satellite droplets. The heavy parts
-  // slide down after a moment and leave a thin film trail; everything soaks away (shrinks through the iso-threshold).
+  // 一次墨溅：凹凸的核心、几条长度不等的粗大球头触须、甩出的卫星墨滴。较重部分会
+  // 稍后下滑并留下薄薄的膜状拖痕；所有部分都会渗散消失（收缩穿过等值阈值）。
   splat(ch, cx, cy, size, aspect, { arms = 6, sats = 6, life = 2.1 } = {}) {
     const rot0 = Math.random() * TAU;
     const P = (x, y, a, d) => [x + (Math.cos(a) * d) / aspect, y + Math.sin(a) * d];
     const core = this.add('drop', ch, cx, cy, size * 0.92, { I: 1.4, life: life * rnd(0.95, 1.15), stick: rnd(0.25, 0.55) });
     core.mass = 1;
-    // lumps make the core silhouette irregular
+    // 凸块让核心轮廓不规则
     const nl = 3 + ((Math.random() * 2) | 0);
     for (let i = 0; i < nl; i++) {
       const a = rot0 + (i / nl) * TAU + rnd(-0.5, 0.5);
@@ -430,7 +430,7 @@ class LensInk {
       const l = this.add('drop', ch, x, y, size * rnd(0.5, 0.72), { I: 1.25, life: life * rnd(0.75, 1.0), stick: rnd(0.5, 1.2) });
       l.mass = 0.6;
     }
-    // arms: fat necks (elongated metaballs) ending in bulbs; some stubby, one or two long
+    // 触须：粗颈（拉长的元球）末端带球头；有的短粗，有一两条很长
     for (let i = 0; i < arms; i++) {
       const a = rot0 + ((i + rnd(-0.3, 0.3)) / arms) * TAU;
       const long = Math.random() < 0.3;
@@ -441,7 +441,7 @@ class LensInk {
       const b = this.add('drop', ch, bx, by, size * (long ? rnd(0.26, 0.34) : rnd(0.3, 0.42)), { I: 1.35, life: life * rnd(0.7, 1.0), stick: rnd(0.4, 1.1) });
       b.mass = 0.4;
     }
-    // satellites flung outward (a few stretched along their flight direction)
+    // 向外甩出的卫星墨滴（少数沿飞行方向拉伸）
     for (let i = 0; i < sats; i++) {
       const a = Math.random() * TAU, d = size * rnd(1.45, 2.5);
       const sr = size * rnd(0.07, 0.16);
@@ -452,7 +452,7 @@ class LensInk {
     this.dirty = true;
   }
 
-  // small single droplet (rain, stepping splashes, emerging from ink)
+  // 小型单液滴（雨滴、踩踏飞溅、从墨水中现身）
   droplet(ch, x, y, r, { slide = 0.25, life = 1.1 } = {}) {
     const d = this.add('drop', ch, x, y, r, { I: 1.3, life, stick: slide, pop: 0.05 });
     d.mass = 0.3;
@@ -468,7 +468,7 @@ class LensInk {
       const p = P[i];
       p.age += dt;
       if (p.grow < 1) p.grow = Math.min(1, p.grow + dt / Math.max(0.01, p.pop));
-      // fade out after life (the metaball shrinks through the threshold → reads as ink evaporating / soaking away)
+      // 寿命结束后淡出（元球收缩穿过阈值 → 读作墨水蒸发 / 渗散）
       const fade = p.age > p.life ? 1 - (p.age - p.life) / (p.kind === 'trail' ? 0.9 : 0.55) : 1;
       if (p.kind === 'trail') p.I = p.I0 * clamp(1 - p.age / p.life, 0, 1);
       else p.I = p.I0 * clamp(fade, 0, 1);
@@ -476,7 +476,7 @@ class LensInk {
       if (p.kind === 'drop') {
         if (!p.slide && p.age > p.stick && p.r > 0.012) p.slide = true;
         if (p.slide) {
-          // stick-slip: heavy drops run, pause, run; light ones creep
+          // 粘滑：重墨滴滑行、停顿、再滑行；轻墨滴缓慢蠕动
           p.hold -= dt;
           if (p.hold <= 0 && Math.random() < dt * 0.45) p.hold = rnd(0.06, 0.22);
           const g = p.hold > 0 ? 0 : 1.05 * (p.r / 0.05) * (0.55 + 0.45 * (p.mass || 1));
@@ -486,7 +486,7 @@ class LensInk {
           const dx = p.vx * dt, dy = p.vy * dt;
           p.x += dx; p.y += dy;
           const sp = -p.vy;
-          // leave a thin film trail (one sprite per ~0.6 radius travelled) and lose mass
+          // 留下薄膜拖痕（每移动约 0.6 个半径一个精灵）并损失质量
           p.trailT += Math.hypot(dx * aspect, dy);
           if (p.trailT > p.r * 0.55) {
             p.trailT = 0;
@@ -565,7 +565,7 @@ export class ScreenFX {
     this.pass.enabled = false;
     R.setExtraPass(this.pass);
 
-    // ---- effect state (all decays/springs run on the sim clock so frozen/stepped audits are deterministic)
+    // ---- 效果状态（所有衰减/弹簧都跑在模拟时钟上，使冻结/步进审计可复现）
     this.s = {
       speed: 0, stretch: 0, punch: 0, punchV: 0, blast: 0, blastT: 9, chroma: 0,
       edgeInk: 0, aura: 0, auraPulse: 0, heart: 0, heartPh: 0, hurt: 0, urg: 0, urgBase: 0, swim: 0, focus: 0, chargePulse: 0,
@@ -578,7 +578,7 @@ export class ScreenFX {
     this._w = 0; this._h = 0;
     this._inMatch = false;
     this._local = null;
-    this.debugHold = 0;          // >0: test effects keep running even outside a match (lab/audit)
+    this.debugHold = 0;          // >0：测试效果在比赛之外也持续运行（实验室/审计）
     this.stats = { lensParts: 0, enabled: false };
     this._size = new THREE.Vector2();
     this._bind();
@@ -586,20 +586,20 @@ export class ScreenFX {
     this.G.screenfx = this;
   }
 
-  // ---------------------------------------------------------------------------------------------- events
+  // ---------------------------------------------------------------------------------------------- 事件
   _bind() {
     const G = this.G;
-    // only react to gameplay while a round is actually running (not over the judge / results screens)
+    // 仅在回合实际进行时响应玩法（不在判定 / 结算界面上）
     const live = () => { const m = G.match; return !!(m && !m.attract && G.mode === 'match' && (m.state === 'playing' || m.state === 'intro' || m.state === 'finish')); };
     const isLocal = (a) => !!(a && a.isLocal && live());
     on('damage', ({ victim, attacker, amount, source }) => {
       if (!isLocal(victim) || amount <= 0) return;
       const s = this.s;
       s.dmgAcc += amount; s.dmgAtk = attacker || s.dmgAtk;
-      if (s.dmgT <= 0) s.dmgT = 0.06; // gather a burst (multi-pellet / DOT ticks) into one splat
+      if (s.dmgT <= 0) s.dmgT = 0.06; // 将一次爆发（多弹丸 / 持续伤害脉冲）合并为一次墨溅
       const k = clamp(amount / 60, 0.1, 1);
       s.chroma = Math.min(0.9, s.chroma + 0.12 + k * 0.4);
-      if (amount >= 40) this._kickPunch(-0.005 - 0.008 * k);   // chip damage doesn't pump the whole frame
+      if (amount >= 40) this._kickPunch(-0.005 - 0.008 * k);   // 零星伤害不会把整个画面推满
     });
     on('hit', ({ attacker, killed }) => {
       if (!isLocal(attacker)) return;
@@ -614,7 +614,7 @@ export class ScreenFX {
       if (!isLocal(actor)) return;
       const s = this.s;
       if (phase === 'charge') { s.jump = { phase: 'charge', t: 0 }; }
-      else if (phase === 'flight') { s.jump = { phase: 'flight', t: 0 }; s.flash = 0.5; s.chroma = Math.min(1.2, s.chroma + 0.6); this._kickPunch(-0.04); }   // capped: the launch geyser must stay visible
+      else if (phase === 'flight') { s.jump = { phase: 'flight', t: 0 }; s.flash = 0.5; s.chroma = Math.min(1.2, s.chroma + 0.6); this._kickPunch(-0.04); }   // 设上限：起跳喷泉必须保持可见
     });
     on('superjump:land', ({ actor }) => { if (isLocal(actor)) this._land(actor); });
     on('special:use', ({ actor, id }) => {
@@ -623,7 +623,7 @@ export class ScreenFX {
       this.s.chroma = Math.min(1, this.s.chroma + 0.25);
       if (id === 'storm') this.s.aura = Math.max(this.s.aura, 0.9);
     });
-    // explosions: typed events when the weapons emit them, otherwise the positional 'shake' requests (bombs, slams)
+    // 爆炸：武器发出类型化事件时用之，否则用带位置的 'shake' 请求（炸弹、重砸）
     const blast = (pos, amount, color) => {
       if (!pos || !live()) return;
       const lb = this.s.lastBlast;
@@ -636,7 +636,7 @@ export class ScreenFX {
     on('bomb:explode', ({ pos, team }) => blast(pos, 0.6, G.teamColors?.[team]));
     on('special:slam', ({ pos, actor }) => {
       blast(pos, 1.0, actor ? G.teamColors?.[actor.team] : null);
-      // your own slam: you expect it — keep the punch, soften the blur/glow so the payoff stays readable
+      // 自己的重砸：在意料之中——保留冲击感，减弱模糊/辉光，保证反馈清晰可读
       if (actor && actor.isLocal) { this.s.blast *= 0.55; this.s.chroma *= 0.7; }
     });
     on('match:state', ({ state, match }) => {
@@ -646,7 +646,7 @@ export class ScreenFX {
       if (state === 'playing') { s.satPop = 1; s.chroma = Math.min(1, s.chroma + 0.35); this._kickPunch(0.015); }
       if (state === 'judge' || state === 'results') { s.floodMode = s.flood > 0 ? 'fadeout' : null; s.floodT = 0; this.lens.clear(); }
     });
-    // enemy ink landing right next to the lens (shots splashing a wall beside you) flicks a few droplets onto it
+    // 敌方墨水落在镜头近旁（子弹溅到你身旁的墙上）时，会向镜头甩上几滴墨
     on('weapon:impact', ({ pos, team, kind }) => {
       if (!live() || !pos || kind === 'roll') return;
       const me = G.match && G.match.local, cam = G.camera;
@@ -721,7 +721,7 @@ export class ScreenFX {
 
   _land(actor) {
     const s = this.s;
-    if (this.time - (this._landT ?? -9) < 0.3) return;   // typed event + state-transition fallback can both fire
+    if (this.time - (this._landT ?? -9) < 0.3) return;   // 类型化事件与状态转换回退可能同时触发
     this._landT = this.time;
     s.jump = null;
     this.U.uPunchPos.value.set(0.5, 0.3);
@@ -733,7 +733,7 @@ export class ScreenFX {
     s.flash = Math.max(s.flash, 0.35);
   }
 
-  // lens splat for a damage burst, placed on the screen edge toward the attacker (never over the player character)
+  // 伤害爆发的镜头墨溅，放在朝向攻击者的屏幕边缘（绝不覆盖玩家角色）
   _damageSplat(amount, attacker) {
     const G = this.G, cam = G.camera, a = this._aspect;
     const k = clamp(amount / 70, 0.18, 1.2);
@@ -756,8 +756,8 @@ export class ScreenFX {
     }
   }
 
-  // point on the screen border along a direction from the centre (uv, y up), pulled `inset` (height units) inward,
-  // kept off the player character (bottom centre) and away from the crosshair
+  // 屏幕边界上沿中心某方向（uv，y 向上）的点，向内收 `inset`（高度单位），
+  // 避开玩家角色（底部中央）与准星
   _edgePoint(ang, inset) {
     const a = this._aspect;
     const cx = Math.cos(ang), cy = Math.sin(ang);
@@ -776,7 +776,7 @@ export class ScreenFX {
     Object.assign(s, { speed: 0, stretch: 0, punch: 0, punchV: 0, blast: 0, chroma: 0, edgeInk: 0, aura: 0, auraPulse: 0, heart: 0, hurt: 0, urg: 0, urgBase: 0, swim: 0, focus: 0, shimmer: 0, kill: 0, flash: 0, desat: 0, sat: 1, satPop: 0, flood: 0, floodDrip: 0, hole: 0, floodMode: null, jump: null, dmgAcc: 0, dmgT: 0 });
   }
 
-  // ---------------------------------------------------------------------------------------------- per frame
+  // ---------------------------------------------------------------------------------------------- 每帧
   update(dt, game) {
     const G = this.G, s = this.s, U = this.U;
     const m = game?.match || G.match;
@@ -791,7 +791,7 @@ export class ScreenFX {
     const sdt = paused ? 0 : dt;
     this.time += sdt;
 
-    // size / quality
+    // 尺寸 / 质量
     this.renderer.getDrawingBufferSize(this._size);
     const W = this._size.x, H = this._size.y;
     if (W !== this._w || H !== this._h) { this._w = W; this._h = H; U.uRes.value.set(W, H); }
@@ -802,7 +802,7 @@ export class ScreenFX {
     if (taps !== this.taps) { this.taps = taps; this.mat.defines.TAPS = taps; this.mat.needsUpdate = true; }
     this.lens.resize(W, H, q.particles >= 1 ? 1 / 3 : 1 / 4);
 
-    // intensity scaling for the intense (motion) effects
+    // 高强度（运动）效果的作用强度缩放
     const shake = clamp(G.settings?.cameraShake ?? 1, 0, 1);
     const rm = reducedMotion() ? 0.35 : 1;
     const I = shake * rm;
@@ -812,7 +812,7 @@ export class ScreenFX {
     if (this.force && this.debugHold > 0) Object.assign(s, this.force);
     else if (this.force && this.debugHold <= 0) this.force = null;
 
-    // ---- uniforms
+    // ---- uniform 变量
     const alive = !!(local && local.alive);
     U.uTime.value = this.time;
     U.uSpeed.value = s.speed * I;
@@ -852,13 +852,13 @@ export class ScreenFX {
     }
     void alive;
 
-    // ---- lens field
+    // ---- 镜头场
     const lensOn = this.lens.parts.length > 0;
     U.uLensOn.value = lensOn ? 1 : 0;
     if (lensOn && !game?._skipRender) this.lens.render(this._aspect);
     this.stats.lensParts = this.lens.parts.length;
 
-    // ---- enable the pass only when something is visible (idle = zero cost)
+    // ---- 仅在可见时才启用该通道（空闲 = 零开销）
     const any = lensOn || s.speed > 0.002 || s.stretch > 0.0005 || Math.abs(s.punch) > 0.0004 || s.blast > 0.002 || s.chroma > 0.004 ||
       s.edgeInk > 0.002 || s.aura > 0.002 || s.heart > 0.002 || s.hurt > 0.002 || s.urg > 0.002 || s.swim > 0.002 || s.focus > 0.002 ||
       s.chargePulse > 0.002 || s.shimmer > 0.002 || s.kill > 0.002 || s.flash > 0.002 || s.desat > 0.002 || Math.abs(s.sat - 1) > 0.002 ||
@@ -875,7 +875,7 @@ export class ScreenFX {
     }
     s.punch *= k; s.punchV = 0; s.sat = damp(s.sat, 1, 6, dt); s.hole = 0; s.floodMode = null;
     this.lens.update(dt, this._aspect);
-    if (this.lens.parts.length && dt > 0) { /* keep evaporating */ }
+    if (this.lens.parts.length && dt > 0) { /* 持续蒸发 */ }
   }
 
   _sim(dt, m, a) {
@@ -883,10 +883,10 @@ export class ScreenFX {
     const alive = !!(a && a.alive);
     const state = m ? m.state : 'playing';
 
-    // --- damage bursts → lens splats
+    // --- 伤害爆发 → 镜头墨溅
     if (s.dmgT > 0) { s.dmgT -= dt; if (s.dmgT <= 0) { if (s.dmgAcc > 0 && alive) this._damageSplat(s.dmgAcc, s.dmgAtk); s.dmgAcc = 0; s.dmgAtk = null; } }
 
-    // --- speed (swimming fast) + super jump flight
+    // --- 速度（快速游动）+ 超级跳飞行
     const hs = alive ? Math.hypot(a.vel.x, a.vel.z) : 0;
     const form = alive ? a.anim.form : 'kid';
     const swimming = form === 'swim' || form === 'climb';
@@ -895,21 +895,21 @@ export class ScreenFX {
     const sj = alive ? a.superJumpState : null;
     if (sj && sj.phase === 'flight') {
       const kk = clamp(sj.t / (sj.dur || 1.2), 0, 1);
-      speedT = 0.55 + 0.45 * Math.abs(Math.cos(kk * Math.PI));   // fast launch, float at the apex, dive
+      speedT = 0.55 + 0.45 * Math.abs(Math.cos(kk * Math.PI));   // 快速起跳、顶点悬浮、俯冲
       stretchT = 0.06 * (0.4 + 0.6 * Math.abs(Math.cos(kk * Math.PI)));
     }
     s.speed = damp(s.speed, speedT, speedT > s.speed ? 5 : 3, dt);
     s.stretch = damp(s.stretch, stretchT, 4, dt);
-    // detect the super-jump landing if the typed event isn't emitted
+    // 若未发出类型化事件，则检测超级跳落地
     const wasFlight = s.wasJump;
     s.wasJump = !!(sj && sj.phase === 'flight');
     if (wasFlight && !s.wasJump && alive) this._land(a);
-    // charge glow
+    // 蓄力辉光
     if (sj && sj.phase === 'charge') s.jumpCharge = Math.min(1, s.jumpCharge + dt / 0.75); else s.jumpCharge = Math.max(0, s.jumpCharge - dt * 3);
 
-    // --- swim tint
+    // --- 游动色调
     s.swim = damp(s.swim, alive && form === 'swim' ? 1 : 0, 7, dt);
-    // emerging from ink with speed → a few own-ink droplets on the lower lens
+    // 带速度从墨水中现身 → 镜头下缘出现几滴己方墨水
     if (alive && s.lastForm === 'swim' && form !== 'swim' && form !== 'climb' && (hs > 7 || a.vel.y > 4) && s.emergeT <= 0) {
       s.emergeT = 0.6;
       const n = 2 + ((Math.random() * 3) | 0);
@@ -918,7 +918,7 @@ export class ScreenFX {
     s.emergeT -= dt;
     s.lastForm = form;
 
-    // --- enemy ink underfoot: edge goo + splashes on the lower lens when walking through it
+    // --- 脚下的敌方墨水：穿过时出现边缘黏稠物 + 镜头下缘飞溅
     const inEnemy = alive && (a.onEnemy !== undefined ? !!a.onEnemy : a.grounded && a.groundTeam === 2 && !a.submerged);
     s.edgeInk = damp(s.edgeInk, inEnemy ? 1 : 0, inEnemy ? 9 : 3, dt);
     if (inEnemy && hs > 0.8) {
@@ -930,7 +930,7 @@ export class ScreenFX {
       }
     }
 
-    // --- storm rain on the lens
+    // --- 镜头上的暴风雨
     const clouds = G.projectiles?.clouds;
     if (alive && clouds && clouds.length) {
       for (const c of clouds) {
@@ -950,7 +950,7 @@ export class ScreenFX {
       }
     }
 
-    // --- low HP heartbeat (lub-dub, faster when lower)
+    // --- 低血量心跳（咚-咚，血量越低越快）
     const hp = alive ? clamp(a.hp / 100, 0, 1) : 1;
     const lowK = alive ? clamp((0.5 - hp) / 0.38, 0, 1) : 0;
     s.hurt = damp(s.hurt, lowK, 4, dt);
@@ -962,13 +962,13 @@ export class ScreenFX {
       s.heart = lowK * beat;
     } else s.heart = damp(s.heart, 0, 6, dt);
 
-    // --- special aura (active special) + super-jump charge build-up
+    // --- 特殊武器光环（特殊武器激活中）+ 超级跳蓄力积累
     const special = alive && !!a.specialActive;
     s.auraPulse = Math.max(0, s.auraPulse - dt * 1.4);
     const auraT = Math.max(special ? 0.75 : 0, s.jumpCharge * 0.9, s.auraPulse * 0.9);
     s.aura = damp(s.aura, auraT, auraT > s.aura ? 10 : 2.5, dt);
 
-    // --- charger focus tunnel
+    // --- 蓄能枪聚焦隧道
     const wr = alive ? a.weaponRunner : null;
     const charge = wr && wr.charging ? wr.charge : 0;
     s.focus = damp(s.focus, charge > 0 ? 0.25 + 0.75 * charge : 0, 8, dt);
@@ -976,34 +976,34 @@ export class ScreenFX {
     if (charge < 0.999) s._fullCharge = false;
     s.chargePulse = Math.max(0, s.chargePulse - dt * 2.4);
 
-    // --- spawn shimmer (invulnerability window after a respawn)
+    // --- 出生微光（重生后的无敌窗口）
     s.shimmer = damp(s.shimmer, alive && a.invuln > 0 && state === 'playing' ? 0.7 : 0, 5, dt);
 
-    // --- final 10 s urgency: pulses decay toward a baseline that rises with the count
+    // --- 最后 10 秒紧迫感：脉冲衰减到随倒计时上升的基线
     s.urg = Math.max(state === 'playing' && m && m.time <= 10.2 ? s.urgBase : 0, s.urg - dt * 1.6);
     if (state !== 'playing') s.urgBase = 0;
 
-    // --- time's up freeze / judge
+    // --- 时间到定格 / 判定
     const desatT = state === 'finish' ? 0.45 : s.floodMode && s.floodMode !== 'reveal' && s.floodMode !== 'fadeout' ? 0.62 : 0;
     s.desat = damp(s.desat, desatT, 5, dt);
     s.sat = damp(s.sat, state === 'finish' ? 0.92 : 1, 4, dt);
     s.satPop = Math.max(0, s.satPop - dt * 2.2);
 
-    // --- one-shots decay
+    // --- 单次效果衰减
     s.kill = Math.max(0, s.kill - dt * 2.4);
     s.flash = Math.max(0, s.flash - dt * (s.flash > 0.6 ? 4.5 : 2.6));
     s.chroma = Math.max(0, s.chroma - dt * 3.2);
     s.blast = Math.max(0, s.blast - dt * 2.4);
     s.blastT += dt;
-    // punch spring: critically damped (no overshoot wobble), sub-stepped so it's stable at any frame rate
+    // 推镜弹簧：临界阻尼（无过冲抖动），子步进使其在任意帧率下稳定
     const wP = 16, nP = Math.max(1, Math.ceil((wP * dt) / 0.12)), hP = dt / nP;
     for (let i = 0; i < nP; i++) { s.punchV += (-wP * wP * s.punch - 2 * wP * s.punchV) * hP; s.punch += s.punchV * hP; }
     if (s.jumpCharge > 0) s.punch = lerp(s.punch, -0.012 * s.jumpCharge, 0.2);
 
-    // --- splatted flood / respawn reveal sequencer
+    // --- 被击倒淹没 / 重生揭幕序列
     this._simFlood(dt);
 
-    // --- lens drops
+    // --- 镜头墨滴
     this.lens.update(dt, this._aspect);
   }
 
@@ -1013,13 +1013,13 @@ export class ScreenFX {
     s.floodT += dt;
     const t = s.floodT;
     if (s.floodMode === 'in') {
-      // surge to full cover, hold, recede to a heavy dripping frame while spectating
+      // 涌满全屏、保持、再退到沉重的滴墨画面（观战期间）
       if (t < 0.24) s.flood = easeInOut(t / 0.24);
       else if (t < 0.5) s.flood = 1;
       else s.flood = lerp(1, 0.17, easeOut((t - 0.5) / 0.8));
       s.floodDrip = Math.min(0.4, t < 0.5 ? 0.05 : 0.05 + (t - 0.5) * 0.08);
     } else if (s.floodMode === 'reveal') {
-      // own-colour ink covers everything, then an iris opens from the centre with a bright rim
+      // 己方颜色墨水覆盖全屏，随后从中心张开带亮边的光圈
       s.flood = 1;
       s.floodDrip = 0.05;
       const k = clamp((t - 0.1) / 0.72, 0, 1);
@@ -1031,8 +1031,8 @@ export class ScreenFX {
     }
   }
 
-  // ---------------------------------------------------------------------------------------------- debug / audit
-  // __inkwave.screenfx.test('splat') etc. Works in a match; outside one it keeps effects alive for ~8 s.
+  // ---------------------------------------------------------------------------------------------- 调试 / 审计
+  // __inkwave.screenfx.test('splat') 等。比赛中可用；比赛外会让效果保持约 8 秒。
   test(name, o = {}) {
     const s = this.s, a = this._local || this.G.match?.local || null;
     this.debugHold = o.hold ?? 8;

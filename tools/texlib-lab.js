@@ -1,6 +1,6 @@
-// INKWAVE texture lab — every texlib layer on (a) a huge anti-tiled floor from a 1.7 m gameplay camera,
-// (b) walls/cubes up close, (c) spheres, (d) a contact sheet, (e) the raw maps (2x2 tiled, for seam checks).
-// Scripted control: window.lab.view('floor'|'wall'|'cubes'|'spheres'|'sheet'|'raw', name?), lab.mat(name),
+// TIDEMARK 纹理实验室 —— 每个 texlib 层分别放在 (a) 从 1.7 m 游戏视角观看的巨大防平铺地面上、
+// (b) 近看的墙壁/立方体、(c) 球体、(d) 总览图、(e) 原始贴图（2x2 平铺，用于检查接缝）。
+// 脚本控制：window.lab.view('floor'|'wall'|'cubes'|'spheres'|'sheet'|'raw', name?), lab.mat(name),
 // lab.set({ antiTile, macro, tint, normal }), lab.sun(azDeg, elDeg), lab.ui(bool), lab.cam([x,y,z],[tx,ty,tz]).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -10,7 +10,7 @@ import { createTextureLibrary, TEXLIB_GLSL } from '../src/world/texlib.js';
 const params = new URLSearchParams(location.search);
 const SIZE = +(params.get('size') || 512);
 
-// ------------------------------------------------------------------ renderer (mirrors the game)
+// ------------------------------------------------------------------ 渲染器（与游戏一致）
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -51,7 +51,7 @@ function placeSun(center = new THREE.Vector3(), radius = 30, azOffset = 0) {
   c.updateProjectionMatrix();
 }
 
-// ------------------------------------------------------------------ texture library
+// ------------------------------------------------------------------ 纹理库
 const t0 = performance.now();
 const lib = await createTextureLibrary(renderer, { size: SIZE });
 const genMs = performance.now() - t0;
@@ -61,7 +61,7 @@ const TINTS = {
   concrete: '#dcd6cc', pavers: '#e4dac8', tiles: '#c3e2e8', asphalt: '#6d7076', boardwalk: '#ffffff',
   metalpanel: '#a8c4d2', corrugated: '#63a3ad', hazard: '#ffffff', grate: '#ffffff', brick: '#d9907a',
   rubber: '#86ab82', glasstile: '#9fd6e8',
-  // marina set (the Halyard block colours)
+  // 码头组（Halyard 区块配色）
   planks: '#d6ccbd', hullpaint: '#34466a', nonslip: '#8e9a90', gelcoat: '#efe9de', yard: '#cfcac1', weatherboard: '#8fb8b4', render: '#efe8da',
   treads: '#98a0a6', stonestep: '#cfc6b6', rampboard: '#ffffff', gangdeck: '#ffffff',
 };
@@ -121,7 +121,7 @@ else if (tlMap == 1) {
 TexlibSample tlS = texlibSample(tlA, tlN, tlO, tlUv, tlLayer, tlMode, tlSym);
 texlibDetail(tlS, tlA, tlN, tlO, tlUv * tlScale, tlDetailLayer, tlDetail);
 vec3 tlCol = tlS.albedo.rgb * mix(vec3(1.0), tlTint, tlUseTint);
-if (tlMask > 0.5) tlCol = tlS.albedo.rgb + mix(vec3(1.0), tlTint, tlUseTint) * tlS.albedo.a * 1.25;   // premultiplied own colour + tinted paint (as in-game)
+if (tlMask > 0.5) tlCol = tlS.albedo.rgb + mix(vec3(1.0), tlTint, tlUseTint) * tlS.albedo.a * 1.25;   // 预乘的自身颜色 + 着色涂料（与游戏内一致）
 tlCol *= mix(1.0, texlibMacro(vTLPos.xz + vTLPos.y * 0.7), tlMacro);
 diffuseColor.rgb *= tlCol;
 if (tlAlpha > 0.5) diffuseColor.a = texlibCoverage(tlS.albedo.a, tlUv, tlTexSize);`)
@@ -153,7 +153,7 @@ function applyOpts(mat) {
   u.tlDetail.value = opts.detail ? meta.detail : 0;
 }
 
-// ------------------------------------------------------------------ scene building
+// ------------------------------------------------------------------ 场景构建
 const root = new THREE.Group();
 scene.add(root);
 const plain = new THREE.MeshStandardMaterial({ color: '#e9e4da', roughness: 0.8 });
@@ -211,7 +211,7 @@ const builders = {
     setCam([-1.2, 1.7, -0.8], [0.3, 0.9, 9]);
   },
   corridor(name) {
-    // grazing-angle stress test: floor + a 60 m wall of the material seen from a 1.7 m eye height
+    // 掠射角压力测试：地面 + 一面 60 m 长的该材质墙，从 1.7 m 视高观看
     floorPlane(texMat(name, 'world'));
     if (lib.meta[name].alpha) mesh(new THREE.PlaneGeometry(800, 800).rotateX(-Math.PI / 2), waterMat, 0, -0.7, 0, { cast: false });
     mesh(new THREE.BoxGeometry(0.6, 6, 70), texMat(name, 'box'), 2.3, 3, 34);
@@ -253,7 +253,7 @@ const builders = {
         fragmentShader: `precision highp sampler2DArray;
 uniform sampler2DArray tA, tN, tO; uniform float uLayer, uAspect, uRep, uOff; in vec2 vUv; out vec4 oc;
 void main(){
-  // three panels: albedo | normal | orm(r cavity, g rough, b height) — each shows 2x2 repeats
+  // 三个面板：albedo | normal | orm(r 腔隙, g 粗糙度, b 高度) —— 每个显示 2x2 重复
   float px = vUv.x * 3.0; int panel = int(floor(px)); vec2 p = vec2(fract(px), vUv.y);
   p.y = (p.y - 0.5) * (3.0 / uAspect) + 0.5;
   if (p.y < 0.0 || p.y > 1.0 || fract(px) < 0.01 || fract(px) > 0.99) { oc = vec4(0.07, 0.08, 0.1, 1.0); return; }
@@ -290,7 +290,7 @@ function view(kind = current.view, name = current.name) {
   return `${kind}/${name}`;
 }
 
-// ------------------------------------------------------------------ luminance stats (from a low mip)
+// ------------------------------------------------------------------ 亮度统计（取自低层级 mip）
 function measure() {
   const n = 16, rt = new THREE.WebGLRenderTarget(n, n, { type: THREE.FloatType, depthBuffer: false });
   const m = new THREE.ShaderMaterial({
@@ -350,7 +350,7 @@ function set(o) {
   view();
 }
 
-// ------------------------------------------------------------------ loop
+// ------------------------------------------------------------------ 主循环
 const v3 = new THREE.Vector3();
 function frame() {
   controls.update();
@@ -369,7 +369,7 @@ addEventListener('resize', () => {
   if (rawQuad) rawQuad.material.uniforms.uAspect.value = innerWidth / innerHeight;
 });
 
-// ------------------------------------------------------------------ scripting API
+// ------------------------------------------------------------------ 脚本 API
 const lab = window.lab = {
   lib, lum, opts, genMs,
   stats: lib.stats,
@@ -379,7 +379,7 @@ const lab = window.lab = {
   sun(az, el) { sunAz = az; sunEl = el; view(); },
   ui(on) { panel.classList.toggle('hidden', !on); tagEl.classList.toggle('hidden', !on); labelsEl.classList.toggle('hidden', !on); },
   cam(p, t) { setCam(p, t); frame(); },
-  // cold-compile benchmark: re-import texlib with shader constants salted (forces an uncached driver compile)
+  // 冷编译基准：给着色器常量加盐后重新导入 texlib（强制驱动进行未缓存编译）
   async bench(salts = [1], edits = []) {
     const src = await (await fetch('../src/world/texlib.js')).text();
     const res = [];

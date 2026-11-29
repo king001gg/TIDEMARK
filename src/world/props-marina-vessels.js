@@ -1,18 +1,18 @@
-// Halyard Marina — vessel prop pack. Detail meshes that dress the playable vessel blocks of
-// the HALYARD layout (ferry, tug on blocks, houseboat, dinghy) plus the non-playable moored boats around the arena.
-// Registered into the PropKit by props.js; placements are exported below and merged into the stage dressing.
+// Halyard 码头 — 船只道具包。用细节网格装点 HALYARD 布局中的可玩船只方块
+// （渡轮、架在垫木上的拖船、船屋、小艇），以及场地周围不可登上的系泊船只。
+// 由 props.js 注册进 PropKit；摆放数据在下方导出，并合并进场景装饰。
 //
-// Conventions (same as props.js): metres, Y up, sea surface y = -1.6. Every placement in HALYARD_VESSELS is mirrored
-// by the map's 180° rotation unless `mirror: false`, so the "half" props (ferry_hull, ferry_cabin, …) dress one long
-// side + one end and the mirror copy dresses the other. The playable blocks stay the paint/collision truth: detail on
-// playable walls stands off the face by ≤ 0.12 m, never covers floors, and colliders exist only where listed in
-// the cover pieces in src/world/dressing.js or where a prop is genuinely solid and out of the lanes.
+// 约定（同 props.js）：单位米，Y 轴向上，海平面 y = -1.6。HALYARD_VESSELS 中的每个摆放都会
+// 被地图的 180° 旋转镜像，除非设置 `mirror: false`，因此「半」道具（ferry_hull、ferry_cabin 等）装点
+// 一侧长边 + 一端，镜像副本装点另一侧。可玩方块始终是涂地与碰撞的基准：可玩墙面上的细节
+// 离墙面不超过 0.12 m 且绝不覆盖地面，碰撞体只出现在 src/world/dressing.js 的掩体部件所列位置，
+// 或道具确实实心且不在通道上的位置。
 
 export function registerMarinaVessels(D, H) {
   const { THREE, PI, TAU, HP, P3, col, shade, mixc, extrudeGeo, TIRE, LIFERING } = H;
 
-  // ================================================================================================ palette
-  // Muted, weathered marine paints; bold accents only on landmarks (ferry funnel, tug, lettering).
+  // ================================================================================================ 配色
+  // 低饱和、风化的船用漆；仅在地标（渡轮烟囱、拖船、船名文字）上使用醒目强调色。
   const C = {
     hull: '#3f5372', hullDk: '#34455f', hullLt: '#4b6182', boot: '#b04a3f', bootDk: '#8e3a31',
     white: '#f1ede4', whiteDk: '#dcd6ca', cream: '#ece3cf', glass: '#1c2733', glassLt: '#2a3a4a',
@@ -23,12 +23,12 @@ export function registerMarinaVessels(D, H) {
     tug: '#9c4838', tugDk: '#7a3629', tugHouse: '#efe9dd', buff: '#d9b77a', houseTeal: '#8fb8b4', houseTop: '#f0ebe0',
   };
 
-  // ================================================================================================ geometry kit
-  // Local template cache (CPU-side geometry, merged by the kit like props.js templates).
+  // ================================================================================================ 几何工具集
+  // 本地模板缓存（CPU 侧几何体，由工具集像 props.js 模板那样合并）。
   const CACHE = new Map();
   const cached = (key, fn) => { let g = CACHE.get(key); if (!g) { g = fn(); CACHE.set(key, g); } return g; };
 
-  // Cheap primitives for small flat details (12-tri box, low-seg cylinder) — scaled unit templates.
+  // 用于小平面细节的低成本基本体（12 三角面盒体、低分段圆柱体）——按比例缩放的单位模板。
   const UBOX = new THREE.BoxGeometry(1, 1, 1);
   const bx = (B, mat, c, w, h, d, x, y, z, o = {}) => B.add(mat, UBOX, c, x, y, z, { ...o, sx: w, sy: h, sz: d });
   const ucyl = (seg) => cached('ucyl|' + seg, () => new THREE.CylinderGeometry(1, 1, 1, seg, 1, false));
@@ -36,7 +36,7 @@ export function registerMarinaVessels(D, H) {
   const ucylO = (seg) => cached('ucylO|' + seg, () => new THREE.CylinderGeometry(1, 1, 1, seg, 1, true));
   const post = (B, mat, c, r, h, x, y, z, o = {}) => B.add(mat, ucylO(o.seg ?? 6), c, x, y, z, { ...o, sx: r, sy: h, sz: r });
 
-  // Ring buoy (coral/white quarters baked in vertex colour), faces +Z. ≈ 290 tris.
+  // 救生圈（珊瑚色/白色四段烘焙进顶点色），朝向 +Z。约 290 个三角面。
   const RINGBUOY = (() => {
     const g = new THREE.TorusGeometry(0.28, 0.068, 6, 24), P = g.attributes.position, cl = new Float32Array(P.count * 3);
     const a = new THREE.Color('#e9836c'), b = new THREE.Color('#f2eee6');
@@ -49,8 +49,8 @@ export function registerMarinaVessels(D, H) {
     for (let k = 0; k < 4; k++) { const a = PI / 4 + (k / 4) * TAU; B.tor('rubber', C.cream, 0.075 * s, 0.011, x + Math.cos(a) * 0.28 * s, y + Math.sin(a) * 0.28 * s, z, { rz: a, ry: HP, rs: 3, ts: 8 }); }
   }
 
-  // Shadow-pass budget: flush detail, thin lines, small fittings and everything outside the arena go into the kit's
-  // no-shadow buckets (H.noShadow(mat) → 'mat~ns': same material, never casts). Falls back to the plain bucket.
+  // 阴影通道预算：贴合表面的细节、细线、小配件以及场地外的一切都放进工具集的无阴影桶
+  // （H.noShadow(mat) → 'mat~ns'：同一材质，但从不投射阴影）。不支持时退回普通桶。
   const NS = (m) => (H.noShadow ? H.noShadow(m) : m);
   function ns(B, key) { return key === 'glow' || key === 'blob' || key.includes('~') ? key : NS(key); }
   function noShadow(B, fn) {
@@ -59,7 +59,7 @@ export function registerMarinaVessels(D, H) {
     try { fn(); } finally { if (own) B.add = prev; else delete B.add; }
   }
 
-  // Mesh builder with per-vertex colour; triangles auto-orient to agree with the supplied normals (like props.js GB).
+  // 带逐顶点颜色的网格构建器；三角形会自动定向以与传入法线一致（同 props.js GB）。
   class MB {
     constructor() { this.p = []; this.n = []; this.c = []; this.i = []; }
     v(x, y, z, nx, ny, nz, c) {
@@ -90,8 +90,8 @@ export function registerMarinaVessels(D, H) {
     }
   }
 
-  // Grid surface from rows of points (rows[i][j] = [x,y,z]); smooth normals from the grid, oriented away from `ref(i,j)`
-  // (a function returning a point inside the solid). Optional per-vertex colour fn(x,y,z,i,j) → THREE.Color.
+  // 由点阵行构成的网格曲面（rows[i][j] = [x,y,z]）；平滑法线来自网格，并背离 `ref(i,j)`
+  // （返回实体内部一点的函数）。可选逐顶点颜色 fn(x,y,z,i,j) → THREE.Color。
   function gridSurface(mb, rows, ref, colorFn, closedJ = false) {
     const ni = rows.length, nj = rows[0].length, ids = [];
     for (let i = 0; i < ni; i++) {
@@ -115,19 +115,19 @@ export function registerMarinaVessels(D, H) {
     return ids;
   }
 
-  // Flat polygon (convex or simple) in a plane: pts [[x,y,z]], normal n.
+  // 平面上的扁平多边形（凸或简单多边形）：pts [[x,y,z]]，法线 n。
   function polyFan(mb, pts, n, c) {
     const ids = pts.map((p) => mb.v(p[0], p[1], p[2], n[0], n[1], n[2], c));
     const tris = THREE.ShapeUtils.triangulateShape(pts.map((p) => {
-      // project to the dominant plane
+      // 投影到主轴平面
       const ax = Math.abs(n[0]), ay = Math.abs(n[1]);
       return ax > 0.6 ? new THREE.Vector2(p[2], p[1]) : ay > 0.6 ? new THREE.Vector2(p[0], p[2]) : new THREE.Vector2(p[0], p[1]);
     }), []);
     for (const t of tris) mb.tri(ids[t[0]], ids[t[1]], ids[t[2]]);
   }
 
-  // Sweep a closed 2D profile (in the path's normal plane: [u = side, v = up]) along a 3D polyline with parallel-transport
-  // frames; `up` seeds the frame. Caps the ends flat. Creases where the profile turns sharply.
+  // 沿 3D 折线以平行传输标架扫掠闭合 2D 轮廓（位于路径法平面内：[u = 侧向, v = 向上]）；
+  // `up` 用于初始化标架。两端平封口。轮廓急转处生成折痕。
   function sweep(profile, path, up = [0, 1, 0], caps = true) {
     const mb = new MB(), n = path.length, P = path.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
     const T = P.map((p, i) => P[Math.min(n - 1, i + 1)].clone().sub(P[Math.max(0, i - 1)]).normalize());
@@ -139,7 +139,7 @@ export function registerMarinaVessels(D, H) {
       const Bv = new THREE.Vector3().crossVectors(T[i], Nv).normalize();
       frames.push([Nv.clone(), Bv]);
     }
-    // profile edge normals (2D, outward) with creases > 50°
+    // 轮廓边法线（2D，朝外），折角 > 50° 处断开
     const m = profile.length;
     let A = 0; for (let k = 0; k < m; k++) { const a = profile[k], b = profile[(k + 1) % m]; A += a[0] * b[1] - b[0] * a[1]; }
     const sg = A > 0 ? 1 : -1;
@@ -172,14 +172,14 @@ export function registerMarinaVessels(D, H) {
     }
     return mb.geo();
   }
-  // rounded-rectangle profile (u half-width, v half-height, radius) centred on 0
+  // 圆角矩形轮廓（u 半宽、v 半高、半径），以 0 为中心
   function rrectProf(hw, hh, r, k = 3) {
     r = Math.min(r, hw * 0.98, hh * 0.98);
     const out = [], cs = [[hw - r, hh - r, 0], [-hw + r, hh - r, HP], [-hw + r, -hh + r, PI], [hw - r, -hh + r, PI * 1.5]];
     for (const [cx, cy, a0] of cs) for (let i = 0; i <= k; i++) { const a = a0 + (i / k) * HP; out.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]); }
     return out;
   }
-  // D-section fender profile: flat back on u = 0 facing -u… bulge toward +u by `d`, height h (v from -h/2..h/2)
+  // D 形护舷截面：背面平齐于 u = 0 并朝向 -u……向 +u 凸出 `d`，高度 h（v 从 -h/2..h/2）
   function dProf(d, h, n = 7) {
     const out = [[0, -h / 2]];
     for (let i = 0; i <= n; i++) { const a = -HP + (i / n) * PI; out.push([Math.cos(a) * d, Math.sin(a) * h / 2]); }
@@ -187,9 +187,9 @@ export function registerMarinaVessels(D, H) {
     return out;
   }
 
-  // ------------------------------------------------------------------------------------------------ stroke lettering
-  // A sign-writer's block alphabet (octagonal joins read as painted/welded marine lettering). Cap height 1; each glyph:
-  // [advance width, ...polylines]; a polyline whose last point equals its first is closed.
+  // ------------------------------------------------------------------------------------------------ 笔画文字
+  // 招牌绘制用的块状字母表（八边形连接处读起来像手绘/焊接的船用字体）。大写高度为 1；每个字形：
+  // [前进宽度, ...折线]；末点与首点相同的折线视为闭合。
   const FONT = {
     A: [0.64, [[0, 0], [0, 0.76], [0.2, 1], [0.44, 1], [0.64, 0.76], [0.64, 0]], [[0, 0.44], [0.64, 0.44]]],
     B: [0.62, [[0, 0], [0, 1], [0.44, 1], [0.6, 0.86], [0.6, 0.66], [0.46, 0.53], [0, 0.53]], [[0.46, 0.53], [0.62, 0.4], [0.62, 0.15], [0.46, 0], [0, 0]]],
@@ -233,7 +233,7 @@ export function registerMarinaVessels(D, H) {
     '·': [0.04, [[0, 0.46], [0, 0.54]]],
   };
 
-  // Mitred ribbon for one polyline (in XY, front face at z = d, open back). t = stroke width.
+  // 单条折线的斜接带（位于 XY 平面，正面在 z = d，背面开放）。t = 笔画宽度。
   function strokeRibbon(mb, pts, t, d, c) {
     let closed = pts.length > 2 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1];
     if (closed) pts = pts.slice(0, -1);
@@ -274,7 +274,7 @@ export function registerMarinaVessels(D, H) {
       mb.quad(q0, q1, q2, q3);
     }
   }
-  // Text geometry in the XY plane facing +Z: baseline y = 0, cap height h, centred on x = 0 (align 'c') or left 'l' / right 'r'.
+  // XY 平面内朝向 +Z 的文字几何体：基线 y = 0，大写高度 h，以 x = 0 居中（align 'c'），或左对齐 'l' / 右对齐 'r'。
   function textGeo(str, h, o = {}) {
     const t = (o.weight ?? 0.15) * h, d = o.depth ?? 0.012, sp = (o.spacing ?? 0.24) * h, align = o.align ?? 'c';
     const key = ['txt', str, h, o.weight ?? 0.15, d, o.spacing ?? 0.24, align, o.slant ?? 0].join('|');
@@ -297,13 +297,13 @@ export function registerMarinaVessels(D, H) {
       return geo;
     });
   }
-  // Place text on a plane: (x,y,z) = baseline centre, ry turns the +Z-facing text (0 → faces +Z, PI → faces -Z …)
+  // 将文字放到平面上：(x,y,z) = 基线中心，ry 旋转朝向 +Z 的文字（0 → 朝向 +Z，PI → 朝向 -Z ……）
   function text(B, str, h, c, x, y, z, o = {}) {
     B.add(ns(B, o.mat || 'paint'), textGeo(str, h, o), c, x, y, z, { ry: o.ry ?? 0, rx: o.rx ?? 0, rz: o.rz ?? 0 });
   }
 
-  // ------------------------------------------------------------------------------------------------ ropes
-  // Catenary-ish rope between a and b (sag metres at mid-span, measured below the chord) as a tube.
+  // ------------------------------------------------------------------------------------------------ 绳索
+  // a 与 b 之间的类悬链线绳索（跨中下垂量以米计，从弦线向下测量），以管状表示。
   function ropePts(a, b, sag, n = 18) {
     const out = [];
     for (let i = 0; i <= n; i++) {
@@ -314,8 +314,8 @@ export function registerMarinaVessels(D, H) {
   }
   function rope(B, a, b, sag, r = 0.03, c = C.rope, n = 18) { B.tube(ns(B, 'rubber'), c, ropePts(a, b, sag, n), r, { radial: 6 }); }
 
-  // ------------------------------------------------------------------------------------------------ wear + small parts
-  // Weathering streak on a wall (local plane z = 0, facing +Z): tapered quad fading from `c0` at the top into `c1`.
+  // ------------------------------------------------------------------------------------------------ 磨损 + 小部件
+  // 墙面上的风化流痕（局部平面 z = 0，朝向 +Z）：锥形四边形，从顶部 `c0` 渐变到 `c1`。
   function streakGeo(w, h, c0, c1) {
     return cached(['streak', w, h, c0, c1].join('|'), () => {
       const mb = new MB(), a = col(c0), b = col(c1);
@@ -327,7 +327,7 @@ export function registerMarinaVessels(D, H) {
   }
   function streak(B, x, y, z, w, h, c0, c1, ry = 0) { B.add(ns(B, 'paint'), streakGeo(w, h, c0, c1), 'white', x, y, z, { ry }); }
 
-  // Bake transformed template parts into one coloured geometry (for kit spinner templates).
+  // 把变换后的模板部件烘焙进一个带颜色的几何体（用于工具集的旋转模板）。
   function bakeParts(parts) {
     let nv = 0, ni = 0;
     for (const p of parts) { nv += p.g.attributes.position.count; ni += p.g.index.count; }
@@ -357,7 +357,7 @@ export function registerMarinaVessels(D, H) {
     return g;
   }
   const M4 = (x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
-  // Open-array radar antenna (spins about +Y at the origin): slotted waveguide bar with end caps + turning hub.
+  // 开放式阵列雷达天线（在原点绕 +Y 旋转）：带端盖的缝隙波导条 + 旋转毂。
   function radarTemplate(len) {
     const parts = [];
     parts.push({ g: H.roundBox(len, 0.13, 0.2, 0.05), m: M4(0, 0.14, 0), c: C.white });
@@ -366,7 +366,7 @@ export function registerMarinaVessels(D, H) {
     parts.push({ g: H.latheGeo([[0, 0], [0.09, 0], [0.09, 0.09], [0.06, 0.12], [0, 0.12]], 12), m: M4(0, -0.02, 0), c: C.whiteDk });
     return bakeParts(parts);
   }
-  // Spinner via the kit's pack template registry (H.spinTemplate); a static antenna if the kit can't spin.
+  // 通过工具集的包模板注册表（H.spinTemplate）进行旋转；若工具集不支持旋转则为静态天线。
   function radar(B, x, y, z, len, speed) {
     const kind = 'hv_radar' + Math.round(len * 10);
     if (H.spinTemplate && typeof B.spin === 'function') {
@@ -375,24 +375,24 @@ export function registerMarinaVessels(D, H) {
     } else B.add('gloss', radarTemplate(len), 'white', x, y, z, {});
   }
 
-  // ================================================================================================ FERRY "HALYARD"
-  // Blocks (maps.js): hull x ±16, z ±5, y -1.9…1.1; deck plate to 1.3; cabin x ±6.5, z ±2.9 to 3.8 (sun deck);
-  // wheelhouse x ±1.5, z ±1.6 to 5.2; bulwarks z ±(4.6…5) to 2.0, open at |x| < 1.8; stairs; plank lands x 13.8…16,
-  // z -4.6…-2.6 (Alpha). ferry_hull dresses the -Z side + the +X end (mirror copy: +Z side + -X end).
+  // ================================================================================================ 渡轮 "HALYARD"
+  // 方块（maps.js）：船体 x ±16，z ±5，y -1.9…1.1；甲板板到 1.3；客舱 x ±6.5，z ±2.9 到 3.8（日光甲板）；
+  // 驾驶室 x ±1.5，z ±1.6 到 5.2；舷墙 z ±(4.6…5) 到 2.0，在 |x| < 1.8 处开口；楼梯；跳板平台 x 13.8…16，
+  // z -4.6…-2.6（Alpha 侧）。ferry_hull 装点 -Z 侧 + +X 端（镜像副本：+Z 侧 + -X 端）。
   const FZ = -5, FX = 16, DECK = 1.3;
 
-  // Stockless (Hall) anchor silhouette: shank, crown and two raised flukes, extruded + bevelled. Built hanging in the
-  // XY plane (shackle at y = 0, crown at y ≈ -1.0), plate normal +Z, thickness toward +Z.
+  // 无杆（Hall）锚轮廓：锚杆、锚冠和两个翘起的锚爪，挤出并倒角。在 XY 平面内悬挂构建
+  // （卸扣在 y = 0，锚冠在 y ≈ -1.0），板面法线 +Z，厚度朝 +Z。
   const ANCHOR = [[-0.065, 0], [0.065, 0], [0.065, -0.78], [0.12, -0.8], [0.25, -0.44], [0.3, -0.42], [0.31, -0.5], [0.27, -0.92], [0.2, -1.02], [-0.2, -1.02], [-0.27, -0.92], [-0.31, -0.5], [-0.3, -0.42], [-0.25, -0.44], [-0.12, -0.8], [-0.065, -0.78]];
   function anchor(B, c) {
     const g = cached('anchor', () => extrudeGeo(ANCHOR.map(([x, y]) => [x, y]), 0.1, 0.025));
     B.add('metal', g, c, 0, 0, 0.055, { ry: -HP });
-    B.box('metal', c, 0.2, 0.14, 0.12, 0, -0.05, 0.06, { r: 0.04 });                        // shank head
-    B.tor('metal', c, 0.07, 0.022, 0, 0.1, 0.06, { rs: 6, ts: 12 });                          // shackle
-    B.box('metal', shade(c, 1.15), 0.5, 0.06, 0.12, 0, -0.9, 0.06, { r: 0.025 });            // tripping palm ridge
+    B.box('metal', c, 0.2, 0.14, 0.12, 0, -0.05, 0.06, { r: 0.04 });                        // 锚杆头部
+    B.tor('metal', c, 0.07, 0.022, 0, 0.1, 0.06, { rs: 6, ts: 12 });                          // 卸扣
+    B.box('metal', shade(c, 1.15), 0.5, 0.06, 0.12, 0, -0.9, 0.06, { r: 0.025 });            // 锚掌防翻凸脊
     for (let k = 0; k < 2; k++) B.tor('metal', shade(c, 0.9), 0.07, 0.024, 0, 0.23 + k * 0.13, 0.05, { ry: k % 2 ? HP : 0, rs: 5, ts: 10, sy: 1.4 });
   }
-  // Oval Panama chock casting on a wall face (face normal +Z in the current frame), centred at (x, y, z).
+  // 墙面上的椭圆形 Panama 导缆孔铸件（当前标架中面法线 +Z），中心位于 (x, y, z)。
   function chock(B, x, y, z) {
     noShadow(B, () => {
     B.tor('gloss', C.black, 0.13, 0.05, x, y, z + 0.035, { sx: 1.35, rs: 5, ts: 14 });
@@ -400,8 +400,8 @@ export function registerMarinaVessels(D, H) {
     B.cyl('paint', '#15161a', 0.12, 0.004, x, y, z + 0.032, { rx: HP, sx: 1.3, seg: 10 });
     });
   }
-  // Heavy mooring eye on a wall face (normal +Z in the current frame): plate, eye, drop ring with a rope eye splice.
-  // Returns the point where the rope leaves the splice (local coords).
+  // 墙面上的重型系泊眼板（当前标架中法线 +Z）：底板、眼环、带绳眼插接的吊环。
+  // 返回绳索离开插接处的点（局部坐标）。
   function ringBolt(B, x, y, z, rope = true) {
     noShadow(B, () => {
     B.box('metal', C.steelDk, 0.24, 0.24, 0.03, x, y, z + 0.015, { round: true, r: 0.02 });
@@ -412,7 +412,7 @@ export function registerMarinaVessels(D, H) {
     });
     return [x, y - 0.26, z + 0.16];
   }
-  // Figure-eight turns of rope around a double bitt (posts at ±sep along X), rising `turns` times.
+  // 绕双系缆桩的 8 字形绳圈（立柱沿 X 位于 ±sep），上升 `turns` 圈。
   function bittTurns(B, x, y, z, sep, rad, turns, c) {
     noShadow(B, () => {
     const pts = [], N = 28;
@@ -430,14 +430,14 @@ export function registerMarinaVessels(D, H) {
     build(B) {
       B.aoBase = null;
       const seam = shade(C.hull, 0.82), weep = mixc(C.hull, '#7a5646', 0.42), wet = shade(C.hull, 0.8);
-      // --- boot-top (red band at the waterline) with a white line above it; wraps the end
+      // --- 水线漆带（水线处的红色带），上方有一条白线；包住端部
       noShadow(B, () => {
         B.box('paint', C.boot, 32.06, 0.44, 0.024, 0, -1.47, FZ - 0.012, { r: 0.008 });
         B.box('paint', C.boot, 0.024, 0.44, 10.04, FX + 0.012, -1.47, 0, { r: 0.008 });
         B.box('paint', C.white, 32.06, 0.035, 0.02, 0, -1.232, FZ - 0.01, { r: 0.006 });
         B.box('paint', C.white, 0.02, 0.035, 10.04, FX + 0.01, -1.232, 0, { r: 0.006 });
       });
-      // --- main belting (black D-fender) along the side, and the two end runs either side of the ramp
+      // --- 沿侧面的主护舷带（黑色 D 形护舷），以及坡道两侧的两段端部走向
       const bprof = dProf(0.11, 0.28).slice(1, -1).map(([u, v]) => [-u, v]);
       const belt = cached('ferryBelt', () => extrudeGeo(bprof, 31.66, 0.05));
       B.add('gloss', belt, '#1c1f26', 0, 0.77, FZ, {});
@@ -447,7 +447,7 @@ export function registerMarinaVessels(D, H) {
         B.box('metal', C.steelDk, 31.5, 0.035, 0.02, 0, 0.61, FZ - 0.01, { r: 0.008 });
         for (let x = -15.2; x <= 15.3; x += 1.2) cy(B, 'metal', C.steelDk, 0.017, 0.022, x, 0.61, FZ - 0.02, { rx: HP });
       });
-      // --- corner fenders (vertical rubber blocks wrapping both corners of this side)
+      // --- 转角护舷（包裹该侧两个转角的竖向橡胶块）
       for (const cx of [-FX, FX]) {
         const sx = Math.sign(cx);
         B.box('gloss', '#1c1f26', 0.4, 2.2, 0.4, cx, -0.08, FZ, { round: true, r: 0.13 });
@@ -456,14 +456,14 @@ export function registerMarinaVessels(D, H) {
           B.cyl('metal', C.steelDk, 0.024, 0.012, cx + sx * 0.203, y, FZ + 0.08, { rz: HP, seg: 6 });
         }
       }
-      // --- livery (reads from the fuel dock): HALYARD + home port at the +X end, Kraken roundel + KRAKEN LINES on
-      //     the -X half, draft marks at both ends. Text faces -Z (ry = PI) and runs toward -X for a viewer at -Z.
+      // --- 涂装（从加油码头可读）：+X 端的 HALYARD + 母港，-X 半侧的 Kraken 圆形徽标 + KRAKEN LINES，
+      //     两端的水尺标记。文字朝向 -Z（ry = PI），对 -Z 方向的观察者朝 -X 方向排列。
       text(B, 'HALYARD', 0.46, C.white, 9.6, -0.08, FZ, { ry: PI, weight: 0.16 });
-      text(B, 'INKWAVE', 0.19, C.white, 9.6, -0.5, FZ, { ry: PI, weight: 0.17, spacing: 0.45 });
+      text(B, 'TIDEMARK', 0.19, C.white, 9.6, -0.5, FZ, { ry: PI, weight: 0.17, spacing: 0.45 });
       const kl = textGeo('KRAKEN LINES', 0.52, { weight: 0.17, depth: 0.014 });
       const klW = kl.userData.width, klX = -8.7;
       B.add('paint', kl, C.white, klX, -0.34, FZ, { ry: PI });
-      B.push(klX + klW / 2 + 0.72, -0.08, FZ, PI);                     // roundel reads before the lettering
+      B.push(klX + klW / 2 + 0.72, -0.08, FZ, PI);                     // 圆形徽标先于文字被读到
       B.cyl('paint', C.teal, 0.44, 0.014, 0, 0, 0.007, { rx: HP, seg: 32 });
       B.tor('paint', C.white, 0.44, 0.024, 0, 0, 0.012, { rs: 5, ts: 32 });
       B.tube('paint', C.white, [P3(-0.26, -0.1, 0.018), P3(-0.21, 0.13, 0.018), P3(-0.02, 0.25, 0.018), P3(0.17, 0.15, 0.018), P3(0.15, -0.05, 0.018), P3(0.0, -0.08, 0.018), P3(-0.02, 0.06, 0.018), P3(0.06, 0.05, 0.018)], 0.036, { radial: 6 });
@@ -472,7 +472,7 @@ export function registerMarinaVessels(D, H) {
       for (const cx of [-15.3, 15.3]) {
         for (const [s, y] of [['2', -1.4], ['4', -1.2], ['6', -1.0], ['8', -0.8], ['4M', -0.6]]) text(B, s, 0.1, C.white, cx, y, FZ, { ry: PI, weight: 0.18, depth: 0.008 });
       }
-      // --- hawse pipes + stowed anchors near both ends, rust weeping below the pockets
+      // --- 两端附近的锚链孔 + 收起的锚，孔下方有锈迹流下
       for (const cx of [-14.2, 14.2]) {
         B.push(cx, 0.36, FZ, PI);
         B.box('paint', C.hullDk, 0.72, 1.38, 0.03, 0, -0.56, 0.015, { round: true, r: 0.05 });
@@ -483,7 +483,7 @@ export function registerMarinaVessels(D, H) {
         streak(B, -0.13, -1.0, 0.034, 0.09, 0.45, mixc(C.hull, '#7a5646', 0.3), C.hull);
         B.pop();
       }
-      // --- bulwark: outboard cap rail over its full run, stanchions + guard rail (top ≤ 2.35), inboard stiffeners
+      // --- 舷墙：全程的外侧压顶栏，立柱 + 护栏（顶部 ≤ 2.35），内侧加强筋
       for (const [x0, x1] of [[-15.0, -1.8], [1.8, 15.0]]) {
         const L = x1 - x0, xm = (x0 + x1) / 2, capX0 = x0 < 0 ? -FX : x0, capX1 = x0 < 0 ? x1 : FX;
         B.box('gloss', C.white, capX1 - capX0, 0.08, 0.1, (capX0 + capX1) / 2, 2.0, FZ + 0.03, { r: 0.03 });
@@ -498,7 +498,7 @@ export function registerMarinaVessels(D, H) {
         B.cyl('metal', C.galv, 0.008, L, xm, 2.19, FZ + 0.04, { rz: HP, seg: 6 });
         for (const x of [x0, x1]) B.sph('metal', C.galv, 0.03, x, 2.32, FZ + 0.04, { ws: 8, hs: 6 });
       }
-      // freeing ports along the bulwark foot, hinged flaps, wet streaks weeping down the hull below
+      // 沿舷墙底部的排水口、铰接翻板，下方船体上有水渍流下
       for (let x = -13.5; x <= 13.6; x += 3.0) {
         if (Math.abs(x) < 5) continue;
         B.box('paint', C.black, 0.5, 0.15, 0.012, x, 1.38, FZ - 0.006, { r: 0.02 });
@@ -506,10 +506,10 @@ export function registerMarinaVessels(D, H) {
         B.cyl('metal', C.steelDk, 0.012, 0.6, x, 1.47, FZ - 0.025, { rz: HP, seg: 6 });
         streak(B, x + 0.06, 0.6, FZ - 0.002, 0.34, 0.9, wet, C.hull, PI);
       }
-      // rubbing strips on the hull either side of the gangway landing (below the belting)
+      // 舷梯平台两侧船体上的防擦条（护舷带下方）
       for (const s of [-1, 1]) B.box('rubber', C.rubber, 0.16, 1.5, 0.1, s * 1.95, -0.2, FZ - 0.05, { round: true, r: 0.04 });
 
-      // --- the end: lowered car-ramp flap hanging below the deck edge (hinge knuckles, ribs, toe flaps, rams)
+      // --- 端部：放下的汽车坡道翻板悬在甲板边缘下方（铰链节、肋条、趾板、液压缸）
       const phi = 0.27, RW = 4.7, RL = 2.3;
       for (let k = 0; k < 7; k++) { const z = -RW / 2 + 0.3 + k * ((RW - 0.6) / 6); B.cyl('metal', k % 2 ? C.steelDk : C.steel, 0.075, 0.42, FX + 0.06, 1.19, z, { rx: HP, seg: 12 }); }
       B.box('metal', C.steelDk, 0.08, 0.22, RW + 0.2, FX + 0.04, 1.02, 0, { r: 0.02 });
@@ -536,17 +536,17 @@ export function registerMarinaVessels(D, H) {
         B.box('metal', C.steelDk, 0.12, 0.26, 0.26, FX + 0.06, -0.55, zs * 2.05, { r: 0.03 });
       }
 
-      // --- mooring: double bitt in the free (-X) corner; line through a Panama chock to the Long Pier face
+      // --- 系泊：空置（-X）角落的双系缆桩；绳索穿过 Panama 导缆孔到长码头面
       B.box('metal', C.steelDk, 0.95, 0.05, 0.42, -14.0, DECK + 0.025, -4.12, { r: 0.02 });
       for (const s of [-1, 1]) B.lathe('gloss', C.black, [[0, 0], [0.13, 0], [0.13, 0.25], [0.18, 0.28], [0.18, 0.32], [0.11, 0.34], [0, 0.34]], -14.0 + s * 0.28, DECK + 0.03, -4.12, { seg: 14 });
       B.col(-14.5, DECK, -4.33, -13.5, DECK + 0.34, -3.91);
       bittTurns(B, -14.0, DECK + 0.1, -4.12, 0.28, 0.16, 2, C.rope);
-      B.push(-14.0, 0, FZ + 0.4); chock(B, 0, 1.66, 0); B.pop();                               // inboard face
-      B.push(-14.0, 0, FZ, PI); chock(B, 0, 1.66, 0); B.pop();                                 // outboard face
+      B.push(-14.0, 0, FZ + 0.4); chock(B, 0, 1.66, 0); B.pop();                               // 内侧面
+      B.push(-14.0, 0, FZ, PI); chock(B, 0, 1.66, 0); B.pop();                                 // 外侧面
       rope(B, [-14.25, DECK + 0.2, -4.12], [-14.0, 1.66, FZ + 0.42], 0.03, 0.03);
       rope(B, [-14.0, 1.66, FZ - 0.02], [-19.5 + 0.16, -0.72, -9.2], 0.4, 0.032);
       B.push(-19.5, 0, -9.2, HP); ringBolt(B, 0, -0.46, 0); B.pop();
-      // breast lines either side of the gangway: horn cleats inboard, chocks through the bulwark, rings on the dock face
+      // 舷梯两侧的横缆：内侧羊角缆桩，穿过舷墙的导缆孔，码头面上的系缆环
       for (const s of [-1, 1]) {
         const x = s * 4.4;
         B.box('metal', C.steelDk, 0.44, 0.06, 0.08, x, 1.84, FZ + 0.45, { r: 0.025 });
@@ -557,7 +557,7 @@ export function registerMarinaVessels(D, H) {
         rope(B, [x + 0.3 * s, 1.62, FZ - 0.02], [s * 3.2, -0.72, -8.6 + 0.16], 0.28, 0.03);
         B.push(s * 3.2, 0, -8.6); ringBolt(B, 0, -0.46, 0); B.pop();
       }
-      // stern line from the +X quarter to the boatyard face (clear of the plank)
+      // 从 +X 舷侧到船厂面的艉缆（避开跳板）
       B.box('metal', C.steelDk, 0.44, 0.06, 0.08, 12.4, 1.84, FZ + 0.45, { r: 0.025 });
       B.box('metal', C.steelDk, 0.1, 0.12, 0.06, 12.4, 1.79, FZ + 0.43, { r: 0.02 });
       B.push(12.1, 0, FZ + 0.4); chock(B, 0, 1.62, 0); B.pop();
@@ -568,26 +568,26 @@ export function registerMarinaVessels(D, H) {
     },
   };
 
-  // ------------------------------------------------------------------------------------------------ ferry superstructure
-  // Steel weathertight door on a wall (local plane z = 0, facing +Z), sill on y = 0: frame, leaf, porthole, dogs, hinges.
+  // ------------------------------------------------------------------------------------------------ 渡轮上层建筑
+  // 墙上的钢质水密门（局部平面 z = 0，朝向 +Z），门槛在 y = 0：门框、门扇、舷窗、压紧把手、铰链。
   function shipDoor(B, x, w = 0.84, h = 1.98, c = C.whiteDk, hingeSide = -1) {
-    B.box('gloss', shade(c, 0.9), w + 0.16, h + 0.1, 0.03, x, (h + 0.1) / 2, 0.015, { round: true, r: 0.07 });   // frame
-    B.box('gloss', c, w, h - 0.12, 0.035, x, 0.12 + (h - 0.12) / 2, 0.045, { round: true, r: 0.09 });           // leaf
-    B.box('gloss', shade(c, 0.94), w - 0.18, 0.05, 0.012, x, 0.62, 0.068, { r: 0.01 });                       // kick rib
-    B.box('metal', C.steelDk, w + 0.14, 0.1, 0.07, x, 0.05, 0.035, { r: 0.02 });                              // coaming sill
-    // porthole: rim, dark glass, dogs
+    B.box('gloss', shade(c, 0.9), w + 0.16, h + 0.1, 0.03, x, (h + 0.1) / 2, 0.015, { round: true, r: 0.07 });   // 门框
+    B.box('gloss', c, w, h - 0.12, 0.035, x, 0.12 + (h - 0.12) / 2, 0.045, { round: true, r: 0.09 });           // 门扇
+    B.box('gloss', shade(c, 0.94), w - 0.18, 0.05, 0.012, x, 0.62, 0.068, { r: 0.01 });                       // 踢脚筋
+    B.box('metal', C.steelDk, w + 0.14, 0.1, 0.07, x, 0.05, 0.035, { r: 0.02 });                              // 围板门槛
+    // 舷窗：窗框、深色玻璃、压紧把手
     const py = h - 0.52;
     B.tor('metal', C.steel, 0.15, 0.03, x, py, 0.07, { rs: 6, ts: 20 });
     B.cyl('gloss', C.glass, 0.14, 0.012, x, py, 0.066, { rx: HP, seg: 18 });
     for (let k = 0; k < 4; k++) { const a = PI / 4 + k * HP; B.box('metal', C.steelDk, 0.035, 0.05, 0.03, x + Math.cos(a) * 0.2, py + Math.sin(a) * 0.2, 0.07, { rz: a, r: 0.008 }); }
-    // lever handle + dogs down the free edge, hinges on the other
+    // 自由边上的杠杆把手 + 压紧把手，另一侧为铰链
     const fx = x - hingeSide * (w / 2 - 0.09);
     B.box('metal', C.steelDk, 0.05, 0.12, 0.05, fx, 1.02, 0.075, { r: 0.012 });
     B.box('metal', C.steel, 0.2, 0.035, 0.035, fx + hingeSide * 0.08, 1.02, 0.1, { r: 0.012 });
     for (const y of [0.35, h - 0.35]) B.box('metal', C.steelDk, 0.07, 0.04, 0.045, fx, y, 0.07, { r: 0.01 });
     for (const y of [0.34, h / 2 + 0.05, h - 0.3]) B.cyl('metal', C.steelDk, 0.028, 0.16, x + hingeSide * (w / 2 + 0.03), y, 0.06, { seg: 8 });
   }
-  // Continuous glazed band (dark glass, thin light mullions, frame strips) on a wall plane z = 0 facing +Z.
+  // 墙面 z = 0 上朝向 +Z 的连续玻璃带（深色玻璃、细亮竖框、框条）。
   function glazing(B, x0, x1, y0, y1, n, o = {}) {
     noShadow(B, () => {
     const w = x1 - x0, xm = (x0 + x1) / 2, h = y1 - y0, ym = (y0 + y1) / 2, fc = o.frame ?? C.frameDk;
@@ -595,11 +595,11 @@ export function registerMarinaVessels(D, H) {
     B.box('gloss', fc, w + 0.08, 0.06, 0.04, xm, y1 + 0.02, 0.02, { r: 0.018 });
     B.box('gloss', fc, w + 0.08, 0.07, 0.05, xm, y0 - 0.025, 0.025, { r: 0.02 });
     for (let i = 0; i <= n; i++) B.box('gloss', fc, 0.07, h, 0.035, x0 + (i / n) * w, ym, 0.018, { r: 0.014 });
-    // faint sky sheen near the top of each pane
+    // 每块玻璃顶部附近的微弱天空反光
     for (let i = 0; i < n; i++) B.box('gloss', C.glassLt, w / n - 0.14, h * 0.18, 0.004, x0 + ((i + 0.5) / n) * w, y1 - h * 0.16, 0.022, { r: 0.003 });
     });
   }
-  // Life-raft canister stowed in a wall recess (local plane z = 0, facing +Z), lying along X.
+  // 收纳在墙壁凹槽中的救生筏圆筒（局部平面 z = 0，朝向 +Z），沿 X 横放。
   function raftCanister(B, x, y, L = 1.2, R = 0.2) {
     B.box('paint', shade(C.whiteDk, 0.7), L + 0.16, 2 * R + 0.1, 0.012, x, y, 0.006, { round: true, r: 0.08 });
     B.push(x, y, 0.12 - R, 0, 0, HP);
@@ -608,7 +608,7 @@ export function registerMarinaVessels(D, H) {
     for (const yy of [-half + 0.3, half - 0.3]) B.cyl('gloss', C.black, R + 0.01, 0.05, 0, yy, 0, { seg: 18, open: true });
     B.cyl('gloss', C.white, R + 0.012, 0.012, 0, -0.05, 0, { seg: 18, open: true });
     B.pop();
-    B.box('gloss', C.red, 0.1, 0.12, 0.06, x + L / 2 + 0.03, y - R + 0.04, 0.03, { r: 0.015 });   // hydrostatic release
+    B.box('gloss', C.red, 0.1, 0.12, 0.06, x + L / 2 + 0.03, y - R + 0.04, 0.03, { r: 0.015 });   // 静水压力释放器
     text(B, 'LIFERAFT', 0.06, C.navy, x - 0.05, y - 0.03, 0.117, { weight: 0.2, depth: 0.003 });
   }
 
@@ -617,28 +617,28 @@ export function registerMarinaVessels(D, H) {
     params: {}, variants: 1, mount: 'ground',
     build(B) {
       B.aoBase = null;
-      // long wall z = -2.9 (face -Z); local frame: +Z out of the wall, +X = world -X. The livery stripe band (y 1.3…2.1)
-      // and the cabin ends carry the livery texture: everything here sits above y 2.15.
+      // 长墙 z = -2.9（面朝 -Z）；局部标架：+Z 指向墙外，+X = 世界 -X。涂装条纹带（y 1.3…2.1）
+      // 和客舱端面承载涂装纹理：这里的一切都在 y 2.15 以上。
       B.push(0, DECK, -2.9, PI);
       glazing(B, -5.6, 5.6, 1.0, 1.9, 7);
-      B.cyl('metal', C.galv, 0.02, 11.6, 0, 0.89, 0.075, { rz: HP, seg: 8 });                         // handrail under the sills
+      B.cyl('metal', C.galv, 0.02, 11.6, 0, 0.89, 0.075, { rz: HP, seg: 8 });                         // 窗台下方的手扶栏杆
       for (let x = -5.6; x <= 5.61; x += 1.6) { B.box('metal', C.galv, 0.03, 0.03, 0.07, x, 0.89, 0.036, { r: 0.008 }); B.cyl('metal', C.galv, 0.03, 0.01, x, 0.89, 0.005, { rx: HP, seg: 8 }); }
       raftCanister(B, -3.0, 2.18);
       raftCanister(B, 3.0, 2.18);
       B.pop();
-      // slim roof lip (sun-deck edge trim, ≤ 2 cm above the roof) along the long side
+      // 沿长边的细窄屋顶翻边（日光甲板边缘饰条，高出屋顶 ≤ 2 cm）
       B.box('gloss', C.white, 13.0, 0.1, 0.08, 0, 3.77, -2.94, { r: 0.03 });
       B.box('metal', C.steelDk, 13.0, 0.02, 0.03, 0, 3.71, -2.975, { r: 0.006 });
     },
   };
 
-  // Wheelhouse, funnel + radar mast (centred, placed once: mirror false)
+  // 驾驶室、烟囱 + 雷达桅（居中，只放置一次：mirror false）
   D.ferry_bridge = {
     desc: 'HALYARD wheelhouse dressing (placed once at the wheelhouse base): raked wraparound windows, doors, sidelights, nameboards, wipers; the proud Kraken funnel (collider) with emblem, exhausts and horns; radar mast with two spinning scanners, yard, masthead lights, antennas and signal pennants.',
     params: {}, variants: 1, mount: 'ground',
     build(B) {
       B.aoBase = null;
-      // --- windows on all four faces (local frames: +Z out of each face)
+      // --- 四个面的窗户（局部标架：+Z 指向各面朝外）
       const faces = [[1.5, 0, HP, 3.2, 'end'], [-1.5, 0, -HP, 3.2, 'end'], [0, 1.6, 0, 3.0, 'side'], [0, -1.6, PI, 3.0, 'side']];
       for (const [fx, fz, ry, W, kind] of faces) {
         B.push(fx, 0, fz, ry);
@@ -646,7 +646,7 @@ export function registerMarinaVessels(D, H) {
           const n = 4, x0 = -W / 2 + 0.16, x1 = W / 2 - 0.16;
           B.push(0, 0.55, 0, 0, 0);
           glazing(B, x0, x1, 0.0, 0.66, n, { frame: C.white });
-          for (let i = 1; i < 3; i++) {                     // wipers
+          for (let i = 1; i < 3; i++) {                     // 雨刷
             const x = x0 + ((i + 0.5) / n) * (x1 - x0);
             B.box('paint', C.black, 0.02, 0.5, 0.012, x + 0.12, 0.3, 0.035, { rz: -0.5, r: 0.004 });
             B.cyl('metal', C.black, 0.02, 0.03, x, 0.05, 0.035, { rx: HP, seg: 6 });
@@ -656,18 +656,18 @@ export function registerMarinaVessels(D, H) {
         } else {
           glazing(B, -1.36, 0.26, 0.55, 1.2, 2, { frame: C.white });
           shipDoor(B, 0.82, 0.68, 1.26, C.whiteDk, -1);
-          for (const [lx, lc] of [[-1.32, C.red], [1.32, C.green]]) {           // sidelight screens (port red on -Z at +X)
+          for (const [lx, lc] of [[-1.32, C.red], [1.32, C.green]]) {           // 舷灯遮板（左舷红灯位于 -Z 面的 +X 处）
             B.box('paint', C.black, 0.26, 0.2, 0.2, lx, 1.3 - 0.02, 0.1, { r: 0.02 });
             B.cyl('glow', lc, 0.05, 0.06, lx, 1.28, 0.2, { rx: HP, seg: 10, glow: 1.4 });
             B.blink(lc, lx, 1.28, 0.23, { size: 0.045, rate: 0.15, lo: 2.2, hi: 2.6 });
           }
         }
-        B.box('gloss', C.white, W + 0.2, 0.05, 0.1, 0, 1.385, 0.05, { r: 0.02 });               // roof edge visor
+        B.box('gloss', C.white, W + 0.2, 0.05, 0.1, 0, 1.385, 0.05, { r: 0.02 });               // 屋檐遮阳板
         B.box('paint', mixc(C.hull, C.whiteDk, 0.35), W - 0.04, 0.1, 0.012, 0, 0.05, 0.006, { r: 0.004 });
         B.pop();
       }
-      // --- the funnel: rounded-oval casing lofted with crisp paint bands (Kraken mustard / white / teal / soot top),
-      //     flared rim, dark top plate, twin rain-capped exhausts + generator stack, emblem roundels on both long sides
+      // --- 烟囱：圆椭圆外壳放样，带清晰的涂装色带（Kraken 芥末黄 / 白 / 青绿 / 积碳顶部），
+      //     外扩边沿、深色顶板、双防雨帽排气管 + 发电机烟囱、两侧长边的徽标圆盘
       const FB = 1.4, FH = 2.4, FA = 0.85, FBz = 0.58, FR = 0.3, TAP = 0.06;
       const kAt = (h) => 1 - TAP * (h / FH);
       const soot = '#23262c';
@@ -683,7 +683,7 @@ export function registerMarinaVessels(D, H) {
         gridSurface(mb, [rimOut, rimIn], () => [0, FH - 1, 0], () => col(soot), true);
         gridSurface(mb, [rimIn, rimIn2], () => [0, FH + 1, 0], () => col('#17181c'), true);
         polyFan(mb, rimIn2, [0, 1, 0], col('#17181c'));
-        // base flange
+        // 底部法兰
         const f0 = outline.map(([u, v]) => [u * 1.05, 0, v * 1.05]), f1 = outline.map(([u, v]) => [u * 1.05, 0.06, v * 1.05]), f2 = outline.map(([u, v]) => [u, 0.06, v]);
         gridSurface(mb, [f0, f1], () => [0, 0.03, 0], () => col(C.steelDk), true);
         gridSurface(mb, [f1, f2], () => [0, -1, 0], () => col(C.steelDk), true);
@@ -697,7 +697,7 @@ export function registerMarinaVessels(D, H) {
         B.lathe('metal', '#1d1e22', [[r * 0.8, 0], [r * 1.35, 0.05], [r * 1.4, 0.09], [r * 0.8, 0.07]], x, topY + h - 0.06, z, { seg: 16 });
         B.tor('metal', '#3a3c42', r + 0.01, 0.012, x, topY + 0.1, z, { rx: HP, rs: 4, ts: 16 });
       }
-      // emblem roundels on the flat long sides (tilted with the taper), rivet rows at the band edges
+      // 平整长侧面上的徽标圆盘（随收分倾斜），色带边缘的铆钉排
       const hE = 0.95, zE = FBz * kAt(hE), tilt = Math.atan(TAP * FBz / FH);
       for (const s of [-1, 1]) {
         B.push(0, FB + hE, s * zE, s > 0 ? 0 : PI, -tilt);
@@ -711,7 +711,7 @@ export function registerMarinaVessels(D, H) {
           B.sph('metal', shade(C.mustard, 0.8), 0.011, x, FB + h, s * (FBz * kAt(h) + 0.004), { ws: 5, hs: 3, half: true, rx: s * HP });
         }
       }
-      // ladder up the +X end to the mast step, intake louvres on the -X end
+      // +X 端通往桅座的上行梯，-X 端的进气百叶窗
       const endX = (h) => FA * kAt(h);
       for (let k = 0; k < 10; k++) { const h = 0.3 + k * 0.22; B.cyl('metal', C.galv, 0.013, 0.34, endX(h) + 0.09, FB + h, 0, { rx: HP, seg: 6 }); }
       for (const s of [-1, 1]) B.tube('metal', C.galv, [P3(endX(0.1) + 0.02, FB + 0.1, s * 0.17), P3(endX(0.2) + 0.09, FB + 0.2, s * 0.17), P3(endX(FH) + 0.09, FB + FH + 0.25, s * 0.17), P3(endX(FH) - 0.05, FB + FH + 0.42, s * 0.17)], 0.018, { radial: 6 });
@@ -719,29 +719,29 @@ export function registerMarinaVessels(D, H) {
       B.box('paint', '#2b2e34', 0.5, 0.56, 0.02, 0, 0, 0.01, { r: 0.03 });
       for (let k = 0; k < 7; k++) B.box('paint', shade(C.mustard, 0.85), 0.46, 0.035, 0.035, 0, -0.24 + k * 0.08, 0.025, { rx: -0.55, r: 0.008 });
       B.pop();
-      // --- mast: tapered pole rising from the funnel top, radar bracket (twin scanners), yard, lights, antennas
+      // --- 桅杆：从烟囱顶升起的锥形杆、雷达支架（双扫描器）、横桁、灯、天线
       const m0 = topY, mTop = 7.4;
       B.lathe('gloss', C.white, [[0, m0], [0.1, m0], [0.085, m0 + 0.12], [0.055, mTop], [0, mTop + 0.01]], 0, 0, 0, { seg: 12 });
-      const rb = 6.05;                                                                            // radar bracket (world 9.85, 4.65 m over the roof)
+      const rb = 6.05;                                                                            // 雷达支架（世界坐标 9.85，高出屋顶 4.65 m）
       B.box('gloss', C.white, 2.5, 0.1, 0.14, 0, rb, 0, { r: 0.03 });
       for (const s of [-1, 1]) {
         B.tube('gloss', C.white, [P3(0, rb - 0.75, 0), P3(s * 0.9, rb - 0.04, 0)], 0.03, { radial: 6 });
-        B.box('gloss', C.whiteDk, 0.34, 0.24, 0.3, s * 1.1, rb + 0.17, 0, { round: true, r: 0.05 });  // turning unit
+        B.box('gloss', C.whiteDk, 0.34, 0.24, 0.3, s * 1.1, rb + 0.17, 0, { round: true, r: 0.05 });  // 旋转单元
         radar(B, s * 1.1, rb + 0.3, 0, 1.7, s > 0 ? 2.4 : 2.9);
       }
-      const yd = 6.8;                                                                             // signal yard (along Z)
+      const yd = 6.8;                                                                             // 信号横桁（沿 Z）
       B.box('gloss', C.white, 0.08, 0.08, 1.9, 0, yd, 0, { r: 0.025 });
       for (const s of [-1, 1]) {
-        B.cyl(ns(B, 'metal'), C.steelDk, 0.012, 1.1, 0, yd + 0.55, s * 0.9, { seg: 6 });            // whip antennas
-        B.sph('gloss', C.white, 0.07, 0, yd + 0.1, s * 0.55, { ws: 10, hs: 6, half: true });        // GPS domes
+        B.cyl(ns(B, 'metal'), C.steelDk, 0.012, 1.1, 0, yd + 0.55, s * 0.9, { seg: 6 });            // 鞭状天线
+        B.sph('gloss', C.white, 0.07, 0, yd + 0.1, s * 0.55, { ws: 10, hs: 6, half: true });        // GPS 天线罩
         B.cyl('gloss', C.white, 0.035, 0.1, 0, yd + 0.05, s * 0.55, { seg: 8 });
       }
-      B.cyl('paint', C.black, 0.07, 0.12, 0, mTop - 0.25, 0, { seg: 10 });                          // masthead lights
+      B.cyl('paint', C.black, 0.07, 0.12, 0, mTop - 0.25, 0, { seg: 10 });                          // 桅顶灯
       B.blink('#fff4dc', 0, mTop - 0.25, 0, { size: 0.06, rate: 0.12, lo: 2.4, hi: 2.8 });
       B.cyl('paint', C.black, 0.07, 0.12, 0, yd - 0.45, 0, { seg: 10 });
       B.blink('#fff4dc', 0, yd - 0.45, 0, { size: 0.055, rate: 0.12, lo: 2.2, hi: 2.6 });
-      B.blink('#ff5a4a', 0, mTop + 0.08, 0, { size: 0.05, rate: 0.5, lo: 0.3, hi: 4.5 });            // aviation blink on top
-      // horns (trumpets fore + aft) and a searchlight on the mast
+      B.blink('#ff5a4a', 0, mTop + 0.08, 0, { size: 0.05, rate: 0.5, lo: 0.3, hi: 4.5 });            // 顶部航空障碍闪光灯
+      // 桅杆上的号角（前后喇叭口）和探照灯
       for (const s of [-1, 1]) {
         B.push(s * 0.12, 4.55, 0, 0, 0, -s * HP);
         B.lathe('gloss', C.white, [[0.03, 0], [0.035, 0.25], [0.06, 0.4], [0.13, 0.5], [0.12, 0.52], [0.05, 0.42]], 0, 0, 0, { seg: 14 });
@@ -750,7 +750,7 @@ export function registerMarinaVessels(D, H) {
       B.box('metal', C.steelDk, 0.12, 0.1, 0.12, 0.08, 4.95, 0, { r: 0.02 });
       B.cyl('gloss', '#36383e', 0.1, 0.22, 0.25, 5.1, 0, { rz: HP, seg: 14 });
       B.cyl('glow', '#fff1d6', 0.085, 0.01, 0.362, 5.1, 0, { rz: HP, seg: 14, glow: 1.2 });
-      // signal dressing line from the yardarm up to the masthead with pennants (all ≥ 4.6 m over the wheelhouse roof)
+      // 从横桁端到桅顶的挂旗索，带三角旗（全部高出驾驶室屋顶 ≥ 4.6 m）
       const hy0 = [0, yd + 0.02, 0.92], hy1 = [0, mTop - 0.05, 0.05];
       B.tube(ns(B, 'rubber'), C.white, ropePts(hy0, hy1, 0.04, 8), 0.008, { radial: 4 });
       const pc = [C.teal, C.mustard, C.coral, C.navy];
@@ -761,7 +761,7 @@ export function registerMarinaVessels(D, H) {
     },
   };
 
-  // ------------------------------------------------------------------------------------------------ ferry cover pieces
+  // ------------------------------------------------------------------------------------------------ 渡轮掩体部件
   D.ferry_locker = {
     desc: 'Lifejacket lockers on the ferry car deck (cover, collider 2.5 × 2.5 × 1.1): two GRP deck chests side by side with overhanging lids, piano hinges, hasps + padlocks, reflective tape, LIFEJACKETS lettering and the lifejacket pictogram.',
     params: {}, variants: 1, mount: 'ground',
@@ -769,14 +769,14 @@ export function registerMarinaVessels(D, H) {
       const body = '#e9e5dc', lid = mixc(C.coral, '#d9d2c6', 0.25);
       for (const s of [-1, 1]) {
         const z = s * 0.63;
-        B.box('paint', '#5b616a', 2.44, 0.08, 1.14, 0, 0.04, z, { r: 0.02 });                       // plinth rail
+        B.box('paint', '#5b616a', 2.44, 0.08, 1.14, 0, 0.04, z, { r: 0.02 });                       // 基座栏
         B.box('gloss', body, 2.4, 0.9, 1.1, 0, 0.08 + 0.45, z, { round: true, r: 0.06 });
-        for (let k = 0; k < 4; k++) B.box('gloss', shade(body, 0.95), 0.05, 0.66, 0.02, -0.9 + k * 0.6, 0.53, z + s * 0.555, { r: 0.012 });   // moulded ribs
+        for (let k = 0; k < 4; k++) B.box('gloss', shade(body, 0.95), 0.05, 0.66, 0.02, -0.9 + k * 0.6, 0.53, z + s * 0.555, { r: 0.012 });   // 模制肋条
         B.box('gloss', lid, 2.5, 0.12, 1.2, 0, 1.04, z, { round: true, r: 0.05 });
-        B.box('gloss', shade(lid, 0.88), 2.44, 0.03, 1.16, 0, 0.965, z, { r: 0.012 });                // rain lip shadow line
-        B.cyl('metal', C.galv, 0.02, 2.2, 0, 0.99, z - s * 0.56, { rz: HP, seg: 8 });                 // piano hinge (inboard)
-        B.box('paint', C.hazard, 2.36, 0.05, 0.006, 0, 0.2, z + s * 0.553, { r: 0.002 });           // reflective tape
-        for (const hx of [-0.7, 0.7]) {                                                              // hasps + padlocks
+        B.box('gloss', shade(lid, 0.88), 2.44, 0.03, 1.16, 0, 0.965, z, { r: 0.012 });                // 防雨檐阴影线
+        B.cyl('metal', C.galv, 0.02, 2.2, 0, 0.99, z - s * 0.56, { rz: HP, seg: 8 });                 // 钢琴铰链（内侧）
+        B.box('paint', C.hazard, 2.36, 0.05, 0.006, 0, 0.2, z + s * 0.553, { r: 0.002 });           // 反光胶带
+        for (const hx of [-0.7, 0.7]) {                                                              // 搭扣 + 挂锁
           B.box('metal', C.steel, 0.08, 0.16, 0.03, hx, 0.9, z + s * 0.565, { r: 0.01 });
           B.box('metal', '#9a8a4a', 0.07, 0.07, 0.03, hx, 0.8, z + s * 0.585, { r: 0.012 });
           B.tor('metal', C.steel, 0.022, 0.006, hx, 0.85, z + s * 0.585, { rs: 4, ts: 10, arc: PI });
@@ -784,7 +784,7 @@ export function registerMarinaVessels(D, H) {
         text(B, 'LIFEJACKETS', 0.17, C.navy, 0.08, 0.5, z + s * 0.552, { ry: s > 0 ? 0 : PI, weight: 0.18, depth: 0.006 });
         text(B, '40 ADULT · 10 CHILD', 0.06, C.navy, 0.08, 0.34, z + s * 0.552, { ry: s > 0 ? 0 : PI, weight: 0.2, depth: 0.004 });
       }
-      // lifejacket pictograms on both ends (orange vest on white)
+      // 两端的救生衣图示（白底橙色救生衣）
       for (const s of [-1, 1]) {
         B.push(s * 1.203, 0.55, 0, s * HP);
         B.box('paint', C.white, 0.8, 0.5, 0.006, 0, 0, 0.003, { r: 0.01 });
@@ -799,7 +799,7 @@ export function registerMarinaVessels(D, H) {
     },
   };
 
-  // Custom-size timber pallet (deck boards along X) at the current frame's origin.
+  // 当前标架原点处的定制尺寸木托盘（甲板板沿 X）。
   function palletXZ(B, L, W) {
     const nb = Math.max(3, Math.round(W / 0.19));
     for (const z of [-W / 2 + 0.05, 0, W / 2 - 0.05]) B.box('wood', shade(C.teak, B.r(0.95, 1.05)), L, 0.09, 0.1, 0, 0.065, z, { r: 0.012 });
@@ -810,20 +810,20 @@ export function registerMarinaVessels(D, H) {
     desc: 'Deck cargo on the ferry car deck (cover, stepped collider 2 × 2 × 0.9 / 1.4): a galvanised mesh stillage of spare fenders, buoys and rope on one pallet, a strapped stack of KRAKEN LINES cartons on the other, ratchet straps to deck rings, a sack truck.',
     params: {}, variants: 1, mount: 'ground',
     build(B) {
-      // low half (+X): pallet + cartons strapped to 0.9 m
+      // 低半侧（+X）：托盘 + 捆扎到 0.9 m 的纸箱
       B.push(0.5, 0, 0); palletXZ(B, 0.98, 1.98); B.pop();
       for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) {
         const y = 0.145 + i * 0.37, z = -0.64 + j * 0.64;
         B.box('paint', shade('#c8a177', B.r(0.9, 1.04)), 0.9, 0.36, 0.62, 0.5, y + 0.18, z, { r: 0.015 });
-        B.box('paint', '#e7dcc4', 0.9, 0.004, 0.08, 0.5, y + 0.362, z, { r: 0.001 });                  // tape
+        B.box('paint', '#e7dcc4', 0.9, 0.004, 0.08, 0.5, y + 0.362, z, { r: 0.001 });                  // 胶带
         B.decal('stencil', 0.4, 0.2, 0.95 + 0.002, y + 0.2, z, { ry: HP, tint: C.navy });
       }
-      for (const z of [-0.35, 0.35]) {                                                                // ratchet straps
+      for (const z of [-0.35, 0.35]) {                                                                // 棘轮绑带
         B.box('paint', '#e0a33a', 0.92, 0.012, 0.05, 0.5, 0.892, z, { r: 0.003 });
         for (const s of [-1, 1]) B.box('paint', '#e0a33a', 0.012, 0.86, 0.05, 0.5 + s * 0.456, 0.46, z, { r: 0.003 });
         B.box('metal', C.steel, 0.1, 0.06, 0.06, 0.956, 0.62, z, { r: 0.015 });
       }
-      // high half (-X): galvanised stillage cage to 1.4 m with marine spares inside
+      // 高半侧（-X）：高 1.4 m 的镀锌周转笼，内装船用备件
       B.push(-0.5, 0, 0); palletXZ(B, 0.98, 1.98); B.pop();
       const x0 = -0.98, x1 = -0.02, y0 = 0.145, y1 = 1.4, z0 = -0.98, z1 = 0.98;
       for (const [x, z] of [[x0, z0], [x1, z0], [x0, z1], [x1, z1]]) B.box('metal', C.galv, 0.045, y1 - y0, 0.045, x, (y0 + y1) / 2, z, { r: 0.01 });
@@ -834,14 +834,14 @@ export function registerMarinaVessels(D, H) {
       const hH = y1 - y0 - 0.06, yM = (y0 + y1) / 2;
       for (const [w, x, z, ry] of [[x1 - x0, (x0 + x1) / 2, z1, 0], [x1 - x0, (x0 + x1) / 2, z0, 0], [z1 - z0, x0, 0, HP], [z1 - z0, x1, 0, HP]]) B.add('fence', cached('pl|' + w.toFixed(2) + '|' + hH.toFixed(2), () => new THREE.PlaneGeometry(w - 0.05, hH)), C.galv, x, yM, z, { ry, uvs: [(w - 0.05) / 0.09, hH / 0.09] });
       B.add('fence', cached('pl|cagetop', () => new THREE.PlaneGeometry(x1 - x0 - 0.05, z1 - z0 - 0.05)), C.galv, (x0 + x1) / 2, y1, 0, { rx: -HP, uvs: [10, 20] });
-      // contents: black cylindrical fenders, a coral mooring buoy, rope coil
+      // 内容：黑色圆柱护舷、珊瑚色系泊浮标、绳卷
       for (let k = 0; k < 3; k++) B.lathe('rubber', C.black, [[0, -0.42], [0.1, -0.41], [0.16, -0.34], [0.17, -0.2], [0.17, 0.2], [0.16, 0.34], [0.1, 0.41], [0, 0.42]], -0.72 + (k % 2) * 0.22, 0.34 + k * 0.33, -0.3 + k * 0.28, { rx: HP, rz: 0.1 * k, seg: 12 });
       B.sph('gloss', C.coral, 0.3, -0.45, 0.47, 0.5, { ws: 16, hs: 10 });
       B.cyl('gloss', C.white, 0.302, 0.08, -0.45, 0.47, 0.5, { seg: 16, open: true });
       for (let k = 0; k < 3; k++) B.tor('rubber', shade(C.rope, 0.95 + k * 0.03), 0.25 - k * 0.012, 0.03, -0.5, 0.2 + k * 0.055, -0.55, { rx: HP, rs: 5, ts: 18 });
       B.box('paint', C.white, 0.5, 0.18, 0.006, -0.5, 1.2, z1 + 0.03, { r: 0.01 });
       text(B, 'SPARES', 0.09, C.navy, -0.5, 1.155, z1 + 0.034, { weight: 0.2, depth: 0.004 });
-      // sack truck leaning on the cage
+      // 靠在笼子上的手推货车
       B.push(-0.99, 0, -0.55, 0, 0, 0.12);
       for (const s of [-1, 1]) B.cyl('metal', C.red, 0.018, 1.2, -0.05, 0.62, s * 0.18, { seg: 8 });
       B.box('metal', C.steelDk, 0.28, 0.02, 0.4, 0.06, 0.05, 0, { r: 0.006 });
@@ -855,27 +855,27 @@ export function registerMarinaVessels(D, H) {
   };
 
 
-  // ================================================================================================ RAMP DRESSING
-  // Sloped handrail along a ramp edge: rail points sit `h` above the slope line at stations `ts` (0…1 along a → b).
+  // ================================================================================================ 坡道装饰
+  // 沿坡道边缘的倾斜扶手：栏杆点位于 `ts` 站位（沿 a → b 的 0…1）坡线上方 `h` 处。
   const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
-  // Ferry sun-deck stair (Alpha: slope from (12.6, 1.3) up to (6.5, 3.8), z -2.9…-0.9; the mirror dresses Bravo's).
-  // Both sides are open (the cabin end wall only meets the stair head), so both get cheek stringers with support flats
-  // and stanchion handrails (0.95 m above the slope, 7 cm outboard of the walking width); the rails run out onto the
-  // sun deck as landing stubs and turn down to the car deck at the foot. Nothing sits on or over the treads.
+  // 渡轮日光甲板楼梯（Alpha：坡线从 (12.6, 1.3) 上升到 (6.5, 3.8)，z -2.9…-0.9；镜像侧装点 Bravo 的楼梯）。
+  // 两侧都是敞开的（客舱端墙只接到楼梯顶部），因此两侧都配侧板梁、支撑板和立柱扶手
+  // （高出坡线 0.95 m，位于行走宽度外侧 7 cm）；扶手延伸成日光甲板上的平台段，在底部下折到汽车甲板。
+  // 踏步上及其上方没有任何东西。
   D.ferry_stair = {
     desc: 'Ferry sun-deck stair dressing (place at the origin; mirrored): steel cheek stringers with flanges + support flats on both side faces, stanchion handrails with mid rails following the slope, landing stubs on the sun deck, foot returns. Non-colliding.',
     params: {}, variants: 1, mount: 'ground',
     build(B) {
       B.aoBase = null;
       const lo = [12.6, 1.3], hi = [6.5, 3.8], L = Math.hypot(hi[0] - lo[0], hi[1] - lo[1]);
-      const dx = (hi[0] - lo[0]) / L, dy = (hi[1] - lo[1]) / L, nx = dy, ny = -dx;          // up-slope dir + up-normal (0.379, 0.925)
-      const ang = Math.atan2(dy, dx) - PI;                                  // box rz so +X runs down the slope
+      const dx = (hi[0] - lo[0]) / L, dy = (hi[1] - lo[1]) / L, nx = dy, ny = -dx;          // 上坡方向 + 上法线 (0.379, 0.925)
+      const ang = Math.atan2(dy, dx) - PI;                                  // 盒体 rz 使 +X 沿下坡方向
       const strC = shade('#6d7f95', 0.78), railC = C.galv;
-      const at = (s) => [lo[0] + dx * s, lo[1] + dy * s];                  // point on the slope edge line, s from the foot
+      const at = (s) => [lo[0] + dx * s, lo[1] + dy * s];                  // 坡边线上的点，s 从底部起算
       for (const [ze, out] of [[-2.9, -1], [-0.9, 1]]) {
         const zS = ze + out * 0.03, zR = ze + out * 0.07;
-        // cheek stringer: channel band just under the tread edge + bottom flange, bolted support flats down to the deck
+        // 侧板梁：紧贴踏步边缘下方的槽钢带 + 下法兰，螺栓连接的支撑板一直下到甲板
         const mid = at(L / 2), off = 0.2;
         B.box('metal', strC, L + 0.3, 0.3, 0.06, mid[0] - nx * off + dx * -0.15, mid[1] - ny * off + dy * -0.15, zS, { rz: ang, r: 0.015 });
         B.box('metal', shade(strC, 0.85), L + 0.3, 0.04, 0.1, mid[0] - nx * 0.37 + dx * -0.15, mid[1] - ny * 0.37 + dy * -0.15, ze + out * 0.05, { rz: ang, r: 0.01 });
@@ -886,7 +886,7 @@ export function registerMarinaVessels(D, H) {
             for (const q of [-0.07, 0.07]) cy(B, 'metal', '#50555c', 0.014, 0.016, p[0] + q * dx - nx * 0.08, p[1] + q * dy - ny * 0.08, ze + out * 0.064, { rx: HP });
           }
         });
-        // stanchions (vertical, bolted to the stringer) + sloped top rail + mid rail
+        // 立柱（竖直，螺栓固定到侧板梁）+ 斜顶栏 + 中栏
         const stations = [0.45, 2.0, 3.55, 5.1, L - 0.25];
         const tops = [];
         for (const s of stations) {
@@ -896,22 +896,22 @@ export function registerMarinaVessels(D, H) {
           tops.push([p[0], p[1] + 0.95, zR]);
         }
         const foot = at(0), head = at(L);
-        const zL = out < 0 ? ze + 0.03 : zR;                                 // corridor side: landing stub stays on the sun deck
+        const zL = out < 0 ? ze + 0.03 : zR;                                 // 走廊侧：平台段留在日光甲板上
         const rail = [[foot[0] + 0.45, DECK + 0.02, zR], [foot[0] + 0.45, DECK + 0.6, zR], [foot[0] + 0.2, foot[1] + 0.92, zR], ...tops,
           [head[0] - 0.05, head[1] + 0.95, zR], [head[0] - 0.3, head[1] + 0.95, zL], [head[0] - 0.42, head[1] + 0.95, zL], [head[0] - 0.55, head[1] + 0.82, zL], [head[0] - 0.55, head[1] + 0.03, zL]];
         B.tube('metal', railC, rail.map((q) => P3(...q)), 0.025, { radial: 8 });
         B.tube('metal', railC, [P3(foot[0] + 0.3, foot[1] + 0.5 - 0.05, zR), ...stations.map((sv) => { const q = at(sv); return P3(q[0], q[1] + 0.5, zR); }), P3(head[0] - 0.2, head[1] + 0.5, zR), P3(head[0] - 0.55, head[1] + 0.5, zL)], 0.016, { radial: 6 });
-        B.cyl('metal', shade(railC, 0.8), 0.045, 0.02, head[0] - 0.55, head[1] + 0.01, zL, { seg: 8 });   // landing foot on the sun deck
-        B.cyl('metal', shade(railC, 0.8), 0.045, 0.02, foot[0] + 0.45, DECK + 0.01, zR, { seg: 8 });       // foot on the car deck
+        B.cyl('metal', shade(railC, 0.8), 0.045, 0.02, head[0] - 0.55, head[1] + 0.01, zL, { seg: 8 });   // 日光甲板上的平台底脚
+        B.cyl('metal', shade(railC, 0.8), 0.045, 0.02, foot[0] + 0.45, DECK + 0.01, zR, { seg: 8 });       // 汽车甲板上的底脚
       }
     },
   };
 
-  // Tug ramp (Alpha: x 16.4…18.6, slope from z -7.6 (y 0) up to the stern at z -13 (y 2.6); the mirror dresses Bravo's).
-  // Scaffold-tube guardrails on standards set just outside both edges (sole boards + base plates on the yard), top rail
-  // 0.95 m and mid rail 0.5 m above the slope, scaffold-board toe boards, couplers; the east rail is tied into the dock
-  // kit's scaffold tower (posts x 19.05, z -12.87 / -11.85) at its ledger heights and the west rail to the tug's deck
-  // rail end. Nothing over the 2.2 m walking width.
+  // 拖船坡道（Alpha：x 16.4…18.6，坡线从 z -7.6（y 0）上升到 z -13 处的船艉（y 2.6）；镜像侧装点 Bravo 的坡道）。
+  // 脚手架钢管护栏，立柱设在两侧边缘外侧不远处（场地上的垫板 + 底板），
+  // 顶栏高出坡面 0.95 m、中栏 0.5 m，脚手板挡脚板、扣件；
+  // 东侧护栏在其横杆高度绑扎到码头工具集的脚手架塔（立柱 x 19.05，z -12.87 / -11.85），
+  // 西侧护栏接到拖船甲板的护栏端部。2.2 m 的行走宽度上方没有任何东西。
   D.tug_ramp_rails = {
     desc: 'Scaffold-style guardrails for the tug ramp (place at the origin; mirrored): galvanised standards on sole boards, sloped top + mid rails, timber toe boards, couplers, ties into the adjacent scaffold tower and the tug deck rail. Non-colliding.',
     params: {}, variants: 1, mount: 'ground',
@@ -920,24 +920,24 @@ export function registerMarinaVessels(D, H) {
       const z0 = -7.6, z1 = -13.0, H = 2.6, ySl = (z) => H * (z0 - z) / (z0 - z1);
       const tube = '#c3cad0', cpl = '#8f979e', board = '#b89568';
       const standards = [-7.95, -9.6, -11.25, -12.87];
-      const eastStd = [-7.95, -9.6, -11.85, -12.87];                         // east standards line up with the tower posts
+      const eastStd = [-7.95, -9.6, -11.85, -12.87];                         // 东侧立柱与塔架立柱对齐
       for (const [xe, out, zs] of [[16.4, -1, standards], [18.6, 1, eastStd]]) {
         const xs = xe + out * 0.1, xt = xe + out * 0.045;
         for (const z of zs) {
           const top = ySl(z) + 0.95;
           post(B, 'metal', tube, 0.024, top + 0.05, xs, (top + 0.05) / 2, z, { seg: 8 });
-          bx(B, 'metal', cpl, 0.15, 0.012, 0.15, xs, 0.006, z);                                               // base plate
-          bx(B, 'wood', shade(board, 0.8), 0.24, 0.035, 0.4, xs, 0.0, z);                                   // sole board
+          bx(B, 'metal', cpl, 0.15, 0.012, 0.15, xs, 0.006, z);                                               // 底板
+          bx(B, 'wood', shade(board, 0.8), 0.24, 0.035, 0.4, xs, 0.0, z);                                   // 垫板
           noShadow(B, () => { for (const yy of [ySl(z) + 0.5, top]) bx(B, 'metal', cpl, 0.07, 0.06, 0.07, xs, yy, z); });
         }
-        // top + mid rails along the slope (overhang the end standards a little), toe board on edge
+        // 沿坡面的顶栏 + 中栏（略微悬出端部立柱），立放的挡脚板
         const za = zs[0] + 0.25, zb = zs[zs.length - 1] - 0.06;
         for (const h of [0.95, 0.5]) B.tube('metal', tube, [P3(xs, ySl(za) + h, za), P3(xs, ySl(zb) + h, zb)], 0.024, { radial: 8 });
         const zt0 = z0 - 0.1, zt1 = z1 + 0.08, Lt = Math.hypot(zt0 - zt1, ySl(zt1) - ySl(zt0)), angT = Math.atan2(ySl(zt1) - ySl(zt0), zt0 - zt1);
         B.box('wood', board, 0.035, 0.15, Lt, xt, (ySl(zt0) + ySl(zt1)) / 2 + 0.075, (zt0 + zt1) / 2, { rx: angT, r: 0.008 });
-        noShadow(B, () => { for (const z of zs) bx(B, 'metal', cpl, 0.03, 0.06, 0.05, xt + out * 0.03, ySl(z) + 0.09, z); });  // toe-board clips
+        noShadow(B, () => { for (const z of zs) bx(B, 'metal', cpl, 0.03, 0.06, 0.05, xt + out * 0.03, ySl(z) + 0.09, z); });  // 挡脚板夹具
       }
-      // ties: east rail into the scaffold tower's west posts at its ledger heights; west rail clamped to the tug's rail end
+      // 连接：东侧护栏在其横杆高度接入脚手架塔的西侧立柱；西侧护栏夹固到拖船护栏端部
       for (const [z, ys] of [[-12.87, [2.3, 3.18]], [-11.85, [2.3]]]) for (const y of ys) {
         B.tube('metal', tube, [P3(18.7, y, z), P3(19.05, y, z)], 0.024, { radial: 6 });
         noShadow(B, () => { bx(B, 'metal', cpl, 0.07, 0.07, 0.07, 18.7, y, z); bx(B, 'metal', cpl, 0.07, 0.07, 0.07, 19.03, y, z); });
@@ -947,11 +947,11 @@ export function registerMarinaVessels(D, H) {
     },
   };
 
-  // ================================================================================================ small-boat library
-  // Parametric lofted hull, waterline at y = 0, stern at z = -L/2, bow at +L/2. spec: L, B (beam), T (depth of the
-  // canoe body below the waterline), F0/F1 (freeboard at stern/bow), tr (transom width fraction; 0 = pointed stern),
-  // rake (bow overhang at the sheer), chine (0 round bilge … 1 hard chine), flare. Returns { geo, sheer(t) → [hb, top, z],
-  // at(t, s, side), yAt(t, y) → s, band(y0, y1, color) → ribbon geo, deck(color, camber) → geo }.
+  // ================================================================================================ 小艇库
+  // 参数化放样船体，水线在 y = 0，船艉在 z = -L/2，船艏在 +L/2。spec：L、B（船宽）、T（水线以下
+  // 舟体深度）、F0/F1（艉/艏干舷）、tr（艉板宽度比例；0 = 尖艉）、rake（舷弧处船艏外伸）、
+  // chine（0 圆舭……1 硬舭）、flare。返回 { geo, sheer(t) → [hb, top, z],
+  // at(t, s, side), yAt(t, y) → s, band(y0, y1, color) → 带状几何体, deck(color, camber) → 几何体 }。
   function makeHull(sp) {
     const { L, B: Bm, T, F0, F1, tr = 0.7, rake = 0.3, chine = 0, flare = 0.06, NS = 20, NP = 7, sternRake = 0.1, keelRise = 0.6 } = sp;
     const hb = (t) => {
@@ -960,7 +960,7 @@ export function registerMarinaVessels(D, H) {
     };
     const top = (t) => F0 + (F1 - F0) * Math.pow(t, 1.7);
     const bot = (t) => -T * (1 - keelRise * Math.pow(Math.max(0, (t - 0.55) / 0.45), 1.6)) * (1 - 0.25 * Math.pow(Math.max(0, 0.12 - t) / 0.12, 1.5));
-    const zOf = (t, v) => { // v: 0 at the keel … 1 at the sheer; bow + stern rake with height
+    const zOf = (t, v) => { // v：0 在龙骨处……1 在舷弧处；艏艉随高度后倾
       const z = -L / 2 + t * L;
       return z + rake * Math.pow(Math.max(0, (t - 0.8) / 0.2), 1.5) * v * v - sternRake * Math.pow(Math.max(0, (0.06 - t) / 0.06), 1) * v;
     };
@@ -974,7 +974,7 @@ export function registerMarinaVessels(D, H) {
       const y = y0 + (y1 - y0) * gy;
       return [x, y, zOf(t, gy)];
     };
-    const yAt = (t, y) => { // s where the section reaches height y (bisection on the monotone gy)
+    const yAt = (t, y) => { // 截面达到高度 y 处的 s（对单调的 gy 做二分）
       let a = 0, b = 1;
       for (let k = 0; k < 24; k++) { const m = (a + b) / 2; if (at(t, m, 1)[1] < y) a = m; else b = m; }
       return (a + b) / 2;
@@ -987,7 +987,7 @@ export function registerMarinaVessels(D, H) {
         rows.push(row);
       }
       gridSurface(mb, rows, (i, j) => { const t = i / NS; return [0, (bot(t) + top(t)) / 2, rows[i][j][2]]; }, null);
-      // transom (flat, raked)
+      // 艉板（平面，后倾）
       if (tr > 0.05) { const st = rows[0]; polyFan(mb, st.map((p) => [p[0], p[1], p[2]]), [0, 0, -1], null); }
       return mb.geo();
     };
@@ -1008,7 +1008,7 @@ export function registerMarinaVessels(D, H) {
         const strip = rows.map((r) => [r[side * 2], r[side * 2 + 1]]);
         if (strip.length > 1) gridSurface(mb, strip, (i) => [0, (y0 + y1) / 2, strip[i][0][2]], null);
       }
-      // across the transom
+      // 横跨艉板
       if (tr > 0.05 && rows.length) { const r = rows[0]; gridSurface(mb, [[r[0], r[1]], [r[2], r[3]]].map((q) => q.map((p) => [p[0], p[1], p[2] - off])), () => [0, (y0 + y1) / 2, r[0][2] + 1], null); }
       return mb.geo();
     };
@@ -1027,7 +1027,7 @@ export function registerMarinaVessels(D, H) {
   }
   function hullOf(key, spec) { return cached('hull|' + key, () => { const h = makeHull(spec); return { h, body: h.geo(), deckGeo: h.deck(spec.camber ?? 0.05) }; }); }
 
-  // Sea kayak (pointed both ends) lying along local Z at (x, y, z): hull + deck, cockpit coaming, bungees, grab toggles.
+  // 海上皮划艇（两端尖），沿局部 Z 轴放置于 (x, y, z)：船体 + 甲板、座舱围板、弹力绳、抓握把手。
   const kayakTop = (L, H, z) => { const t = z / L + 0.5, sn = Math.max(0, Math.sin(t * PI)); return H * (0.55 + 0.45 * Math.pow(sn, 0.45)) + 0.05 * Math.pow(Math.abs(t - 0.5) * 2, 3); };
   function kayakGeo(L, W, H) {
     return cached(['kayak', L, W, H].join('|'), () => {
@@ -1047,32 +1047,32 @@ export function registerMarinaVessels(D, H) {
     B.push(x, y, z, ry);
     B.add('gloss', kayakGeo(L, W, H), c, 0, 0, 0, {});
     const cz = -0.12, dy = kayakTop(L, H, cz);
-    B.cyl('gloss', C.black, W * 0.3, 0.03, 0, dy - 0.005, cz, { sz: 1.9, seg: 16 });                  // cockpit well
+    B.cyl('gloss', C.black, W * 0.3, 0.03, 0, dy - 0.005, cz, { sz: 1.9, seg: 16 });                  // 座舱槽
     B.tor('gloss', shade(c, 0.7), W * 0.31, 0.02, 0, dy + 0.012, cz, { rx: HP, sy: 1.9, rs: 5, ts: 20 });
     for (const zz of [0.62, 0.9, -0.8]) B.box('rubber', C.black, W * 0.5 * Math.pow(Math.sin((zz / L + 0.5) * PI), 0.62), 0.012, 0.014, 0, kayakTop(L, H, zz) + 0.004, zz, { r: 0.004 });
-    B.box('gloss', C.black, 0.018, 0.012, 0.9, 0, kayakTop(L, H, 0.95) + 0.006, 0.95, { r: 0.004 });   // deck line
+    B.box('gloss', C.black, 0.018, 0.012, 0.9, 0, kayakTop(L, H, 0.95) + 0.006, 0.95, { r: 0.004 });   // 甲板线
     for (const zz of [L / 2 - 0.08, -L / 2 + 0.08]) B.tor('rubber', C.black, 0.035, 0.008, 0, kayakTop(L, H, zz) - 0.04, zz, { rs: 3, ts: 8 });
     B.pop();
   }
 
 
-  // ------------------------------------------------------------------------------------------------ outboard motor
-  // Outboard hung on a transom at the current frame's origin (transom face at z = 0, motor aft toward -Z), tilted up by `tilt`.
+  // ------------------------------------------------------------------------------------------------ 舷外机
+  // 挂在当前标架原点艉板上的舷外机（艉板面在 z = 0，机身朝 -Z 向后），上翻 `tilt` 角度。
   function outboard(B, c = '#2b2e34', tilt = 0, s = 1) {
     B.push(0, 0, -0.06 * s, 0, -tilt);
-    B.box('metal', C.steelDk, 0.12 * s, 0.22 * s, 0.1 * s, 0, 0.02 * s, 0.04 * s, { r: 0.02 });                 // clamp bracket
-    B.box('gloss', c, 0.34 * s, 0.36 * s, 0.5 * s, 0, 0.26 * s, -0.2 * s, { round: true, r: 0.1 * s });          // cowling
+    B.box('metal', C.steelDk, 0.12 * s, 0.22 * s, 0.1 * s, 0, 0.02 * s, 0.04 * s, { r: 0.02 });                 // 夹紧支架
+    B.box('gloss', c, 0.34 * s, 0.36 * s, 0.5 * s, 0, 0.26 * s, -0.2 * s, { round: true, r: 0.1 * s });          // 发动机罩
     B.box('gloss', shade(c, 1.4), 0.345 * s, 0.03 * s, 0.505 * s, 0, 0.14 * s, -0.2 * s, { r: 0.01 });
-    B.box('gloss', c, 0.16 * s, 0.62 * s, 0.2 * s, 0, -0.26 * s, -0.16 * s, { round: true, r: 0.05 * s });      // midsection + leg
-    B.box('gloss', c, 0.36 * s, 0.03 * s, 0.34 * s, 0, -0.5 * s, -0.2 * s, { r: 0.01 });                         // cavitation plate
-    B.box('gloss', c, 0.1 * s, 0.14 * s, 0.26 * s, 0, -0.6 * s, -0.16 * s, { round: true, r: 0.04 * s });       // gearcase
+    B.box('gloss', c, 0.16 * s, 0.62 * s, 0.2 * s, 0, -0.26 * s, -0.16 * s, { round: true, r: 0.05 * s });      // 中段 + 机腿
+    B.box('gloss', c, 0.36 * s, 0.03 * s, 0.34 * s, 0, -0.5 * s, -0.2 * s, { r: 0.01 });                         // 防空化板
+    B.box('gloss', c, 0.1 * s, 0.14 * s, 0.26 * s, 0, -0.6 * s, -0.16 * s, { round: true, r: 0.04 * s });       // 齿轮箱
     for (let k = 0; k < 3; k++) bx(B, 'metal', C.steel, 0.02 * s, 0.14 * s, 0.05 * s, 0, -0.6 * s, -0.3 * s, { rz: k * TAU / 3 + 0.3 });
     B.pop();
   }
 
-  // ------------------------------------------------------------------------------------------------ marina pontoons
-  // Floating pontoon along local +X (from x = 0 to L), width W, deck `dy` above the sea: plank decking in units with
-  // joint plates, timber fascia + rubbing strip, black float drums at the waterline, cleats, optional service pedestals.
+  // ------------------------------------------------------------------------------------------------ 码头浮桥
+  // 沿局部 +X 的浮动浮桥（从 x = 0 到 L），宽度 W，甲板高出海面 `dy`：分单元的木条铺板带接缝板，
+  // 木质檐板 + 防擦条，水线处的黑色浮筒，系缆桩，可选的服务柱。
   const SEA = -1.6;
   function pontoonRun(B, L, W, o = {}) {
     const dy = o.dy ?? 0.45, top = SEA + dy, unit = o.unit ?? 4.4, n = Math.max(1, Math.round(L / unit)), u = L / n;
@@ -1081,11 +1081,11 @@ export function registerMarinaVessels(D, H) {
       const x0 = k * u, xm = x0 + u / 2;
       const nb = Math.max(3, Math.round(W / 0.4));
       for (let b = 0; b < nb; b++) bx(B, 'wood', shade(wood, 0.9 + ((k * 3 + b * 7) % 5) * 0.035), u - 0.03, 0.05, W / nb - 0.02, xm, top - 0.025, -W / 2 + (b + 0.5) * (W / nb));
-      bx(B, 'metal', C.galv, 0.12, 0.012, W - 0.1, x0 + (k ? 0 : 0.06), top + 0.001, 0);                   // joint plate
+      bx(B, 'metal', C.galv, 0.12, 0.012, W - 0.1, x0 + (k ? 0 : 0.06), top + 0.001, 0);                   // 接缝板
       for (const zs of [-1, 1]) {
-        bx(B, 'wood', shade(wood, 0.75), u, 0.24, 0.07, xm, top - 0.14, zs * (W / 2 + 0.035));              // fascia
-        bx(B, 'rubber', C.rubber, u - 0.1, 0.06, 0.05, xm, top - 0.2, zs * (W / 2 + 0.09));                  // rub strip
-        bx(B, 'rubber', '#23262b', u - 0.3, 0.4, 0.5, xm, SEA - 0.05, zs * (W / 2 - 0.3));                 // float drum
+        bx(B, 'wood', shade(wood, 0.75), u, 0.24, 0.07, xm, top - 0.14, zs * (W / 2 + 0.035));              // 饰板
+        bx(B, 'rubber', C.rubber, u - 0.1, 0.06, 0.05, xm, top - 0.2, zs * (W / 2 + 0.09));                  // 防擦条
+        bx(B, 'rubber', '#23262b', u - 0.3, 0.4, 0.5, xm, SEA - 0.05, zs * (W / 2 - 0.3));                 // 浮筒
       }
       if (o.cleats !== false && k % 2 === 0) for (const zs of (o.cleatSides || [-1, 1])) {
         const cx = xm, cz = zs * (W / 2 - 0.12);
@@ -1094,16 +1094,16 @@ export function registerMarinaVessels(D, H) {
       }
     }
   }
-  // Steel guide pile with a conical cap and a pontoon hoop (at x, z; hoop around the pontoon edge).
+  // 带锥形帽和浮桥抱箍的钢导桩（位于 x, z；抱箍环绕浮桥边缘）。
   function guidePile(B, x, z, h = 3.2, r = 0.16) {
     B.cyl('metal', '#6f7479', r, h + 1.0, x, SEA + (h + 1.0) / 2 - 1.0, z, { seg: 10 });
     B.lathe('gloss', C.white, [[0, 0], [r + 0.03, 0], [r + 0.03, 0.06], [0.03, 0.32], [0, 0.33]], x, SEA + h, z, { seg: 10 });
-    B.cyl('paint', '#2d3a2f', r + 0.004, 0.5, x, SEA + 0.1, z, { seg: 10, open: true });                    // weed line
+    B.cyl('paint', '#2d3a2f', r + 0.004, 0.5, x, SEA + 0.1, z, { seg: 10, open: true });                    // 水草线
     B.tor('metal', C.galv, r + 0.07, 0.025, x, SEA + 0.6, z, { rx: HP, rs: 4, ts: 12 });
   }
 
-  // Spray dodger: canvas hood lofted over arch sections (low sloped front → full-height open back), base at y 0,
-  // front at z = 0 running aft (-Z). Returns { canvas, frame } geometries.
+  // 挡浪罩：在拱形截面间放样的帆布罩（前部低斜 → 后部全高敞开），底部在 y 0，
+  // 前部在 z = 0 并向后（-Z）延伸。返回 { canvas, frame } 几何体。
   function dodgerGeo(w, h, d) {
     return cached(['dodger', w, h, d].join('|'), () => {
       const mb = new MB(), rows = [], st = [[0, 0.22, 0.86], [0.25, 0.78, 0.96], [0.6, 1.0, 1.0], [1.0, 1.0, 1.0]];
@@ -1119,8 +1119,8 @@ export function registerMarinaVessels(D, H) {
     });
   }
 
-  // ------------------------------------------------------------------------------------------------ SAILBOAT
-  // Masthead cruising yacht, waterline at the prop's y (put pos y at the sea, -1.6), bow toward local +Z.
+  // ------------------------------------------------------------------------------------------------ 帆船
+  // 桅顶巡航帆船，水线位于道具的 y（把 pos 的 y 放在海面 -1.6），船艏朝向局部 +Z。
   function sailboat(B, o) {
     const L = o.length ?? 10, Bm = L * 0.32, pick = (a) => a[Math.floor(B.r(0, a.length - 0.001))];
     const hullC = o.color ?? pick(['#f4f1ea', '#f4f1ea', '#f1eee6', '#2f3a57', '#e8e2d2', '#35574f', '#7a2f35']);
@@ -1134,15 +1134,15 @@ export function registerMarinaVessels(D, H) {
     B.add('paint', cached('sailBT' + L.toFixed(1), () => h.band(0.0, 0.07)), dark ? C.white : acc, 0, 0, 0, {});
     B.add('paint', cached('sailCV' + L.toFixed(1), () => h.band((t) => h.top(t) - 0.17, (t) => h.top(t) - 0.13)), dark ? '#c9a24a' : acc, 0, 0, 0, {});
     B.add('paint', deckGeo, '#e9e4d8', 0, 0, 0, {});
-    // teak toe rails along the sheer
+    // 沿舷弧的柚木趾栏
     for (const sd of [-1, 1]) { const tp = []; for (let k = 1; k < 10; k++) { const t = k / 10, p = h.at(t * 0.985, 1, sd); tp.push(P3(p[0] * 0.985, p[1] + 0.02, p[2])); } B.tube('wood', C.teak, tp, 0.028, { radial: 4 }); }
-    // coachroof with ports, hatch and grab rails
+    // 带舷窗、舱口和抓杆的舱顶
     const t0 = 0.34, t1 = 0.64, zc = (zt(t0) + zt(t1)) / 2, len = zt(t1) - zt(t0), wC = h.hb(0.5) * 1.18, yC = h.top(0.5) + 0.2;
     B.box('gloss', '#f1eee6', wC, 0.42, len, 0, yC, zc, { round: true, r: 0.14 });
     for (const sd of [-1, 1]) { bx(B, 'gloss', C.glass, 0.01, 0.1, len * 0.28, sd * wC / 2, yC + 0.02, zc + len * 0.18); bx(B, 'gloss', C.glass, 0.01, 0.1, len * 0.22, sd * wC / 2, yC + 0.02, zc - len * 0.2); }
     bx(B, 'gloss', C.glass, wC * 0.4, 0.01, 0.5, 0, yC + 0.212, zc + len * 0.25);
     for (const sd of [-1, 1]) B.tube('wood', C.teak, [P3(sd * wC * 0.34, yC + 0.21, zc - len * 0.35), P3(sd * wC * 0.34, yC + 0.27, zc - len * 0.3), P3(sd * wC * 0.34, yC + 0.27, zc + len * 0.3), P3(sd * wC * 0.34, yC + 0.21, zc + len * 0.35)], 0.016, { radial: 4 });
-    // cockpit coamings, sole, wheel or tiller, and a spray dodger over the companionway
+    // 驾驶舱围板、驾驶舱地板、舵轮或舵柄，以及升降口上方的挡浪罩
     const tc0 = 0.07, tc1 = 0.33, zcc = (zt(tc0) + zt(tc1)) / 2, lc = zt(tc1) - zt(tc0), wc = h.hb(0.2) * 1.2, yT = h.top(0.2);
     for (const sd of [-1, 1]) B.box('gloss', '#f1eee6', 0.08, 0.26, lc, sd * wc / 2, yT + 0.1, zcc, { r: 0.03 });
     bx(B, 'wood', C.teakDk, wc - 0.1, 0.02, lc - 0.1, 0, yT + 0.001, zcc);
@@ -1157,15 +1157,15 @@ export function registerMarinaVessels(D, H) {
     B.tube('metal', C.galv, dg.frame.map((q) => P3(q[0], q[1] + dy0, q[2] + dz0)), 0.014, { radial: 4 });
     B.push(0, dy0 + 0.24, dz0 - 0.1, 0, -0.95); bx(B, 'gloss', C.glass, wC * 0.62, 0.3, 0.012, 0, 0, 0.004); B.pop();
     for (const sd of [-1, 1]) { B.push(sd * wC * 0.4, dy0 + 0.36, dz0 - 0.42, sd * 0.2); bx(B, 'gloss', C.glass, 0.012, 0.18, 0.34, 0, 0, 0); B.pop(); }
-    // mast, spreaders, masthead kit
+    // 桅杆、撑臂、桅顶组件
     const tm = 0.6, zm = zt(tm), y0 = yC + 0.21, Hm = L * 1.22 + 1.0, sp1 = h.hb(0.5) * 0.92, sp2 = h.hb(0.5) * 0.6;
     B.lathe('metal', '#d6dbe0', [[0, y0], [0.075, y0], [0.07, y0 + Hm * 0.55], [0.05, y0 + Hm], [0, y0 + Hm + 0.02]], 0, 0, zm, { seg: 8 });
     for (const [f, sp] of [[0.4, sp1], [0.72, sp2]]) bx(B, 'metal', '#d6dbe0', 2 * sp, 0.035, 0.07, 0, y0 + Hm * f, zm, { rz: 0 });
     cy(B, 'metal', C.black, 0.008, 1.0, 0.06, y0 + Hm + 0.5, zm, { seg: 4 });
-    bx(B, 'metal', C.black, 0.02, 0.02, 0.4, 0, y0 + Hm + 0.1, zm - 0.1, { rx: 0.3 });                     // windex
-    cy(B, 'metal', '#e8ecef', 0.09, 0.4, 0, y0 + Hm * 0.55, zm + 0.12, { seg: 6 });                         // radar reflector
+    bx(B, 'metal', C.black, 0.02, 0.02, 0.4, 0, y0 + Hm + 0.1, zm - 0.1, { rx: 0.3 });                     // 风向标
+    cy(B, 'metal', '#e8ecef', 0.09, 0.4, 0, y0 + Hm * 0.55, zm + 0.12, { seg: 6 });                         // 雷达反射器
     B.blink('#fff6e0', 0, y0 + Hm + 0.06, zm, { size: 0.035, rate: 0.1, lo: 1.6, hi: 1.9 });
-    // standing rigging (forestay, backstay, cap shrouds over the spreaders, lowers)
+    // 固定索具（前支索、后支索、经撑臂的侧支索、下侧支索）
     const stem = h.at(0.995, 1, 1), tr0 = h.at(0.004, 1, 1), mh = [0, y0 + Hm * 0.985, zm];
     const rig = (pts, r = 0.013) => B.tube('metal', '#8d949b', pts.map((p) => P3(...p)), r, { radial: 3 });
     rig([mh, [0, stem[1] + 0.08, stem[2] - 0.05]]);
@@ -1176,7 +1176,7 @@ export function registerMarinaVessels(D, H) {
       rig([[0, y0 + Hm * 0.4, zm], [cp[0], cp[1], cp[2] + 0.35]]);
       rig([[0, y0 + Hm * 0.4, zm], [cp[0], cp[1], cp[2] - 0.45]]);
     }
-    // boom with the mainsail stack-pack cover, lazy jacks, mainsheet
+    // 带主帆堆叠罩的帆桁、懒人索、主帆索
     const by = y0 + 1.05, bz0 = zm - 0.1, bz1 = zt(0.1);
     B.tube('metal', '#d6dbe0', [P3(0, by, bz0), P3(0, by + 0.08, bz1)], 0.055, { radial: 6 });
     const nC = 8, cover = [];
@@ -1185,12 +1185,12 @@ export function registerMarinaVessels(D, H) {
     bx(B, 'paint', shade(acc, 0.7), 0.02, 0.02, (bz0 - bz1) * 0.9, 0, by + 0.43, (bz0 + bz1) / 2 + 0.2);
     for (const sd of [-1, 1]) rig([[0, y0 + Hm * 0.55, zm], [sd * 0.16, by + 0.3, (bz0 + bz1) / 2 + 0.3]], 0.006);
     rig([[0, by, bz1 + 0.35], [0, yT + 0.15, zt(0.03)]], 0.008);
-    // furled genoa on the forestay (UV strip in the accent colour) + furling drum
+    // 前支索上收卷的热那亚帆（强调色 UV 边条）+ 卷帆鼓
     const fs = [];
     for (let k = 0; k <= 10; k++) { const t = k / 10; fs.push(P3(0, stem[1] + 0.25 + (mh[1] - stem[1] - 0.25) * t * 0.9, stem[2] - 0.05 + (zm - stem[2] + 0.05) * t * 0.9)); }
     B.tube('paint', acc, fs, (t) => 0.018 + 0.075 * Math.pow(Math.sin(PI * Math.min(1, t * 1.05)), 0.7) * (1 - t * 0.6), { radial: 6 });
     cy(B, 'metal', C.galv, 0.07, 0.12, 0, stem[1] + 0.16, stem[2] - 0.05, { seg: 8 });
-    // bow + stern pulpits, stanchions, lifelines
+    // 艏艉栏杆、立柱、安全护栏索
     const pul = (ts, up, closeFwd) => {
       const pts = [];
       for (const sd of [-1, 1]) { const p = h.at(ts, 1, sd); pts.push(P3(p[0] * 0.92, p[1] + up, p[2])); }
@@ -1207,7 +1207,7 @@ export function registerMarinaVessels(D, H) {
       tops.push(sp[sd]);
       B.tube('metal', '#c9ced3', tops, 0.007, { radial: 3 });
     }
-    // fenders on the side facing the neighbouring finger, ensign on the backstay, transom name
+    // 朝向相邻指状栈桥一侧的护舷、后支索上的船旗、艉板船名
     const fs0 = o.fenderSide ?? 1;
     for (const t of [0.3, 0.62]) { const p = h.at(t, 1, fs0); B.lathe('gloss', t > 0.5 ? C.white : '#2f3a57', [[0, -0.28], [0.07, -0.26], [0.1, -0.18], [0.1, 0.18], [0.07, 0.26], [0, 0.28]], p[0] * 1.02 + fs0 * 0.1, p[1] - 0.55, p[2], { seg: 8 }); B.tube('rubber', C.white, [P3(p[0] * 0.96, p[1] + 0.3, p[2]), P3(p[0] * 1.02 + fs0 * 0.1, p[1] - 0.26, p[2])], 0.007, { radial: 3 }); }
     const bsp = [0, tr0[1] + 0.2 + (mh[1] - tr0[1]) * 0.12, tr0[2] + 0.05 + (mh[2] - tr0[2]) * 0.12];
@@ -1215,7 +1215,7 @@ export function registerMarinaVessels(D, H) {
     if (o.name) { const tp = h.at(0.004, 0.55, 1); text(B, o.name, 0.13, dark ? C.white : C.navy, 0, tp[1] + 0.02, tp[2] - 0.03, { ry: PI, weight: 0.18, depth: 0.004 }); }
   }
 
-  // ------------------------------------------------------------------------------------------------ MOTOR YACHT
+  // ------------------------------------------------------------------------------------------------ 机动游艇
   function motorYacht(B, o) {
     const L = o.length ?? 12, Bm = L * 0.34, pick = (a) => a[Math.floor(B.r(0, a.length - 0.001))];
     const hullC = o.color ?? pick(['#f4f1ea', '#f4f1ea', '#1f2a40', '#e9e4d6']), dark = col(hullC).getHSL({}).l < 0.4;
@@ -1226,14 +1226,14 @@ export function registerMarinaVessels(D, H) {
     B.add('gloss', body, hullC, 0, 0, 0, {});
     B.add('paint', cached('myAF' + L.toFixed(1), () => h.band(-0.2, 0.0)), '#26314a', 0, 0, 0, {});
     B.add('paint', cached('myBT' + L.toFixed(1), () => h.band(0.0, 0.1)), dark ? C.white : acc, 0, 0, 0, {});
-    B.add('paint', cached('myHW' + L.toFixed(1), () => h.band((t) => h.top(t) - 0.62, (t) => h.top(t) - 0.5)), C.glass, 0, 0, 0, {});   // hull windows
+    B.add('paint', cached('myHW' + L.toFixed(1), () => h.band((t) => h.top(t) - 0.62, (t) => h.top(t) - 0.5)), C.glass, 0, 0, 0, {});   // 船体窗
     B.add('paint', deckGeo, '#ece8de', 0, 0, 0, {});
     { const tp = []; for (let k = 1; k < 16; k++) { const t = k / 16, p = h.at(t, 1, 1); tp.push(P3(p[0] * 1.01, p[1] - 0.04, p[2])); } B.tube('metal', C.galv, tp, 0.03, { radial: 4 }); B.tube('metal', C.galv, tp.map((p) => P3(-p[0], p[1], p[2])), 0.03, { radial: 4 }); }
-    // swim platform + boarding ladder
+    // 泳台 + 登船梯
     const tr0 = h.at(0.003, 1, 1);
     bx(B, 'wood', C.teak, h.hb(0) * 2 - 0.1, 0.06, 0.9, 0, 0.32, tr0[2] - 0.45);
     for (const sd of [-1, 1]) cy(B, 'metal', C.galv, 0.015, 0.5, sd * 0.2, 0.1, tr0[2] - 0.86, { seg: 5 });
-    // saloon deckhouse (dark window band, raked front), flybridge + helm, bimini, radar arch
+    // 沙龙舱室（深色窗带、后倾前脸）、飞桥 + 操舵位、遮阳篷、雷达拱架
     const ts0 = 0.14, ts1 = 0.64, zs = (zt(ts0) + zt(ts1)) / 2, ls = zt(ts1) - zt(ts0), ws = h.hb(0.4) * 1.56, ys = h.top(0.4) + 0.42;
     B.box('gloss', hullC === '#1f2a40' ? '#f1eee6' : '#f4f1ea', ws, 0.84, ls, 0, ys, zs, { round: true, r: 0.18 });
     bx(B, 'gloss', C.glass, ws + 0.012, 0.3, ls * 0.8, 0, ys + 0.08, zs - ls * 0.05);
@@ -1241,15 +1241,15 @@ export function registerMarinaVessels(D, H) {
     const yf = ys + 0.42, tf0 = 0.2, tf1 = 0.5, zf = (zt(tf0) + zt(tf1)) / 2, lf = zt(tf1) - zt(tf0);
     B.box('gloss', '#f1eee6', ws * 0.84, 0.3, lf, 0, yf + 0.15, zf, { round: true, r: 0.12 });
     bx(B, 'gloss', C.glass, ws * 0.7, 0.2, 0.02, 0, yf + 0.46, zt(tf1) - 0.1, { rx: -0.4 });
-    for (const sd of [-1, 1]) { B.box('gloss', '#e8e2d2', 0.44, 0.14, 0.42, sd * 0.32, yf + 0.37, zf, { round: true, r: 0.05 }); B.box('gloss', '#e8e2d2', 0.44, 0.36, 0.1, sd * 0.32, yf + 0.52, zf - 0.2, { round: true, r: 0.04 }); }     // helm seats
+    for (const sd of [-1, 1]) { B.box('gloss', '#e8e2d2', 0.44, 0.14, 0.42, sd * 0.32, yf + 0.37, zf, { round: true, r: 0.05 }); B.box('gloss', '#e8e2d2', 0.44, 0.36, 0.1, sd * 0.32, yf + 0.52, zf - 0.2, { round: true, r: 0.04 }); }     // 操舵座椅
     const bim = cached('bimini' + (ws * 0.9).toFixed(2), () => { const mb = new MB(), rows = []; for (let i = 0; i <= 3; i++) { const z = (i / 3 - 0.5) * lf * 0.95, row = []; for (let j = 0; j <= 8; j++) { const a = PI * (j / 8); row.push([Math.cos(a) * ws * 0.45, Math.sin(a) * 0.25, z]); } rows.push(row); } gridSurface(mb, rows, () => [0, -1, 0], null); return mb.geo(); });
     B.add('foliage', bim, acc, 0, yf + 1.2, zf, {});
     for (const sd of [-1, 1]) for (const dz of [-0.45, 0.45]) B.tube('metal', C.galv, [P3(sd * ws * 0.44, yf + 0.36, zf + dz * lf), P3(sd * ws * 0.45, yf + 1.2, zf + dz * lf)], 0.014, { radial: 4 });
     B.tube('metal', C.white, [P3(-ws * 0.45, yf + 0.36, zt(0.2)), P3(-ws * 0.38, yf + 1.5, zt(0.19)), P3(ws * 0.38, yf + 1.5, zt(0.19)), P3(ws * 0.45, yf + 0.36, zt(0.2))], 0.05, { radial: 6 });
-    B.box('gloss', C.white, 0.7, 0.14, 0.3, 0, yf + 1.62, zt(0.19), { round: true, r: 0.06 });           // open-array radome
+    B.box('gloss', C.white, 0.7, 0.14, 0.3, 0, yf + 1.62, zt(0.19), { round: true, r: 0.06 });           // 开放式雷达罩
     B.sph('gloss', C.white, 0.14, 0.4, yf + 1.65, zt(0.19), { ws: 8, hs: 5, half: true });
     cy(B, 'metal', C.black, 0.008, 1.2, -0.3, yf + 2.1, zt(0.19), { seg: 4 });
-    // bow rail, anchor on the roller, transom name, fenders, ensign
+    // 艏栏杆、锚架上的锚、艉板船名、护舷、船旗
     const bpts = [];
     for (let k = 0; k <= 8; k++) { const t = 0.62 + 0.36 * (k / 8), p = h.at(t, 1, -1); bpts.push(P3(p[0] * 0.9, p[1] + 0.55, p[2])); }
     for (let k = 8; k >= 0; k--) { const t = 0.62 + 0.36 * (k / 8), p = h.at(t, 1, 1); bpts.push(P3(p[0] * 0.9, p[1] + 0.55, p[2])); }
@@ -1265,7 +1265,7 @@ export function registerMarinaVessels(D, H) {
     cy(B, 'metal', C.teak, 0.012, 0.9, 0, tr0[1] + 0.5, tr0[2] + 0.15, { seg: 4 });
   }
 
-  // ------------------------------------------------------------------------------------------------ FISHING BOAT
+  // ------------------------------------------------------------------------------------------------ 渔船
   function fishingBoat(B, o) {
     const L = o.length ?? 10, Bm = L * 0.36, pick = (a) => a[Math.floor(B.r(0, a.length - 0.001))];
     const hullC = o.color ?? pick(['#2f5a52', '#8a2f35', '#2f3a57', '#3b5f8a']), acc = o.accent ?? pick(['#e2b64c', C.white]);
@@ -1277,13 +1277,13 @@ export function registerMarinaVessels(D, H) {
     B.add('paint', cached('fbBT' + L.toFixed(1), () => h.band(0.0, 0.08)), C.white, 0, 0, 0, {});
     B.add('paint', cached('fbSH' + L.toFixed(1), () => h.band((t) => h.top(t) - 0.24, (t) => h.top(t) - 0.02)), acc, 0, 0, 0, {});
     B.add('paint', deckGeo, '#9aa0a0', 0, 0, 0, {});
-    // bulwark rail + tyre fenders along both sides
+    // 两侧的舷墙栏 + 轮胎护舷
     for (const sd of [-1, 1]) {
       const tp = []; for (let k = 1; k < 16; k++) { const t = k / 16, p = h.at(t, 1, sd); tp.push(P3(p[0] * 0.99, p[1] + 0.05, p[2])); }
       B.tube('wood', C.teakDk, tp, 0.04, { radial: 4 });
       for (const t of [0.25, 0.45, 0.65]) { const p = h.at(t, 0.8, sd); tyre(B, p[0] + sd * 0.09, p[1], p[2], 'x', 0.8); }
     }
-    // wheelhouse forward with windows, mast + lights, radar, outrigger booms
+    // 前部带窗的驾驶室、桅杆 + 灯、雷达、外伸撑杆
     const tw0 = 0.52, tw1 = 0.76, zw = (zt(tw0) + zt(tw1)) / 2, lw = zt(tw1) - zt(tw0), ww = h.hb(0.64) * 1.3, yw = h.top(0.64) + 0.85;
     B.box('gloss', '#f1eee6', ww, 1.7, lw, 0, yw, zw, { round: true, r: 0.1 });
     B.box('gloss', hullC, ww + 0.1, 0.1, lw + 0.1, 0, yw + 0.88, zw, { r: 0.04 });
@@ -1298,7 +1298,7 @@ export function registerMarinaVessels(D, H) {
       B.tube('metal', '#8d949b', [P3(sd * 0.25, my + 0.2, mz), P3(sd * (Bm * 0.55 + 2.2), my + 3.6, mz - 0.4)], 0.035, { radial: 5 });
       B.tube('metal', '#8d949b', [P3(0, my + 3.0, mz), P3(sd * (Bm * 0.55 + 2.2), my + 3.6, mz - 0.4)], 0.008, { radial: 3 });
     }
-    // aft working deck: A-frame gantry, net drum, fish boxes, marker buoys
+    // 后部作业甲板：A 形龙门架、卷网筒、鱼箱、标志浮标
     const za = zt(0.04), ya = h.top(0.05);
     for (const sd of [-1, 1]) B.tube('metal', C.mustardDk, [P3(sd * h.hb(0.05) * 0.85, ya, za + 0.15), P3(sd * 0.35, ya + 2.1, za - 0.15)], 0.06, { radial: 6 });
     B.tube('metal', C.mustardDk, [P3(-0.4, ya + 2.1, za - 0.15), P3(0.4, ya + 2.1, za - 0.15)], 0.07, { radial: 6 });
@@ -1310,7 +1310,7 @@ export function registerMarinaVessels(D, H) {
     B.flag(0, my + 3.3, mz, { color: o.flag ?? C.teal, s: 1.2, ry: HP });
   }
 
-  // ------------------------------------------------------------------------------------------------ RIB tender
+  // ------------------------------------------------------------------------------------------------ RIB 小艇
   function ribBoat(B, o) {
     const L = o.length ?? 5, pick = (a) => a[Math.floor(B.r(0, a.length - 0.001))];
     const tubeC = o.color ?? pick(['#5d6470', '#2f3a57', '#e9703a', '#6b7280']), R = L * 0.07, hw = L * 0.19;
@@ -1328,34 +1328,34 @@ export function registerMarinaVessels(D, H) {
     for (const sd of [-1, 1]) B.lathe('gloss', tubeC, [[0, -0.3], [R * 0.55, -0.26], [R * 0.9, -0.14], [R, 0]], sd * hw, yT, z0, { rx: HP, seg: 10 });
     B.tube('rubber', C.rope, path.map((p) => P3(p[0] * (1 + R * 0.4 / hw), p[1] + R * 0.55, p[2])), 0.01, { radial: 3 });
     if (o.console !== false) {
-      B.box('gloss', '#e9e5dc', 0.6, 0.72, 0.5, 0, yT + 0.28, 0.1, { round: true, r: 0.08 });            // console
+      B.box('gloss', '#e9e5dc', 0.6, 0.72, 0.5, 0, yT + 0.28, 0.1, { round: true, r: 0.08 });            // 控制台
       bx(B, 'gloss', C.glass, 0.56, 0.3, 0.02, 0, yT + 0.78, 0.36, { rx: -0.4 });
       B.tor('rubber', C.black, 0.13, 0.016, 0, yT + 0.72, -0.12, { rx: -0.6, rs: 3, ts: 12 });
-      B.box('gloss', C.black, 0.62, 0.35, 0.5, 0, yT + 0.18, -0.55, { round: true, r: 0.1 });             // jockey seat
+      B.box('gloss', C.black, 0.62, 0.35, 0.5, 0, yT + 0.18, -0.55, { round: true, r: 0.1 });             // 驾驶座
     } else {
-      B.box('wood', C.teak, hw * 2 - 0.1, 0.05, 0.3, 0, yT + 0.02, -0.2, { r: 0.015 });                  // thwart
-      B.box('gloss', '#c8473d', 0.36, 0.22, 0.26, 0.2, yT - 0.12, -1.0, { round: true, r: 0.05 });       // fuel tank
+      B.box('wood', C.teak, hw * 2 - 0.1, 0.05, 0.3, 0, yT + 0.02, -0.2, { r: 0.015 });                  // 横座板
+      B.box('gloss', '#c8473d', 0.36, 0.22, 0.26, 0.2, yT - 0.12, -1.0, { round: true, r: 0.05 });       // 燃油箱
       B.tube('rubber', C.black, [P3(0.2, yT, -1.0), P3(0.1, yT - 0.05, -1.4), P3(0, yT, z0 + 0.1)], 0.012, { radial: 4 });
-      for (const sd of [-1, 1]) B.tube('wood', C.teak, [P3(sd * 0.25, yT - 0.08, -0.6), P3(sd * 0.32, yT - 0.05, 0.9)], 0.022, { radial: 4 });   // stowed oars
+      for (const sd of [-1, 1]) B.tube('wood', C.teak, [P3(sd * 0.25, yT - 0.08, -0.6), P3(sd * 0.32, yT - 0.05, 0.9)], 0.022, { radial: 4 });   // 收起的桨
       bx(B, 'wood', C.teak, 0.1, 0.02, 0.45, 0.32, yT - 0.05, 1.05);
       bx(B, 'wood', C.teak, 0.1, 0.02, 0.45, -0.25, yT - 0.08, -0.85);
     }
     B.push(0, yT - 0.05, z0 - 0.02); outboard(B, '#2b2e34', o.tilt ?? 0, o.motorScale ?? 1.1); B.pop();
   }
 
-  // ================================================================================================ TUG "NUDGE" (on blocks)
-  // Blocks: tug-hull x 14.5…20.5, z -24…-13, deck y 2.6; tug-house x 15.8…19.2, z -20.4…-17.4, top 4.3; the ramp lands on
-  // the stern (+Z end, x 16.4…18.6). Placed at the hull centre (17.5, 0, -18.5): local hull x ±3, z ±5.5, bow at -Z.
-  // Tyre hung flat against a wall: `axis` = the wall normal axis ('x' | 'z').
+  // ================================================================================================ 拖船 "NUDGE"（在垫木上）
+  // 方块：拖船船体 x 14.5…20.5，z -24…-13，甲板 y 2.6；拖船舱室 x 15.8…19.2，z -20.4…-17.4，顶部 4.3；
+  // 坡道落在船艉（+Z 端，x 16.4…18.6）。放置在船体中心 (17.5, 0, -18.5)：局部船体 x ±3，z ±5.5，船艏在 -Z。
+  // 平贴墙面悬挂的轮胎：`axis` = 墙面法线轴（'x' | 'z'）。
   const TYRE = [[0.33, -0.05], [0.315, -0.088], [0.28, -0.103], [0.2, -0.1], [0.17, -0.06], [0.17, 0.06], [0.2, 0.1], [0.28, 0.103], [0.315, 0.088], [0.33, 0.05]];
   function tyre(B, x, y, z, axis, s = 0.9, c = '#202227') {
     B.lathe('rubber', c, TYRE, x, y, z, { seg: 12, closed: true, s, ...(axis === 'x' ? { rz: HP } : { rx: HP }) });
   }
-  // Rope lanyard from a to b that ends in a small loop through a tyre / fitting at b.
+  // 从 a 到 b 的绳索系带，末端为穿过 b 处轮胎/配件的小环。
   function lanyard(B, a, b, r = 0.014, c = C.rope) {
     B.tube(ns(B, 'rubber'), c, [P3(...a), P3((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 0.02, (a[2] + b[2]) / 2 + 0.01), P3(...b)], r, { radial: 4 });
   }
-  // Short chain (a few oval links) from a to b.
+  // 从 a 到 b 的短链条（几个椭圆链节）。
   function chain(B, a, b, n = 5, r = 0.035) {
     for (let k = 0; k < n; k++) {
       const t = (k + 0.5) / n, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t, z = a[2] + (b[2] - a[2]) * t;
@@ -1364,7 +1364,7 @@ export function registerMarinaVessels(D, H) {
       B.tor('metal', '#4d5157', r, 0.009, x, y, z, { ry: yaw + (k % 2 ? HP : 0), rx: pitch - HP, sy: 1.5, rs: 4, ts: 8 });
     }
   }
-  // Screw-type boat stand (tripod + threaded post + pad) pressing on a hull wall at local plane z = 0 (normal +Z).
+  // 螺杆式船用支架（三脚架 + 螺纹柱 + 顶垫），顶在局部平面 z = 0 的船体壁上（法线 +Z）。
   function boatStand(B, x, padY, out) {
     const hub = [x, 0.5, out], pad = [x, padY, 0.05];
     for (let k = 0; k < 3; k++) {
@@ -1374,21 +1374,21 @@ export function registerMarinaVessels(D, H) {
     }
     cy(B, 'metal', '#5f7d84', 0.05, 0.18, hub[0], hub[1], hub[2], { seg: 8 });
     B.tube('metal', C.galv, [P3(...hub), P3(pad[0], pad[1] - 0.05, pad[2] + 0.12)], 0.022, { radial: 6 });
-    cy(B, 'metal', C.galv, 0.012, 0.3, hub[0], hub[1] + 0.12, hub[2], { rz: HP });                       // tommy bar
+    cy(B, 'metal', C.galv, 0.012, 0.3, hub[0], hub[1] + 0.12, hub[2], { rz: HP });                       // 旋转手柄
     B.box('rubber', C.rubber, 0.22, 0.3, 0.05, pad[0], pad[1], pad[2], { r: 0.015 });
     B.box('metal', '#5f7d84', 0.14, 0.18, 0.06, pad[0], pad[1] - 0.02, pad[2] + 0.05, { r: 0.015 });
   }
-  // Timber cribbing stack under the hull edge (local plane z = 0 is the hull wall, blocks poke out toward +Z).
+  // 船体边缘下方的木垫垛（局部平面 z = 0 为船体壁，木块朝 +Z 伸出）。
   function cribbing(B, x, layers, out) {
-    // a sleeper on the ground along the hull, then crossed timbers running in under the hull (ends showing)
+    // 地面上沿船体的一根枕木，然后交叉木料伸入船体下方（端头外露）
     bx(B, 'wood', shade(C.teakDk, 0.9), 0.95, 0.16, 0.22, x, 0.08, out - 0.14);
     for (let k = 0; k < layers; k++) {
       const y = 0.16 + 0.09 + k * 0.18, c = shade(k % 2 ? C.teak : C.teakDk, 0.88 + 0.08 * (k % 2));
       for (const dx of [-0.26, 0.26]) bx(B, 'wood', c, 0.2, 0.17, out + 0.35, x + dx + (k % 2 ? 0.05 : 0), y, (out - 0.35) / 2);
     }
-    bx(B, 'wood', shade(C.teak, 0.8), 0.28, 0.1, 0.22, x, 0.16 + layers * 0.18 + 0.1, 0.1, { rx: 0.3 });   // wedge
+    bx(B, 'wood', shade(C.teak, 0.8), 0.28, 0.1, 0.22, x, 0.16 + layers * 0.18 + 0.1, 0.1, { rx: 0.3 });   // 楔块
   }
-  // Round porthole on a wall (plane z = 0, facing +Z)
+  // 墙上的圆形舷窗（平面 z = 0，朝向 +Z）
   function porthole(B, x, y, r = 0.13, rim = '#b58a4a') {
     noShadow(B, () => {
     B.tor('metal', rim, r, 0.028, x, y, 0.02, { rs: 4, ts: 12 });
@@ -1397,7 +1397,7 @@ export function registerMarinaVessels(D, H) {
     for (let k = 0; k < 3; k++) { const a = -HP + k * (TAU / 3); bx(B, 'metal', rim, 0.04, 0.05, 0.03, x + Math.cos(a) * (r + 0.05), y + Math.sin(a) * (r + 0.05), 0.02, { rz: a }); }
     });
   }
-  // Kraken fleet stack/funnel (rounded casing with company bands); returns its geometry (base at y 0).
+  // Kraken 船队烟囱（带公司色带的圆角外壳）；返回其几何体（底部在 y 0）。
   function fleetFunnelGeo(a, b, r, h, key) {
     return cached('funnel|' + key, () => {
       const mb = new MB(), soot = '#23262c';
@@ -1419,7 +1419,7 @@ export function registerMarinaVessels(D, H) {
     build(B) {
       B.aoBase = 0;
       const HX = 3.0, HZ = 5.5, DK = 2.6, buff = C.buff, tugDk = C.tugDk;
-      // --- gunwale fender: one continuous rubber bumper around the hull (open at the ramp), swelling into the bow fender
+      // --- 舷缘护舷：环绕船体的一条连续橡胶缓冲条（坡道处断开），在船艏护舷处膨大
       const gy = 2.44, pts = [], rad = [], R0 = 0.12, cr = 0.2;
       const push = (x, z, r = R0) => { pts.push(P3(x, gy, z)); rad.push(r); };
       const arc = (cx, cz, a0, a1, n = 4) => { for (let k = 0; k <= n; k++) { const a = a0 + (a1 - a0) * (k / n); push(cx + Math.cos(a) * cr, cz + Math.sin(a) * cr); } };
@@ -1433,15 +1433,15 @@ export function registerMarinaVessels(D, H) {
       arc(-HX + cr, HZ - cr, PI, HP);
       push(-1.28, HZ);
       B.tube('rubber', C.rubber, pts, (t) => rad[Math.round(t * (rad.length - 1))], { radial: 8 });
-      // --- raked stem under the bow fender, resting on the bow cribbing; bow tyre stack chained to it
+      // --- 船艏护舷下方的后倾艏柱，搁在艏部垫木上；艏部轮胎垛用链条系在其上
       const stem = [];
       for (let k = 0; k <= 8; k++) { const t = k / 8, y = 0.42 + t * 1.8; stem.push(P3(0, y, -HZ - 0.09 - 0.21 * Math.pow(t, 1.6))); }
       B.add('gloss', sweep(rrectProf(0.17, 0.08, 0.05), stem, [0, 0, -1]), tugDk, 0, 0, 0, {});
-      for (const s of [-1, 1]) B.box('gloss', tugDk, 0.05, 1.5, 0.2, s * 0.19, 1.35, -HZ - 0.1, { rx: -0.1, r: 0.02 });       // cheek plates
+      for (const s of [-1, 1]) B.box('gloss', tugDk, 0.05, 1.5, 0.2, s * 0.19, 1.35, -HZ - 0.1, { rx: -0.1, r: 0.02 });       // 侧板
       for (const [y, z] of [[0.82, -5.77], [1.38, -5.83], [1.92, -5.91]]) tyre(B, 0, y, z, 'z', 0.9);
       for (const s of [-1, 1]) B.box('rubber', C.rubber, 0.34, 1.7, 0.34, s * HX, 1.45, -HZ, { round: true, r: 0.12 });
       lanyard(B, [0, 2.26, -5.84], [0, 2.14, -5.93], 0.016);
-      // --- rubbing strake, boot-top line, load line, name, portholes
+      // --- 防擦护条、水线带、载重线、船名、舷窗
       for (const s of [-1, 1]) {
         B.cyl('gloss', tugDk, 0.05, 2 * HZ - 0.3, s * HX, 1.25, 0, { rx: HP, seg: 10 });
         B.box(ns(B, 'paint'), C.white, 0.014, 0.06, 2 * HZ + 0.02, s * (HX + 0.007), 0.69, 0, { r: 0.004 });
@@ -1449,31 +1449,31 @@ export function registerMarinaVessels(D, H) {
       B.box(ns(B, 'paint'), C.white, 2 * HX + 0.02, 0.06, 0.014, 0, 0.69, -HZ - 0.007, { r: 0.004 });
       for (const s of [-1, 1]) B.box(ns(B, 'paint'), C.white, HX - 1.18, 0.06, 0.014, s * (HX + 1.18) / 2, 0.69, HZ + 0.007, { r: 0.004 });
       for (const s of [-1, 1]) {
-        B.push(s * HX, 0, 0, s * HP);                                              // local +Z = out of this side
+        B.push(s * HX, 0, 0, s * HP);                                              // 局部 +Z = 指离该侧
         text(B, 'NUDGE', 0.32, C.white, s * 3.9, 0.8, 0.002, { weight: 0.17 });
-        // load line (Plimsoll) mark amidships
+        // 船舯的载重线（Plimsoll）标记
         B.tor(ns(B, 'paint'), C.white, 0.16, 0.018, -s * 1.3, 1.02, 0.01, { rs: 4, ts: 24 });
         B.box(ns(B, 'paint'), C.white, 0.5, 0.035, 0.012, -s * 1.3, 1.02, 0.01, { r: 0.004 });
         B.box(ns(B, 'paint'), C.white, 0.4, 0.03, 0.012, -s * 1.3, 1.25, 0.01, { r: 0.004 });
         for (const z of [-2.2, -1.0, 0.2]) porthole(B, -s * z, 1.72);
-        // tyre fenders hung on chains below the gunwale fender
+        // 挂在舷缘护舷下方链条上的轮胎护舷
         for (let k = 0; k < 8; k++) {
           const z = -4.0 + k * 1.2;
           tyre(B, -s * z, 1.72, 0.09, 'z', 0.9);
           lanyard(B, [-s * z - 0.1, 2.31, 0.06], [-s * z - 0.04, 1.97, 0.1]);
           lanyard(B, [-s * z + 0.1, 2.31, 0.06], [-s * z + 0.04, 1.97, 0.1]);
         }
-        // weathering: tyre scuffs + a primer patch on the lower hull
+        // 风化：轮胎擦痕 + 下船体上的一块底漆补丁
         for (let k = 0; k < 8; k += 2) streak(B, -s * (-4.0 + k * 1.2), 1.42, 0.004, 0.36, 0.3, shade(C.tug, 0.78), C.tug);
-        streak(B, s * 3.4, 0.62, 0.005, 0.9, 0.5, mixc(C.tug, '#b9b3a6', 0.42), C.tug);                 // sanded patches
+        streak(B, s * 3.4, 0.62, 0.005, 0.9, 0.5, mixc(C.tug, '#b9b3a6', 0.42), C.tug);                 // 打磨过的斑块
         streak(B, s * 2.55, 0.5, 0.006, 0.55, 0.36, mixc(C.tug, '#b9b3a6', 0.32), C.tug);
         B.pop();
       }
-      // stern: quarter tyres + name/port left of the ramp
-      for (const x of [1.75, 2.55]) tyre(B, -x, 1.72, HZ + 0.09, 'z', 0.9);                      // (+X quarter: yard scaffold)
+      // 船艉：舷侧轮胎 + 坡道左侧的船名/船籍港
+      for (const x of [1.75, 2.55]) tyre(B, -x, 1.72, HZ + 0.09, 'z', 0.9);                      // （+X 舷侧：船厂脚手架）
       text(B, 'NUDGE', 0.2, C.white, -2.15, 1.0, HZ + 0.002, { weight: 0.18 });
-      text(B, 'INKWAVE', 0.1, C.white, -2.15, 0.82, HZ + 0.002, { weight: 0.2, spacing: 0.4 });
-      // --- low deck-edge rail (0.36 m), open at the ramp; buff paint
+      text(B, 'TIDEMARK', 0.1, C.white, -2.15, 0.82, HZ + 0.002, { weight: 0.2, spacing: 0.4 });
+      // --- 低矮的甲板边缘栏杆（0.36 m），坡道处断开；浅黄褐色漆
       const railY = DK + 0.36, inset = 0.1;
       const railRuns = [
         [[1.3, HZ - inset], [HX - inset, HZ - inset], [HX - inset, -HZ + inset], [-HX + inset, -HZ + inset], [-HX + inset, HZ - inset], [-1.3, HZ - inset]],
@@ -1495,7 +1495,7 @@ export function registerMarinaVessels(D, H) {
         B.tube('metal', buff, rp.map((p) => P3(p[0], DK + 0.19, p[2])), 0.012, { radial: 6 });
         for (const e of [rp[0], rp[rp.length - 1]]) B.sph('metal', buff, 0.032, e[0], railY, e[2], { ws: 8, hs: 6 });
       }
-      // --- foredeck H-bitt (collider) and the towing winch against the deckhouse (collider)
+      // --- 前甲板 H 形系缆桩（碰撞体）和靠舱室的拖曳绞车（碰撞体）
       B.box('metal', C.steelDk, 1.16, 0.05, 0.4, 0, DK + 0.025, -3.7, { r: 0.02 });
       for (const s of [-1, 1]) {
         B.lathe('gloss', C.black, [[0, 0], [0.12, 0], [0.12, 0.54], [0.16, 0.57], [0.16, 0.62], [0.1, 0.64], [0, 0.64]], s * 0.4, DK + 0.04, -3.7, { seg: 14 });
@@ -1505,20 +1505,20 @@ export function registerMarinaVessels(D, H) {
       B.col(-0.58, DK, -3.9, 0.58, DK + 0.68, -3.5);
       const wz = 1.47, wy = DK + 0.47;
       for (const s of [-1, 1]) {
-        B.box('gloss', buff, 0.08, 0.72, 0.7, s * 0.72, DK + 0.36, wz, { r: 0.03 });                  // side cheeks
-        B.cyl('gloss', buff, 0.42, 0.05, s * 0.6, wy, wz, { rz: HP, seg: 24 });                          // drum flanges
+        B.box('gloss', buff, 0.08, 0.72, 0.7, s * 0.72, DK + 0.36, wz, { r: 0.03 });                  // 侧颊板
+        B.cyl('gloss', buff, 0.42, 0.05, s * 0.6, wy, wz, { rz: HP, seg: 24 });                          // 卷筒法兰
       }
       B.cyl('gloss', C.steelDk, 0.26, 1.16, 0, wy, wz, { rz: HP, seg: 18 });
       B.cyl('rubber', C.rope, 0.35, 1.08, 0, wy, wz, { rz: HP, seg: 20 });
       for (let k = 0; k < 6; k++) B.tor('rubber', shade(C.rope, 0.86 + (k % 2) * 0.1), 0.35, 0.03, -0.46 + k * 0.184, wy, wz, { ry: HP, rs: 3, ts: 16 });
-      B.box('gloss', shade(buff, 0.85), 0.34, 0.4, 0.5, -0.48, DK + 0.2, wz + 0.02, { round: true, r: 0.04 });    // gearbox
+      B.box('gloss', shade(buff, 0.85), 0.34, 0.4, 0.5, -0.48, DK + 0.2, wz + 0.02, { round: true, r: 0.04 });    // 齿轮箱
       B.box('metal', C.steelDk, 1.5, 0.05, 0.7, 0, DK + 0.025, wz, { r: 0.015 });
       B.tube('rubber', C.rope, [P3(0.3, wy + 0.3, wz + 0.05), P3(0.33, wy + 0.34, wz + 0.2), P3(0.36, wy + 0.1, wz + 0.36), P3(0.37, wy - 0.12, wz + 0.37)], 0.045, { radial: 7 });
       B.tor('rubber', C.ropeDk, 0.08, 0.035, 0.37, wy - 0.2, wz + 0.37, { ry: HP, rs: 6, ts: 12 });
       B.col(-0.8, DK, 1.1, 0.8, DK + 0.9, 1.84);
-      // --- deckhouse: raked front windows, side windows + doors, aft windows, towing hook, sidelights, life ring
+      // --- 舱室：后倾前窗、侧窗 + 门、后窗、拖钩、舷灯、救生圈
       const HB = 2.6, HT = 4.3, hx = 1.7, hz0 = -1.9, hz1 = 1.1;
-      B.push(0, HB, hz0, PI);                                                         // front (-Z)
+      B.push(0, HB, hz0, PI);                                                         // 前部（-Z）
       glazing(B, -1.45, 1.45, 0.72, 1.34, 4, { frame: C.white });
       B.box('gloss', C.white, 2 * hx + 0.2, 0.05, 0.1, 0, HT - HB - 0.03, 0.05, { r: 0.02 });
       for (const [lx, lc] of [[-1.5, C.green], [1.5, C.red]]) {
@@ -1528,15 +1528,15 @@ export function registerMarinaVessels(D, H) {
       }
       B.pop();
       for (const s of [-1, 1]) {
-        B.push(s * hx, HB, 0, s * HP);                                                // sides: local +X = world ∓Z…
-        const toZ = (z) => -s * z;                                                    // local x for a world z on this face
+        B.push(s * hx, HB, 0, s * HP);                                                // 侧面：局部 +X = 世界 ∓Z……
+        const toZ = (z) => -s * z;                                                    // 此面上世界 z 对应的局部 x
         glazing(B, Math.min(toZ(-1.5), toZ(-0.45)), Math.max(toZ(-1.5), toZ(-0.45)), 0.8, 1.35, 1, { frame: C.white });
         shipDoor(B, toZ(0.66), 0.62, 1.44, C.whiteDk, s);
         ringBuoy(B, toZ(-0.06), 0.72, 0.07, 0.8);
         B.box('gloss', C.white, hz1 - hz0 + 0.2, 0.05, 0.1, 0, HT - HB - 0.03, 0.05, { r: 0.02 });
         B.pop();
       }
-      B.push(0, HB, hz1);                                                             // aft (+Z)
+      B.push(0, HB, hz1);                                                             // 后部（+Z）
       for (const x of [-1.05, 1.05]) glazing(B, x - 0.42, x + 0.42, 1.0, 1.4, 1, { frame: C.white });
       B.box('metal', C.steelDk, 0.5, 0.42, 0.05, 0, 1.2, 0.025, { r: 0.02 });
       for (const q of [-1, 1]) B.box('metal', C.steelDk, 0.05, 0.3, 0.12, q * 0.1, 1.22, 0.08, { r: 0.015 });
@@ -1544,7 +1544,7 @@ export function registerMarinaVessels(D, H) {
       B.tube('metal', '#3c4046', [P3(0, 1.3, 0.12), P3(0, 1.14, 0.14), P3(0, 1.02, 0.14), P3(0.0, 0.95, 0.1), P3(0, 0.97, 0.04), P3(0, 1.04, 0.03)], 0.04, { radial: 8 });
       B.box('gloss', C.white, 2 * hx + 0.2, 0.05, 0.1, 0, HT - HB - 0.03, 0.05, { r: 0.02 });
       B.pop();
-      // --- the stack (collider) on the deckhouse roof, aft; rain-capped exhaust
+      // --- 舱室屋顶后部的烟囱（碰撞体）；带防雨帽的排气管
       B.add('gloss', fleetFunnelGeo(0.45, 0.35, 0.16, 1.2, 'tug'), 'white', 0, HT, 0.45, {});
       B.col(-0.45, HT, 0.1, 0.45, HT + 1.2, 0.8);
       B.cyl('metal', '#2a2c31', 0.08, 0.4, 0.12, HT + 1.35, 0.45, { seg: 12 });
@@ -1556,7 +1556,7 @@ export function registerMarinaVessels(D, H) {
         B.tube('paint', C.white, [P3(-0.09, -0.03, 0.014), P3(-0.07, 0.05, 0.014), P3(0.0, 0.09, 0.014), P3(0.06, 0.05, 0.014), P3(0.05, -0.02, 0.014), P3(0.0, -0.03, 0.014)], 0.014, { radial: 4 });
         B.pop();
       }
-      // --- mast (buff) on the deckhouse roof front: towing lights, horn, searchlight, yard, radar on top (≥ 4.6 m over the roof)
+      // --- 舱室屋顶前部的桅杆（浅黄褐色）：拖曳灯、号角、探照灯、横桁，顶部雷达（高出屋顶 ≥ 4.6 m）
       const mx = 0, mz = -1.3, mTop = 9.15;
       B.box('metal', C.steelDk, 0.3, 0.04, 0.3, mx, HT + 0.02, mz, { r: 0.012 });
       B.lathe('gloss', buff, [[0, HT], [0.08, HT], [0.07, HT + 0.12], [0.05, mTop], [0, mTop + 0.01]], mx, 0, mz, { seg: 12 });
@@ -1566,7 +1566,7 @@ export function registerMarinaVessels(D, H) {
         B.cyl('paint', C.black, 0.055, 0.1, mx, y, mz - 0.17, { seg: 10 });
         B.blink(c, mx, y, mz - 0.17, { size: 0.045, rate: 0.13, lo: 2.2, hi: 2.6 });
       }
-      B.box('gloss', buff, 1.3, 0.06, 0.06, mx, 8.92, mz, { r: 0.02 });                                  // yard (4.6 m over the roof)
+      B.box('gloss', buff, 1.3, 0.06, 0.06, mx, 8.92, mz, { r: 0.02 });                                  // 横桁（高出屋顶 4.6 m）
       for (const s of [-1, 1]) B.cyl(ns(B, 'metal'), C.steelDk, 0.01, 0.9, mx + s * 0.62, 9.37, mz, { seg: 5 });
       B.flag(mx + 0.62, 8.9, mz, { color: C.teal, s: 1.2, ry: HP });
       B.push(mx, 6.2, mz - 0.05, 0, -HP);
@@ -1578,7 +1578,7 @@ export function registerMarinaVessels(D, H) {
       B.box('gloss', C.whiteDk, 0.26, 0.18, 0.24, mx, mTop + 0.08, mz, { round: true, r: 0.04 });
       radar(B, mx, mTop + 0.2, mz, 1.1, 2.7);
       B.blink('#ff5a4a', mx, mTop + 0.45, mz, { size: 0.04, rate: 0.5, lo: 0.3, hi: 4.5 });
-      // --- in the yard: boat stands, cribbing under the bow + bilges, a ladder up the west side
+      // --- 场地中：船用支架、艏部 + 舭部下方的垫木、西侧的上行梯
       for (const s of [-1, 1]) {
         B.push(s * HX, 0, 0, s * HP);
         for (const z of [-3.3, 0.9, 4.25]) boatStand(B, -s * z, 1.05, 0.62);
@@ -1587,7 +1587,7 @@ export function registerMarinaVessels(D, H) {
         B.pop();
       }
       B.push(0, 0, -HZ, PI); cribbing(B, 0, 2, 0.5); B.pop();
-      B.push(-HX, 0, 2.6, -HP);                                                                          // ladder (west side)
+      B.push(-HX, 0, 2.6, -HP);                                                                          // 梯子（西侧）
       for (const s of [-1, 1]) {
         B.tube('metal', '#c9ced3', [P3(s * 0.23, 0.02, 0.78), P3(s * 0.23, 2.3, 0.14)], 0.024, { radial: 6 });
         B.box('rubber', C.rubber, 0.08, 0.05, 0.1, s * 0.23, 0.025, 0.79, { r: 0.015 });
@@ -1597,13 +1597,13 @@ export function registerMarinaVessels(D, H) {
     },
   };
 
-  // ================================================================================================ HOUSEBOAT "SEA SHANTY"
-  // Blocks: houseboat-hull x -17.6…-12.4, z -23.4…-14.4, deck y 0.7 (kid-hoppable pontoon); houseboat-cabin x -16.6…-13.4,
-  // z -21.4…-16.2, roof y 2.9 (squid-only high ground); gangway lands on the west edge at z -18.8. Placed at the hull
-  // centre (-15, 0, -18.9): local hull x ±2.6, z ±4.5; cabin x ±1.6, z -2.5…2.7.
+  // ================================================================================================ 船屋 "SEA SHANTY"
+  // 方块：船屋船体 x -17.6…-12.4，z -23.4…-14.4，甲板 y 0.7（人形态可跳上的浮筒）；船屋客舱 x -16.6…-13.4，
+  // z -21.4…-16.2，屋顶 y 2.9（仅鱿鱼形态可上的高地）；舷梯落在西侧边缘 z -18.8 处。放置在船体
+  // 中心 (-15, 0, -18.9)：局部船体 x ±2.6，z ±4.5；客舱 x ±1.6，z -2.5…2.7。
   const bushPuff = (seed, det = 1) => cached('puff|' + seed + '|' + det, () => H.puffGeo(det, seed));
   const flowerBlob = (seed) => cached('blob|' + seed, () => H.blobGeo(1, 0, seed));
-  // leafy mound + flower heads inside a W × D footprint at height y (planter soil level)
+  // 在 W × D 占位范围内、高度 y（花箱土壤表面）处的叶丛 + 花头
   function plantBed(B, x, y, z, W, Dp, seed, flowers = ['#e79ab8', '#f2eee6', '#e5b94d', '#a79be0'], det = 1) {
     const n = Math.max(2, Math.round(W / 0.36));
     for (let i = 0; i < n; i++) {
@@ -1615,16 +1615,16 @@ export function registerMarinaVessels(D, H) {
       B.add('foliage', flowerBlob(k % 8), flowers[k % flowers.length], fx, y + 0.24 + ((k * 7) % 5) * 0.025, fz, { s: 0.045 });
     }
   }
-  // Timber-framed cottage window on a wall (plane z = 0, facing +Z): frame, cross mullions, glass, curtains, sill.
+  // 墙上的木框小屋窗（平面 z = 0，朝向 +Z）：窗框、十字窗棂、玻璃、窗帘、窗台。
   function cottageWindow(B, x, y, w, h, curtain = '#e5b94d', box = false) {
     noShadow(B, () => {
     B.box('gloss', C.white, w + 0.14, h + 0.14, 0.05, x, y, 0.025, { r: 0.025 });
     bx(B, 'gloss', C.glass, w, h, 0.02, x, y, 0.045);
     for (const s of [-1, 1]) bx(B, 'paint', curtain, w * 0.26, h - 0.04, 0.012, x + s * (w / 2 - w * 0.13), y, 0.058);
-    bx(B, 'paint', shade(curtain, 0.85), w - 0.02, 0.07, 0.014, x, y + h / 2 - 0.05, 0.06);                  // valance
+    bx(B, 'paint', shade(curtain, 0.85), w - 0.02, 0.07, 0.014, x, y + h / 2 - 0.05, 0.06);                  // 窗幔
     bx(B, 'gloss', C.white, 0.04, h, 0.035, x, y, 0.07);
     bx(B, 'gloss', C.white, w, 0.04, 0.035, x, y + h * 0.1, 0.07);
-    B.box('wood', C.teak, w + 0.24, 0.05, 0.1, x, y - h / 2 - 0.1, 0.05, { r: 0.015 });                  // sill
+    B.box('wood', C.teak, w + 0.24, 0.05, 0.1, x, y - h / 2 - 0.1, 0.05, { r: 0.015 });                  // 窗台
     if (box) {
       B.box('wood', shade(C.teak, 0.9), w + 0.1, 0.16, 0.12, x, y - h / 2 - 0.22, 0.06, { r: 0.02 });
       plantBed(B, x, y - h / 2 - 0.21, 0.07, w + 0.02, 0.1, Math.round(x * 10 + y * 7) & 7, undefined, 0);
@@ -1632,7 +1632,7 @@ export function registerMarinaVessels(D, H) {
     });
   }
 
-  // Light city bike along local +X (front wheel +X), for set dressing at a distance (≈ 1.3k tris).
+  // 沿局部 +X 的轻便城市自行车（前轮在 +X），用于远距离场景装饰（约 1.3k 三角面）。
   function lightBike(B, frame, basket = false) {
     const R = 0.33, rw = [-0.5, R], fw = [0.52, R], bb = [-0.05, 0.3], st = [-0.2, 0.86], ht = [0.38, 0.9];
     for (const [wx, wy] of [rw, fw]) {
@@ -1649,7 +1649,7 @@ export function registerMarinaVessels(D, H) {
     B.tube('metal', C.galv, [P3(ht[0] - 0.06, ht[1] + 0.12, -0.26), P3(ht[0] + 0.02, ht[1] + 0.12, -0.1), P3(ht[0] + 0.02, ht[1] + 0.12, 0.1), P3(ht[0] - 0.06, ht[1] + 0.12, 0.26)], 0.011, { radial: 5 });
     for (const q of [-1, 1]) cy(B, 'rubber', C.black, 0.018, 0.1, ht[0] - 0.07, ht[1] + 0.12, q * 0.23, { rx: HP });
     B.tor('metal', C.steelDk, 0.1, 0.008, bb[0], bb[1], 0.05, { rs: 3, ts: 14 });
-    bx(B, 'gloss', frame, 0.42, 0.06, 0.012, (bb[0] + rw[0]) / 2, bb[1] + 0.03, 0.065, { rz: 0.06 });   // chain guard
+    bx(B, 'gloss', frame, 0.42, 0.06, 0.012, (bb[0] + rw[0]) / 2, bb[1] + 0.03, 0.065, { rz: 0.06 });   // 链罩
     for (const [wx, wy, a0, a1] of [[rw[0], rw[1], 0.25, PI - 0.4], [fw[0], fw[1], 0.5, PI - 0.15]]) B.tube('gloss', frame, arcPtsXY(wx, wy, R + 0.035, a0, a1, 7), 0.018, { radial: 5 });
     B.tube('metal', C.steelDk, [P3(bb[0] - 0.08, bb[1] - 0.01, -0.05), P3(bb[0] - 0.22, 0.01, -0.17)], 0.01, { radial: 4 });
     cy(B, 'gloss', C.white, 0.035, 0.05, ht[0] + 0.08, ht[1] - 0.04, 0, { rz: HP, seg: 8 });
@@ -1670,7 +1670,7 @@ export function registerMarinaVessels(D, H) {
       B.aoBase = 0.7;
       const HX = 2.6, HZ = 4.5, DK = 0.7, CX = 1.6, CZ0 = -2.5, CZ1 = 2.7, RF = 2.9, wood = C.teak, woodDk = C.teakDk;
       const band = '#2f3b3a';
-      // --- pontoon hull: waterline band, rubbing strip, deck-edge timber cap on the faces, name
+      // --- 浮筒船体：水线带、防擦条、各面的甲板边缘木压顶、船名
       for (const s of [-1, 1]) {
         B.box(ns(B, 'paint'), band, 0.02, 0.34, 2 * HZ + 0.04, s * (HX + 0.01), -1.5, 0, { r: 0.006 });
         B.box(ns(B, 'paint'), band, 2 * HX + 0.04, 0.34, 0.02, 0, -1.5, s * (HZ + 0.01), { r: 0.006 });
@@ -1679,17 +1679,17 @@ export function registerMarinaVessels(D, H) {
         B.box('wood', wood, 0.07, 0.14, 2 * HZ + 0.14, s * (HX + 0.035), DK - 0.07, 0, { r: 0.02 });
         B.box('wood', wood, 2 * HX, 0.14, 0.07, 0, DK - 0.07, s * (HZ + 0.035), { r: 0.02 });
       }
-      B.push(-HX, 0, 0, -HP);                                                    // west face (toward the Long Pier)
+      B.push(-HX, 0, 0, -HP);                                                    // 西面（朝向长码头）
       text(B, 'SEA SHANTY', 0.26, C.white, 2.75, -0.2, 0.002, { weight: 0.17 });
-      text(B, 'INKWAVE', 0.11, C.white, 2.75, -0.4, 0.002, { weight: 0.2, spacing: 0.4 });
+      text(B, 'TIDEMARK', 0.11, C.white, 2.75, -0.4, 0.002, { weight: 0.2, spacing: 0.4 });
       B.pop();
-      B.push(HX, 0, 0, HP);                                                      // east face
+      B.push(HX, 0, 0, HP);                                                      // 东面
       text(B, 'SEA SHANTY', 0.26, C.white, 0, -0.2, 0.002, { weight: 0.17 });
-      // swim ladder down the east side
+      // 东侧的下水泳梯
       for (const s of [-1, 1]) B.tube('metal', C.galv, [P3(s * 0.22, -1.9, 0.12), P3(s * 0.22, 0.45, 0.12), P3(s * 0.22, 0.62, 0.08), P3(s * 0.22, 0.62, 0.02)], 0.02, { radial: 6 });
       for (let y = -1.35; y < 0.4; y += 0.3) B.cyl('metal', C.galv, 0.016, 0.44, 0, y, 0.12, { rz: HP, seg: 6 });
       B.pop();
-      // --- fenders hung off hull-side cleats; mooring lines to the pier cleats (docks stream, Long Pier inner run)
+      // --- 挂在船体侧系缆桩上的护舷；通往码头系缆桩的系泊缆（码头水流，长码头内侧走向）
       const sideCleat = (x, y, z, ry) => { B.push(x, y, z, ry); B.box('metal', C.galv, 0.2, 0.04, 0.05, 0, 0, 0.03, { r: 0.012 }); for (const q of [-1, 1]) B.cyl('metal', C.galv, 0.015, 0.05, q * 0.06, 0, 0.02, { rx: HP, seg: 6 }); B.pop(); };
       const hangFender = (x, z, ry, c = C.navy) => {
         B.push(x, 0, z, ry);
@@ -1708,7 +1708,7 @@ export function registerMarinaVessels(D, H) {
         rope(B, [hx0 - 0.07, hy0, hz0], [px + 0.07, py + 0.04, pz], 0.22, 0.018, C.rope, 14);
         bittTurns(B, px, py - 0.015, pz, 0.05, 0.035, 1, C.rope);
       }
-      // --- cabin: corner boards, fascia + gutters + downpipes, windows, door
+      // --- 客舱：角板、檐板 + 檐沟 + 落水管、窗户、门
       for (const [x, z] of [[-CX, CZ0], [CX, CZ0], [-CX, CZ1], [CX, CZ1]]) B.box('wood', C.white, 0.12, RF - DK, 0.12, x, (DK + RF) / 2, z, { r: 0.03 });
       for (const s of [-1, 1]) {
         B.box('wood', C.white, 0.06, 0.14, CZ1 - CZ0 + 0.12, s * (CX + 0.03), RF - 0.07, (CZ0 + CZ1) / 2, { r: 0.015 });
@@ -1716,21 +1716,21 @@ export function registerMarinaVessels(D, H) {
         B.cyl('metal', C.galv, 0.05, CZ1 - CZ0 + 0.1, s * (CX + 0.075), RF - 0.12, (CZ0 + CZ1) / 2, { rx: HP, seg: 10 });
         B.tube('metal', C.galv, [P3(s * (CX + 0.06), RF - 0.16, CZ1 - 0.08), P3(s * (CX + 0.1), RF - 0.3, CZ1 - 0.08), P3(s * (CX + 0.1), DK + 0.2, CZ1 - 0.08), P3(s * (CX + 0.14), DK + 0.05, CZ1 - 0.04)], 0.035, { radial: 8 });
       }
-      // east wall (+X): three windows with flower boxes
+      // 东墙（+X）：三扇带花箱的窗
       B.push(CX, 0, 0, HP);
       for (const [z, cc] of [[-1.55, '#e5b94d'], [0.1, '#df7c66'], [1.75, '#e5b94d']]) cottageWindow(B, -z, 1.95, 0.9, 0.72, cc, true);
       B.pop();
-      // south wall (-Z): two windows
+      // 南墙（-Z）：两扇窗
       B.push(0, 0, CZ0, PI);
       for (const x of [-0.78, 0.78]) cottageWindow(B, x, 1.95, 0.78, 0.72, '#a79be0', x > 0);
       B.pop();
-      // north wall (+Z): one wide window + a small one
+      // 北墙（+Z）：一扇宽窗 + 一扇小窗
       B.push(0, 0, CZ1);
       cottageWindow(B, -0.55, 2.0, 1.2, 0.66, '#df7c66');
       cottageWindow(B, 0.95, 2.1, 0.44, 0.44, '#e5b94d');
       B.pop();
-      // west wall (-X): the door facing the gangway, lamp, house number, mailbox, one window, a life ring
-      B.push(-CX, 0, 0, -HP);                                                    // local +X = world +Z
+      // 西墙（-X）：面向舷梯的门、灯、门牌号、信箱、一扇窗、一个救生圈
+      B.push(-CX, 0, 0, -HP);                                                    // 局部 +X = 世界 +Z
       const dz = 0.1;
       B.box('wood', C.white, 1.02, 2.08, 0.06, dz, DK + 1.04, 0.03, { round: true, r: 0.03 });
       B.box('gloss', C.tealDk, 0.84, 1.96, 0.05, dz, DK + 0.98, 0.07, { round: true, r: 0.03 });
@@ -1738,20 +1738,20 @@ export function registerMarinaVessels(D, H) {
       B.tor('metal', '#b58a4a', 0.13, 0.025, dz, DK + 1.58, 0.11, { rs: 6, ts: 18 });
       B.cyl('gloss', C.glass, 0.12, 0.01, dz, DK + 1.58, 0.1, { rx: HP, seg: 16 });
       B.sph('metal', '#b58a4a', 0.04, dz + 0.32, DK + 1.0, 0.12, { ws: 8, hs: 6 });
-      B.box('wood', woodDk, 1.1, 0.06, 0.14, dz, DK + 2.1, 0.07, { r: 0.02 });                          // drip cap
-      B.box('metal', C.black, 0.14, 0.24, 0.1, dz + 0.72, DK + 1.75, 0.05, { r: 0.03 });                  // lamp
+      B.box('wood', woodDk, 1.1, 0.06, 0.14, dz, DK + 2.1, 0.07, { r: 0.02 });                          // 滴水帽
+      B.box('metal', C.black, 0.14, 0.24, 0.1, dz + 0.72, DK + 1.75, 0.05, { r: 0.03 });                  // 灯
       B.box('glow', '#ffdca0', 0.1, 0.14, 0.02, dz + 0.72, DK + 1.73, 0.105, { glow: 1.6, r: 0.01 });
       B.box('metal', C.black, 0.18, 0.03, 0.12, dz + 0.72, DK + 1.89, 0.06, { r: 0.01 });
-      B.box('gloss', C.navy, 0.2, 0.2, 0.012, dz - 0.62, DK + 1.62, 0.006, { r: 0.03 });                 // house number plaque
+      B.box('gloss', C.navy, 0.2, 0.2, 0.012, dz - 0.62, DK + 1.62, 0.006, { r: 0.03 });                 // 门牌号牌
       text(B, '7', 0.13, C.white, dz - 0.62, DK + 1.555, 0.012, { weight: 0.2, depth: 0.004 });
-      B.box('gloss', C.coral, 0.32, 0.22, 0.12, dz - 0.66, DK + 1.2, 0.06, { round: true, r: 0.04 });   // mailbox
+      B.box('gloss', C.coral, 0.32, 0.22, 0.12, dz - 0.66, DK + 1.2, 0.06, { round: true, r: 0.04 });   // 信箱
       B.box('gloss', shade(C.coral, 0.8), 0.24, 0.02, 0.01, dz - 0.66, DK + 1.26, 0.121, { r: 0.004 });
       cottageWindow(B, -1.75, 2.0, 0.7, 0.6, '#e79ab8');
       cottageWindow(B, 1.85, 2.0, 0.7, 0.6, '#e79ab8');
       ringBuoy(B, 1.85, DK + 0.72, 0.07, 0.75);
       B.pop();
 
-      // --- porch rail: east side + short returns on the north and south (the west/pier side and the gangway stay open)
+      // --- 门廊栏杆：东侧 + 南北两端的短折段（西侧/码头一侧和舷梯保持敞开）
       const railH = 0.82, px = HX - 0.12;
       const posts = [];
       for (let z = -HZ + 0.12; z <= HZ - 0.11; z += 1.1) posts.push([px, z]);
@@ -1767,7 +1767,7 @@ export function registerMarinaVessels(D, H) {
         B.cyl('rubber', C.rope, 0.014, 2 * HZ - 0.3, px, DK + y, 0, { rx: HP, seg: 6 });
         for (const zs of [-1, 1]) B.cyl('rubber', C.rope, 0.014, 1.2, px - 0.6, DK + y, zs * (HZ - 0.12), { rz: HP, seg: 6 });
       }
-      // laundry pegged on a line along the outside of the east porch rail (never over the deck), between two tall posts
+      // 晾在东侧门廊栏杆外侧绳上的衣物（绝不悬在甲板上方），位于两根高柱之间
       const lz0 = 1.05, lz1 = HZ - 0.12, ly = DK + railH + 0.3, lx = px + 0.07;
       for (const z of [lz0, lz1]) B.box('wood', C.white, 0.08, 0.5, 0.08, px, DK + railH + 0.22, z, { r: 0.02 });
       const l0 = [lx, ly, lz0], l1 = [lx, ly, lz1];
@@ -1779,26 +1779,26 @@ export function registerMarinaVessels(D, H) {
         B.box('foliage', c, 0.012, h, w, p[0] + 0.01, p[1] - h / 2 + 0.01, p[2], { rx: (k % 2 ? 0.05 : -0.04), r: 0.004 });
         for (const q of [-1, 1]) bx(B, 'wood', '#ddb987', 0.02, 0.05, 0.015, p[0] + 0.012, p[1] + 0.005, p[2] + q * w * 0.35);
       });
-      // bike leaning on the back (north) wall of the cabin
+      // 靠在客舱后（北）墙上的自行车
       B.push(0.25, DK, CZ1 + 0.3, 0, 0.08); lightBike(B, C.sky || '#7fc0df', true); B.pop();
 
-      // --- roof garden (y 2.9, squid-only): planter trough + chimney north, solar panels south, kayak rack east,
-      //     deck chair + furled parasol on the west edge; festoon lights along the long edges. Solid items collide.
+      // --- 屋顶花园（y 2.9，仅鱿鱼形态）：北侧花槽 + 烟囱，南侧太阳能板，东侧皮划艇架，
+      //     西边缘的躺椅 + 收起的遮阳伞；沿长边的装饰灯串。实心物件有碰撞。
       B.aoBase = RF;
-      // planter trough
+      // 花槽
       const tz = 2.18, tW = 2.3, tD = 0.5, tH = 0.42, tx = -0.35;
       B.box('wood', wood, tW, tH, tD, tx, RF + tH / 2, tz, { r: 0.03 });
       for (let k = 0; k < 3; k++) B.box('wood', shade(wood, 0.92), tW + 0.02, 0.02, tD + 0.02, tx, RF + 0.1 + k * 0.13, tz, { r: 0.006 });
       B.box('paint', '#5a4535', tW - 0.1, 0.04, tD - 0.1, tx, RF + tH - 0.03, tz, { r: 0.01 });
       plantBed(B, tx, RF + tH - 0.04, tz, tW - 0.2, tD - 0.12, 3);
       B.col(tx - tW / 2, RF, tz - tD / 2, tx + tW / 2, RF + tH, tz + tD / 2);
-      // chimney (stove pipe + cap) in the north-east corner
+      // 东北角的烟囱（炉管 + 管帽）
       B.box('metal', C.steelDk, 0.3, 0.06, 0.3, 1.25, RF + 0.03, 2.3, { r: 0.02 });
       B.cyl('metal', '#2b2d31', 0.075, 1.05, 1.25, RF + 0.55, 2.3, { seg: 12 });
       B.lathe('metal', '#1f2024', [[0.07, 0], [0.16, 0.08], [0.02, 0.2]], 1.25, RF + 1.1, 2.3, { seg: 12 });
       B.cyl('metal', '#2b2d31', 0.1, 0.04, 1.25, RF + 0.85, 2.3, { seg: 12 });
       B.col(1.1, RF, 2.15, 1.4, RF + 1.1, 2.45);
-      // solar panels on a raked frame (south end)
+      // 倾斜框架上的太阳能板（南端）
       for (const x of [-0.78, 0.78]) {
         B.push(x, RF + 0.3, -1.98, 0, -0.32);
         B.box('metal', C.galv, 1.46, 0.04, 0.96, 0, 0, 0, { r: 0.012 });
@@ -1809,7 +1809,7 @@ export function registerMarinaVessels(D, H) {
         for (const [dz, h] of [[-0.42, 0.18], [0.42, 0.44]]) B.box('metal', C.galv, 0.04, h, 0.04, x, RF + h / 2, -1.98 + dz, { r: 0.01 });
       }
       B.col(-1.55, RF, -2.46, 1.55, RF + 0.48, -1.5);
-      // kayak on a low roof rack along the east edge
+      // 沿东边缘低矮屋顶架上的一艘皮划艇
       for (const z of [-0.8, 1.1]) {
         B.box('metal', C.steelDk, 0.44, 0.04, 0.06, 1.33, RF + 0.3, z, { r: 0.012 });
         for (const x of [1.16, 1.5]) B.box('metal', C.steelDk, 0.04, 0.3, 0.04, x, RF + 0.15, z, { r: 0.01 });
@@ -1817,15 +1817,15 @@ export function registerMarinaVessels(D, H) {
       }
       kayakMesh(B, 1.33, RF + 0.36, 0.15, 3.1, 0.58, 0.3, C.coral, 0);
       B.col(1.1, RF, -1.45, 1.58, RF + 0.62, 1.75);
-      // deck chair + furled parasol on the west edge (facing the sunset over the Long Pier)
+      // 西边缘的躺椅 + 收起的遮阳伞（面向长码头上空的日落）
       { const n = B.cols.length; B.push(-1.0, RF, -0.55, -HP + 0.25); D.deckchair.build(B, { color: 'teal', variant: 0 }); B.pop(); B.cols.length = n; }
       B.cyl('metal', C.steelDk, 0.16, 0.06, -1.3, RF + 0.03, 0.35, { seg: 14, bevel: 0.02 });
       B.lathe('foliage', mixc(C.coral, C.white, 0.2), [[0.014, 0.95], [0.045, 1.08], [0.07, 1.34], [0.066, 1.56], [0.045, 1.78], [0.016, 1.92]], -1.3, RF, 0.35, { seg: 10 });
-      for (let k = 0; k < 5; k++) B.lathe('foliage', shade(C.coral, 0.82), [[0.02, 1.0 + k * 0.18], [0.068, 1.12 + k * 0.17]], -1.3, RF, 0.35, { seg: 10, ry: k * 0.9 });   // fabric folds
-      B.cyl('paint', C.white, 0.072, 0.035, -1.3, RF + 1.45, 0.35, { seg: 10 });                           // tie strap
+      for (let k = 0; k < 5; k++) B.lathe('foliage', shade(C.coral, 0.82), [[0.02, 1.0 + k * 0.18], [0.068, 1.12 + k * 0.17]], -1.3, RF, 0.35, { seg: 10, ry: k * 0.9 });   // 布料褶皱
+      B.cyl('paint', C.white, 0.072, 0.035, -1.3, RF + 1.45, 0.35, { seg: 10 });                           // 绑带
       B.cyl('wood', C.teak, 0.022, 0.95, -1.3, RF + 0.5, 0.35, { seg: 8 });
       B.sph('wood', C.teakDk, 0.03, -1.3, RF + 1.97, 0.35, { ws: 8, hs: 6 });
-      // festoon lights along both long edges between corner posts
+      // 沿两条长边、在角柱之间悬挂的装饰灯串
       for (const s of [-1, 1]) {
         for (const z of [CZ0 + 0.08, CZ1 - 0.08]) {
           B.cyl('metal', C.black, 0.025, 1.45, s * (CX - 0.06), RF + 0.72, z, { seg: 8 });
@@ -1843,8 +1843,8 @@ export function registerMarinaVessels(D, H) {
     },
   };
 
-  // ================================================================================================ marina prop types
-  // Moored boats sit with their waterline at the prop's y (place at y -1.6), bow toward local +Z. Non-colliding.
+  // ================================================================================================ 码头道具类型
+  // 系泊船只的水线位于道具的 y（放在 y -1.6），船艏朝向局部 +Z。无碰撞。
   const boatType = (desc, fn) => ({ desc, params: { length: 'm', color: 'hull', accent: 'stripe / canvas', name: 'transom name', fenderSide: '±1' }, variants: 1, mount: 'ground', build(B, o) { B.aoBase = null; noShadow(B, () => fn(B, o)); } });
   D.yacht_sail = boatType('Masthead cruising yacht: lofted hull with antifouling, boot + cove stripes, teak toe rails, coachroof with ports, cockpit (wheel or tiller), spray dodger, mast with spreaders + standing rigging, boom with stack-pack cover and lazy jacks, furled genoa, pulpits + lifelines, fenders, ensign, transom name.', sailboat);
   D.yacht_motor = boatType('Motor cruiser: hard-chine hull with window band, swim platform, saloon with raked glazing, flybridge with helm seats + bimini, radar arch, bow rail + anchor, fenders, ensign, transom name.', motorYacht);
@@ -1861,7 +1861,7 @@ export function registerMarinaVessels(D, H) {
       const L = o.length ?? 8, W = o.width ?? 2.0, top = SEA + 0.45;
       pontoonRun(B, L, W, o);
       for (const p of o.piles || []) { const s = typeof p === 'number' ? p : p.s, side = typeof p === 'number' ? 1 : p.side; guidePile(B, s, side * (W / 2 + 0.24), p.h ?? 3.2); }
-      for (const sx of o.pedestals || []) {                                               // shore-power / water pedestal
+      for (const sx of o.pedestals || []) {                                               // 岸电/供水柱
         const z = -W / 2 + 0.25;
         B.box('gloss', C.white, 0.26, 0.9, 0.22, sx, top + 0.45, z, { r: 0.05 });
         B.box('gloss', C.navy, 0.28, 0.12, 0.24, sx, top + 0.84, z, { r: 0.04 });
@@ -1869,19 +1869,19 @@ export function registerMarinaVessels(D, H) {
         bx(B, 'paint', C.teal, 0.2, 0.08, 0.01, sx, top + 0.62, z + 0.115);
         B.tube('rubber', '#3a6fb0', [P3(sx + 0.08, top + 0.5, z + 0.1), P3(sx + 0.3, top + 0.2, z + 0.3), P3(sx + 0.6, top + 0.03, z + 0.4)], 0.014, { radial: 4 });
       }
-      for (const sx of o.boxes || []) {                                                  // white GRP dock box
+      for (const sx of o.boxes || []) {                                                  // 白色玻璃钢码头储物箱
         const z = W / 2 - 0.45;
         B.box('gloss', '#f1eee6', 1.3, 0.6, 0.6, sx, top + 0.3, z, { round: true, r: 0.06 });
         B.box('gloss', '#e6e1d6', 1.34, 0.08, 0.64, sx, top + 0.62, z, { round: true, r: 0.03 });
         bx(B, 'metal', C.galv, 0.1, 0.1, 0.02, sx, top + 0.52, z - 0.31);
       }
-      for (const sx of o.rings || []) {                                                  // life ring on a post
+      for (const sx of o.rings || []) {                                                  // 柱子上的救生圈
         const z = W / 2 - 0.15;
         cy(B, 'gloss', C.white, 0.04, 1.4, sx, top + 0.7, z, { seg: 8 });
         ringBuoy(B, sx, top + 1.05, z - 0.08, 0.75);
         bx(B, 'gloss', '#c8473d', 0.36, 0.06, 0.14, sx, top + 1.45, z - 0.04);
       }
-      if (o.kayaks != null) {                                                            // kayak rack with three kayaks
+      if (o.kayaks != null) {                                                            // 放有三艘皮划艇的皮划艇架
         const sx = o.kayaks, z = 0;
         for (const dx of [-1.1, 1.1]) for (const dz of [-0.45, 0.45]) cy(B, 'metal', C.galv, 0.03, 1.2, sx + dx, top + 0.6, z + dz, { seg: 6 });
         for (let k = 0; k < 3; k++) {
@@ -1893,8 +1893,8 @@ export function registerMarinaVessels(D, H) {
     },
   };
 
-  // Marina gate: aluminium gangway from the quay edge (local x = 0, y = 0) down to a pontoon at local x = run, y = -1.15,
-  // handrails, a locked mesh gate with a "BERTH HOLDERS ONLY" sign at the top (so it never reads as a way out).
+  // 码头闸口：从码头边缘（局部 x = 0，y = 0）向下通到局部 x = run、y = -1.15 处浮桥的铝制舷梯，
+  // 带扶手，顶部有一道锁住的网格门，挂着「仅限泊位租户」的标牌（以免被读成出口）。
   D.marina_gate = {
     desc: 'Marina access: hinged aluminium gangway with handrails from the quay edge down to the marina pontoon, locked security gate + sign at the top. Outside the play bounds; non-colliding.',
     params: { run: 'm (3.4)', width: 'm (1.3)' }, variants: 1, mount: 'ground',
@@ -1911,54 +1911,54 @@ export function registerMarinaVessels(D, H) {
         B.tube('metal', '#c9ced3', [P3(0.1, 0.98, zs * W / 2), P3(Lr - 0.1, 0.98, zs * W / 2)], 0.025, { radial: 6 });
         B.tube('metal', '#c9ced3', [P3(0.1, 0.52, zs * W / 2), P3(Lr - 0.1, 0.52, zs * W / 2)], 0.014, { radial: 4 });
       }
-      for (const zs of [-1, 1]) cy(B, 'rubber', C.black, 0.08, 0.1, Lr - 0.1, -0.08, zs * (W / 2 - 0.2), { rx: HP, seg: 10 });   // rollers
+      for (const zs of [-1, 1]) cy(B, 'rubber', C.black, 0.08, 0.1, Lr - 0.1, -0.08, zs * (W / 2 - 0.2), { rx: HP, seg: 10 });   // 滚轮
       B.pop();
-      // gate frame at the top of the gangway
+      // 舷梯顶部的门框
       for (const zs of [-1, 1]) B.box('metal', '#8b949c', 0.1, 2.1, 0.1, 0.32, 1.05, zs * (W / 2 + 0.08), { r: 0.02 });
       B.box('metal', '#8b949c', 0.1, 0.1, W + 0.26, 0.32, 2.1, 0, { r: 0.02 });
       B.add('fence', cached('gateMesh', () => new THREE.PlaneGeometry(W - 0.08, 1.7)), C.galv, 0.32, 1.0, 0, { ry: HP, uvs: [(W - 0.08) / 0.07, 1.7 / 0.07] });
       B.tube('metal', '#8b949c', [P3(0.32, 0.15, -W / 2 + 0.04), P3(0.32, 1.86, -W / 2 + 0.04), P3(0.32, 1.86, W / 2 - 0.04), P3(0.32, 0.15, W / 2 - 0.04), P3(0.32, 0.15, -W / 2 + 0.04)], 0.025, { radial: 5 });
-      B.box('metal', C.black, 0.08, 0.16, 0.1, 0.36, 1.05, W / 2 - 0.12, { r: 0.02 });                   // lock box
+      B.box('metal', C.black, 0.08, 0.16, 0.1, 0.36, 1.05, W / 2 - 0.12, { r: 0.02 });                   // 锁箱
       B.box('gloss', C.navy, 0.04, 0.46, 1.2, 0.26, 2.42, 0, { round: true, r: 0.03 });
       B.push(0.235, 0, 0, -HP); text(B, 'HALYARD MARINA', 0.1, C.white, 0, 2.47, 0.001, { weight: 0.2, depth: 0.004 }); text(B, 'BERTH HOLDERS ONLY', 0.06, C.mustard, 0, 2.3, 0.001, { weight: 0.22, depth: 0.004 }); B.pop();
       });
     },
   };
 
-  // ================================================================================================ DINGHY ON TRAILER
-  // Cover piece (collider 3.0 × 3.8 × 1.5, base y 0): a grey-tubed RIB tender on a galvanised road trailer, drawbar +Z.
+  // ================================================================================================ 拖车上的小艇
+  // 掩体部件（碰撞体 3.0 × 3.8 × 1.5，底部 y 0）：镀锌公路拖车上的灰色管形 RIB 小艇，牵引杆朝 +Z。
   D.dinghy_trailer = {
     desc: 'Dinghy on its road trailer (cover, collider 3.0 × 3.8 × 1.5): galvanised A-frame trailer with bunks, mudguards, wheels, jockey wheel, winch post + strap, light board; a RIB tender with grey tubes, grab lines, console and a tilted-up outboard.',
     params: {}, variants: 1, mount: 'ground',
     build(B) {
       const g = '#aeb5bb', gDk = '#7d858c';
-      // trailer chassis
+      // 拖车底盘
       for (const s of [-1, 1]) {
         bx(B, 'metal', g, 0.08, 0.1, 3.0, s * 0.62, 0.36, -0.35);
         B.tube('metal', g, [P3(s * 0.62, 0.36, 1.15), P3(s * 0.06, 0.38, 1.82)], 0.045, { radial: 6 });
-        B.box('wood', '#6b5a48', 0.14, 0.08, 2.4, s * 0.45, 0.47, -0.45, { r: 0.02 });                     // carpeted bunks
+        B.box('wood', '#6b5a48', 0.14, 0.08, 2.4, s * 0.45, 0.47, -0.45, { r: 0.02 });                     // 包毯托架
         cy(B, 'metal', gDk, 0.035, 0.12, s * 0.45, 0.41, 0.35, { seg: 6 });
         cy(B, 'metal', gDk, 0.035, 0.12, s * 0.45, 0.41, -1.3, { seg: 6 });
-        B.cyl('rubber', C.black, 0.3, 0.2, s * 1.18, 0.3, -0.45, { rz: HP, seg: 16, bevel: 0.05 });        // wheels
+        B.cyl('rubber', C.black, 0.3, 0.2, s * 1.18, 0.3, -0.45, { rz: HP, seg: 16, bevel: 0.05 });        // 车轮
         B.cyl('metal', '#c9ced3', 0.17, 0.21, s * 1.18, 0.3, -0.45, { rz: HP, seg: 12 });
         cy(B, 'metal', gDk, 0.05, 0.22, s * 1.25, 0.3, -0.45, { rz: HP, seg: 6 });
         const guard = []; for (let k = 0; k <= 8; k++) { const a = PI * (k / 8); guard.push(P3(s * 1.18, 0.3 + Math.sin(a) * 0.42, -0.45 + Math.cos(a) * 0.42)); }
         B.tube('metal', g, guard, 0.03, { radial: 5 });
         bx(B, 'metal', g, 0.26, 0.02, 0.85, s * 1.18, 0.73, -0.45);
         bx(B, 'metal', g, 0.56, 0.06, 0.06, s * 0.9, 0.36, -0.45);
-        bx(B, 'metal', '#c9473d', 0.16, 0.08, 0.04, s * 0.72, 0.42, -1.86);                                // tail lights
+        bx(B, 'metal', '#c9473d', 0.16, 0.08, 0.04, s * 0.72, 0.42, -1.86);                                // 尾灯
       }
-      cy(B, 'metal', gDk, 0.04, 2.5, 0, 0.3, -0.45, { rz: HP, seg: 8 });                                   // axle
+      cy(B, 'metal', gDk, 0.04, 2.5, 0, 0.3, -0.45, { rz: HP, seg: 8 });                                   // 车轴
       bx(B, 'metal', g, 1.3, 0.08, 0.08, 0, 0.36, 1.15); bx(B, 'metal', g, 1.3, 0.08, 0.08, 0, 0.36, -1.84);
-      bx(B, 'paint', '#f1eee6', 0.5, 0.12, 0.012, 0, 0.42, -1.885);                                        // number plate
+      bx(B, 'paint', '#f1eee6', 0.5, 0.12, 0.012, 0, 0.42, -1.885);                                        // 车牌
       text(B, 'KL 204', 0.07, C.navy, 0, 0.39, -1.892, { ry: PI, weight: 0.2, depth: 0.003 });
-      B.box('metal', gDk, 0.14, 0.1, 0.24, 0, 0.4, 1.84, { r: 0.03 });                                   // hitch coupler
-      cy(B, 'metal', g, 0.035, 0.5, 0.22, 0.38, 1.5, { seg: 8 });                                         // jockey wheel
+      B.box('metal', gDk, 0.14, 0.1, 0.24, 0, 0.4, 1.84, { r: 0.03 });                                   // 拖钩连接器
+      cy(B, 'metal', g, 0.035, 0.5, 0.22, 0.38, 1.5, { seg: 8 });                                         // 导向轮
       B.cyl('rubber', C.black, 0.09, 0.06, 0.22, 0.09, 1.5, { rz: HP, seg: 12 });
-      bx(B, 'metal', g, 0.08, 0.7, 0.08, 0, 0.72, 1.15);                                                   // winch post + strap
+      bx(B, 'metal', g, 0.08, 0.7, 0.08, 0, 0.72, 1.15);                                                   // 绞盘立柱 + 绑带
       B.box('metal', C.steelDk, 0.18, 0.14, 0.14, 0, 0.98, 1.2, { r: 0.03 });
       B.tube('paint', '#3a6fb0', [P3(0, 0.98, 1.1), P3(0, 0.86, 1.03)], 0.012, { radial: 3 });
-      // the RIB, sitting on the bunks (hull keel at y ≈ 0.5), outboard tilted up over the light board
+      // RIB 小艇坐在托架上（船体龙骨在 y ≈ 0.5），舷外机上翻到灯板上方
       B.push(0, 0.78, 0.12);
       ribBoat(B, { length: 3.9, color: '#5d6470', tilt: 1.25, console: false, motorScale: 0.95 });
       B.pop();
@@ -1968,33 +1968,33 @@ export function registerMarinaVessels(D, H) {
   };
 }
 
-// Placements (same format as src/world/dressing.js; mirrored by the map's 180° rotation unless mirror: false).
+// 摆放数据（格式同 src/world/dressing.js；除非 mirror: false，否则会被地图的 180° 旋转镜像）。
 export const HALYARD_VESSELS = [
-  // ---- the ferry (hull side + end, saloon side; the mirror copies dress the far side and end)
+  // ---- 渡轮（船体侧 + 端部，沙龙侧；镜像副本装点远端侧面和端部）
   { type: 'ferry_hull', pos: [0, 0, 0] },
   { type: 'ferry_cabin', pos: [0, 0, 0] },
   { type: 'ferry_bridge', pos: [0, 3.8, 0], mirror: false },
-  // cover pieces (Alpha half; mirrored)
+  // 掩体部件（Alpha 半侧；镜像）
   { type: 'ferry_locker', pos: [11.75, 1.3, 2.15] },
   { type: 'ferry_cargo', pos: [14.2, 1.3, 0.4] },
-  // ---- the tug on blocks in the boatyard
+  // ---- 船厂中架在垫木上的拖船
   { type: 'tug_dress', pos: [17.5, 0, -18.5] },
-  // ---- ramp dressing: ferry sun-deck stair (stringers + handrails) and the tug ramp's scaffold guardrails
+  // ---- 坡道装饰：渡轮日光甲板楼梯（侧梁 + 扶手）和拖船坡道的脚手架护栏
   { type: 'ferry_stair', pos: [0, 0, 0] },
   { type: 'tug_ramp_rails', pos: [0, 0, 0] },
-  // ---- the houseboat in the Long Pier slip
+  // ---- 长码头船位中的船屋
   { type: 'houseboat_dress', pos: [-15, 0, -18.9] },
-  // ---- dinghy on its trailer (boatyard cover piece)
+  // ---- 拖车上的小艇（船厂掩体部件）
   { type: 'dinghy_trailer', pos: [22.1, 0, -27.7] },
-  // ---- the marina beyond the boatyard (mirrored beyond the Long Pier): quay gate + gangway, walkway, fingers, boats
+  // ---- 船厂之外的码头（镜像到长码头之外）：码头闸口 + 舷梯、步道、指状栈桥、船只
   ...marina(),
 ];
 
-// The marina layout (Alpha half, x > 24; mirrored). It lives in the basin behind the dock kit's breakwater (rocks
-// from x ≈ 38.7, head at z 10) and south of its channel markers (z 17…22): a walkway along Z at x 26.7…28.5 reached by a
-// gated gangway from the quay at z -37.9, fingers off its outer side every 4.2 m, boats in the berths (sterns to the
-// walkway, bows toward the breakwater, ≤ 8.6 m so they clear the rocks), a RIB + kayaks alongside its inner side.
-// Also clear of the environment's moored boats (+X fishing boat at z 20…29; the mirror side's rowboat at x -26.4…-25.1).
+// 码头布局（Alpha 半侧，x > 24；镜像）。它位于码头工具集防波堤后方（礁石从 x ≈ 38.7 起，堤头在 z 10）、
+// 航道标记以南（z 17…22）的水域中：沿 Z 的步道位于 x 26.7…28.5，由 z -37.9 处码头经带闸舷梯抵达，
+// 外侧每隔 4.2 m 伸出一根指状栈桥，泊位中停着船（船艉朝步道，船艏朝防波堤，长度 ≤ 8.6 m 以避开礁石），
+// 内侧还并排停着一艘 RIB + 皮划艇。
+// 也已避让环境中的系泊船只（+X 侧 z 20…29 的渔船；镜像侧 x -26.4…-25.1 的划艇）。
 function marina() {
   const P = Math.PI, out = [], SEA = -1.6, WX = 27.6, WW = 1.8, Z0 = -38.8, Z1 = 4.0;
   out.push({ type: 'marina_gate', pos: [24.0, 0, -37.9], run: 3.3, width: 1.4 });
@@ -2012,7 +2012,7 @@ function marina() {
     const z = -33.4 + k * 4.2;
     out.push({ type, pos: [WX + WW / 2 + 0.5 + L / 2, SEA, z + (k % 2 ? 0.12 : -0.12)], rotY: P / 2 + ((k % 3) - 1) * 0.015, length: L, name, fenderSide: k % 2 ? -1 : 1 });
   });
-  // alongside the inner side of the walkway (broadside to the arena)
+  // 沿步道内侧停靠（侧面对向场地）
   out.push({ type: 'boat_rib', pos: [25.58, SEA, -24.6], rotY: 0.02, length: 4.0 });
   out.push({ type: 'boat_rib', pos: [25.58, SEA, -9.8], rotY: P - 0.02, length: 4.0, color: '#e9703a' });
   return out;

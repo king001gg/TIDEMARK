@@ -1,4 +1,4 @@
-# Assemble dist/: the game files plus only the three.js addons the game imports (and their deps).
+# 组装 dist/：游戏文件，加上游戏实际导入的 three.js 插件（及其依赖）。
 import re, os, shutil, glob
 root = 'vendor/three/jsm'
 keep = {'.vercel', 'vercel.json'}

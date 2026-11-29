@@ -1,6 +1,6 @@
 /* =====================================================================================
-   INKWAVE — in-match HUD (src/ui/hud.js). Imported by styles/ui.css; tokens (--u, --k, --spring…) are shared.
-   Per-frame motion is transform/opacity/CSS-var only; everything else is class toggles with spring keyframes.
+   TIDEMARK — 对局内 HUD（src/ui/hud.js）。由 styles/ui.css 导入；token（--u、--k、--spring…）共享。
+   逐帧动效仅使用 transform/opacity/CSS 变量；其余皆为 class 切换配合弹簧关键帧。
    ===================================================================================== */
 .iw-hud { --hud-ol: 0 0 0 2px var(--k); }
 .iw-hud__vig { position: absolute; inset: 0; opacity: 0; pointer-events: none;
@@ -9,11 +9,11 @@
 .iw-hud__vig.is-crit::after { animation: iw-vig-pulse .9s ease-in-out infinite; }
 @keyframes iw-vig-pulse { 50% { opacity: 1; } }
 .iw-hud__smear { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-/* ScreenFX (src/fx/screenfx.js) renders lens ink, the heartbeat vignette and the splatted desaturation in the post pass */
+/* ScreenFX（src/fx/screenfx.js）在后期处理中渲染镜头墨水、心跳晕影和被击倒时的去饱和 */
 .iw-hud--fx .iw-hud__vig, .iw-hud--fx .iw-hud__smear { display: none; }
 .iw-hud--fx .iw-spl__tint { backdrop-filter: none; background: radial-gradient(ellipse at 50% 45%, rgba(10, 8, 18, 0) 45%, rgba(10, 8, 18, .35)); }
 
-/* HUD entrance (setVisible(true)) and live-match choreography */
+/* HUD 入场（setVisible(true)）与实时对局编排 */
 .iw-hud.is-enter .iw-hud__top { animation: iw-hud-drop .7s var(--spring) backwards .05s; }
 .iw-hud.is-enter .iw-sp { animation: iw-hud-pop .7s var(--spring2) backwards .15s; }
 .iw-hud.is-enter .iw-turf { animation: iw-hud-pop .6s var(--spring) backwards .25s; }
@@ -23,7 +23,7 @@
 @keyframes iw-hud-pop { from { opacity: 0; scale: .4; } }
 @keyframes iw-hud-slide { from { opacity: 0; translate: calc(var(--u) * -12) 0; } }
 
-/* ------------------------------------------------------------------ top bar: roster + timer */
+/* ------------------------------------------------------------------ 顶栏：队伍名单 + 计时器 */
 .iw-hud__top { position: absolute; left: 50%; top: calc(var(--u) * 1.1); transform: translateX(-50%); display: flex; align-items: center; gap: calc(var(--u) * 1.3); }
 .iw-squad { display: flex; gap: calc(var(--u) * .45); }
 .iw-squad--a { --tc: var(--self); --tc-l: var(--self-light); --tc-d: var(--self-dark); }
@@ -77,7 +77,7 @@
 .iw-timer.is-final .iw-timer__blob { animation: iw-timer-glow 1s ease-in-out infinite; }
 @keyframes iw-timer-glow { 50% { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--k), 0 0 calc(var(--u) * 2.4) 6px rgba(255, 50, 80, .75); } }
 
-/* ------------------------------------------------------------------ special gauge (liquid orb) + turf total */
+/* ------------------------------------------------------------------ 特殊武器槽（液体球）+ 涂地总量 */
 .iw-sp { position: absolute; right: calc(var(--u) * 2.2); top: calc(var(--u) * 1.3); width: calc(var(--u) * 7.8); height: calc(var(--u) * 7.8); }
 .iw-sp__orb { position: absolute; inset: 0; filter: drop-shadow(0 calc(var(--u) * .35) 0 rgba(0, 0, 0, .35)); }
 .iw-sp__orb svg { width: 100%; height: 100%; }
@@ -103,7 +103,7 @@
 @keyframes iw-sp-bob { 50% { scale: 1.12; rotate: -6deg; } }
 .iw-sp.is-gain .iw-sp__rim { animation: iw-sp-gain .35s ease-out; }
 @keyframes iw-sp-gain { 0% { stroke: var(--self-light); stroke-width: 8; } }
-/* ready flare: ring shockwave + ray burst */
+/* 就绪闪光：环形冲击波 + 光芒爆发 */
 .iw-sp__ring { position: absolute; inset: 0; border-radius: 50%; border: 3px solid var(--self-light); opacity: 0; pointer-events: none; }
 .iw-sp.is-flare .iw-sp__ring { animation: iw-sp-ring .7s var(--out); }
 @keyframes iw-sp-ring { 0% { opacity: 1; scale: .7; border-width: 8px; } 100% { opacity: 0; scale: 2.1; border-width: 1px; } }
@@ -128,7 +128,7 @@
 .iw-turf.is-tick i { animation: iw-turf-tick .35s var(--spring2); }
 @keyframes iw-turf-tick { 0% { scale: 1.5; rotate: -12deg; } }
 
-/* ------------------------------------------------------------------ feed */
+/* ------------------------------------------------------------------ 信息流 */
 .iw-feed { position: absolute; right: calc(var(--u) * 2.2); top: calc(var(--u) * 15.2); display: flex; flex-direction: column; align-items: flex-end; }
 .iw-feed__item { display: flex; align-items: center; gap: .5em; margin-bottom: calc(var(--u) * .5); padding: .38em .9em .38em .4em; border-radius: 999px; background: rgba(14, 11, 22, .82);
   font: 700 var(--fs-s) / 1 'Rubik', sans-serif; white-space: nowrap; overflow: hidden;
@@ -142,7 +142,7 @@
 .iw-feed__text .iw-key { font-size: .8em; }
 @keyframes iw-feed-in { from { opacity: 0; translate: 70% 0; scale: .8; } }
 
-/* ------------------------------------------------------------------ crosshair cluster */
+/* ------------------------------------------------------------------ 准星组 */
 .iw-xh { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .iw-ret { position: absolute; left: 0; top: 0; color: #fff; filter: drop-shadow(0 0 1px rgba(0, 0, 0, .95)) drop-shadow(0 1px 2px rgba(0, 0, 0, .45)); transition: color .12s, scale .25s var(--spring);
   scale: calc(1 + var(--bl, 0) * .14); }
@@ -174,8 +174,8 @@
 .iw-ret.is-flash { animation: iw-charge-flash .35s var(--spring); }
 @keyframes iw-charge-flash { 0% { scale: 1.35; filter: drop-shadow(0 0 6px #fff) drop-shadow(0 0 1px #000); } }
 
-/* dualies: twin rings (one per pistol, each jabs on its own shot); after a dodge roll a lock diamond snaps in and the
-   rings pull tight (turret mode); mid-roll the reticle fades back */
+/* 双枪：双环（每把手枪一环，各自在开火时突刺）；闪避翻滚后锁定菱形弹入，双环
+   收紧（炮塔模式）；翻滚中途准星淡出 */
 .iw-ret__twin { transform-box: fill-box; transform-origin: center; }
 .iw-ret__lock { fill: none; stroke: var(--self-light); stroke-width: 2.4; opacity: 0; transform-box: fill-box; transform-origin: center; scale: 1.5; transition: opacity .12s, scale .22s var(--spring); }
 .iw-ret--dualies.is-lock .iw-ret__lock { opacity: 1; scale: 1; }
@@ -184,9 +184,9 @@
 .iw-ret--dualies.is-lock .iw-ret__twin.r { translate: -4px 0; }
 .iw-ret__twin { transition: translate .18s var(--spring); }
 .iw-ret--dualies.is-roll { opacity: .45; }
-/* slosher: the arch lifts on each heave */
+/* 泼桶：每次挥泼时弧线抬起 */
 .iw-ret--slosher .iw-ret__arch { transform-box: fill-box; transform-origin: 50% 100%; transform: translateY(calc(var(--kk, 0) * -4px)) scaleY(calc(1 + var(--kk, 0) * .35)); }
-/* splatling: 8-segment spin-up meter — fills while charging (white), full = your ink + flash, drains while streaming */
+/* 旋转枪：8 段预转表 —— 蓄力时填充（白色），满格 = 你的墨水色 + 闪光，喷射时排空 */
 .iw-ret--splatling .iw-ret__svg { transform: rotate(-90deg); }
 .iw-ret--splatling .iw-ret__track { stroke-width: 4.5; opacity: .28; }
 .iw-ret--splatling .iw-ret__charge { stroke: #fff; stroke-width: 4.5; stroke-linecap: butt; transition: stroke-dashoffset .05s linear; }
@@ -202,7 +202,7 @@
 .iw-hit i:nth-child(4), .iw-kill i:nth-child(6) { rotate: 315deg; }
 .iw-hit.is-on i { animation: iw-hit .24s ease-out; }
 @keyframes iw-hit { 0% { opacity: 1; transform: translateY(calc(-10px - var(--hn, 0) * 1px)) scale(1.3); } 100% { opacity: 0; transform: translateY(calc(-18px - var(--hn, 0) * 2px)) scale(1); } }
-/* combo: the 2nd…6th consecutive hit warms toward your ink colour; heavy hits (≥ 60 dmg) punch with fat ticks + a snap ring */
+/* 连击：第 2…6 次连续命中逐渐偏向你的墨水色；重击（≥ 60 伤害）以粗刻度 + 爆裂环冲击 */
 .iw-hit i { background: color-mix(in srgb, var(--self-light, #fff) calc(var(--hn, 0) * 11%), #fff); }
 .iw-hit.is-heavy i { width: 5px; left: -2.5px; height: 15px; top: -7.5px; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .7); }
 .iw-hit::after { content: ''; position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; border-radius: 50%; border: 2.5px solid #fff; opacity: 0; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5); }
@@ -218,12 +218,12 @@
 .iw-kill__splat svg { width: 100%; height: 100%; }
 .iw-kill.is-on .iw-kill__splat { animation: iw-kill-splat .8s var(--spring2); }
 @keyframes iw-kill-splat { 0% { opacity: 0; scale: .2; rotate: -40deg; } 20% { opacity: 1; scale: 1.25; } 35% { scale: 1; rotate: 0deg; } 75% { opacity: 1; } 100% { opacity: 0; translate: 0 -10px; } }
-/* spawn shield */
+/* 出生点护盾 */
 .iw-shield { position: absolute; left: -50px; top: -50px; width: 100px; height: 100px; opacity: 0; pointer-events: none; transition: opacity .3s, scale .4s var(--spring); scale: .7; }
 .iw-shield svg { width: 100%; height: 100%; animation: iw-spin 4s linear infinite; }
 .iw-shield circle { fill: none; stroke: var(--self-light); stroke-width: 2.5; stroke-dasharray: 5 3.33; stroke-linecap: round; filter: drop-shadow(0 0 1px var(--k)); }
 .iw-shield.is-up { opacity: .9; scale: 1; }
-/* bomb aim chip */
+/* 炸弹瞄准标 */
 .iw-subaim { position: absolute; right: 22px; top: 44px; translate: 0 0; display: flex; align-items: center; gap: 6px; padding: 3px 9px 3px 4px; border-radius: 999px; background: rgba(14, 11, 22, .82);
   box-shadow: 0 0 0 2px rgba(255, 255, 255, .14), 0 3px 0 rgba(0, 0, 0, .3); opacity: 0; scale: .5; transition: opacity .15s, scale .3s var(--spring); white-space: nowrap; }
 .iw-subaim.is-on { opacity: 1; scale: 1; }
@@ -235,7 +235,7 @@
 .iw-subaim.is-short { box-shadow: 0 0 0 2px #ff3d5e, 0 3px 0 rgba(0, 0, 0, .3); animation: iw-shake .3s; }
 .iw-subaim.is-short .iw-subaim__bar i { background: #ff3d5e; }
 .iw-subaim.is-short b { color: #ff7a8c; }
-/* ink tank (canvas) */
+/* 墨水罐（canvas） */
 .iw-tank { position: absolute; left: 50px; top: -38px; width: 18px; height: 76px; transition: opacity .4s, translate .4s var(--out); }
 .iw-xh--roller .iw-tank { left: 82px; }
 .iw-xh--charger .iw-tank { left: 66px; }
@@ -246,7 +246,7 @@
   font: 900 11px / 1 'Rubik', sans-serif; letter-spacing: .08em; box-shadow: 0 0 0 2px var(--k); opacity: 0; scale: .5; transition: opacity .2s, scale .3s var(--spring); }
 .iw-tank.is-low .iw-tank__low { opacity: 1; scale: 1; animation: iw-lowink .9s ease-in-out infinite; }
 @keyframes iw-lowink { 50% { scale: 1.12; } }
-/* turf ticker pops */
+/* 涂地计数器弹跳 */
 .iw-tpops { position: absolute; left: 30px; top: 30px; width: 0; height: 0; }
 .iw-tpop { position: absolute; left: 0; top: 0; display: flex; align-items: baseline; gap: 1px; white-space: nowrap; color: #fff;
   font: 400 17px / 1 'Titan One', sans-serif; -webkit-text-stroke: 4px var(--k); paint-order: stroke fill; text-shadow: 0 2px 0 var(--k);
@@ -255,7 +255,7 @@
 .iw-tpop.is-big { font-size: 22px; color: var(--self-light); }
 @keyframes iw-tpop { 0% { opacity: 0; transform: translateY(8px) scale(.5); } 18% { opacity: 1; transform: translateY(0) scale(1.15); } 30% { transform: translateY(-2px) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translateY(-26px) scale(.95); } }
 
-/* ------------------------------------------------------------------ damage direction arcs */
+/* ------------------------------------------------------------------ 受击方向弧 */
 .iw-dds { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .iw-dd { position: absolute; left: calc(var(--u) * -9); top: calc(var(--u) * -9); width: calc(var(--u) * 18); height: calc(var(--u) * 18); will-change: transform, opacity; }
 .iw-dd svg { width: 100%; height: 100%; overflow: visible; }
@@ -265,7 +265,7 @@
 .iw-dd.is-hit svg { animation: iw-dd-hit .32s var(--spring2); }
 @keyframes iw-dd-hit { 0% { scale: 1.25; filter: brightness(1.8); } }
 
-/* ------------------------------------------------------------------ minimap + super-jump beacons */
+/* ------------------------------------------------------------------ 小地图 + 超级跳跃信标 */
 .iw-map-dim { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 50%, rgba(10, 8, 18, .45), rgba(10, 8, 18, .72)); opacity: 0; transition: opacity .25s; }
 .iw-map-dim.is-on { opacity: 1; }
 .iw-map { position: absolute; left: 0; top: 0; width: 200px; height: 200px; border-radius: calc(var(--u) * 1.5); will-change: transform; }
@@ -291,7 +291,7 @@
 .iw-map__label .iw-key { font-size: .8em; margin: 0 .1em .15em; }
 .iw-map.is-expanded .iw-map__label { opacity: 0; }
 .iw-map.is-expanded .iw-mdot { scale: 1.45; }
-/* super-jump legend (left of the expanded map; tucked inside the corner when there is no room) */
+/* 超级跳跃图例（展开地图左侧；空间不足时收进角落） */
 .iw-map__legend { position: absolute; right: calc(100% + var(--u) * 1.8); top: 50%; translate: 0 -50%; width: calc(var(--u) * 19.5); padding: calc(var(--u) * 1.2) calc(var(--u) * 1.2) calc(var(--u) * 1);
   border-radius: calc(var(--u) * 1.4); background: linear-gradient(170deg, rgba(38, 31, 58, .94), rgba(18, 14, 30, .95)); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .1), 0 calc(var(--u) * .45) 0 rgba(0, 0, 0, .4);
   opacity: 0; scale: .85; transform-origin: right center; pointer-events: none; transition: opacity .18s, scale .35s var(--spring); }
@@ -354,9 +354,9 @@
 .iw-map__jline svg { position: absolute; left: 0; top: 0; overflow: visible; }
 .iw-map__jline path { fill: none; stroke: #fff; stroke-width: 3.5; stroke-dasharray: 2 9; stroke-linecap: round; filter: drop-shadow(0 0 1.5px var(--k)) drop-shadow(0 0 1.5px var(--k)); animation: iw-jline .5s linear infinite; }
 @keyframes iw-jline { to { stroke-dashoffset: -11; } }
-.iw-row__link { display: inline-flex; align-items: center; gap: .35em; } /* (settings link row — kept here from the old combined sheet) */
+.iw-row__link { display: inline-flex; align-items: center; gap: .35em; } /*（设置链接行 —— 从旧的合并样式中保留在此） */
 
-/* ------------------------------------------------------------------ ally markers + ally-down pings */
+/* ------------------------------------------------------------------ 队友标记 + 队友倒下提示 */
 .iw-mk { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: calc(1 - var(--far, 0) * .45); }
 .iw-mk__tag { position: absolute; left: 0; bottom: 9px; translate: -50% 0; display: flex; align-items: center; gap: 4px; padding: 3px 9px 4px 5px; border-radius: 999px; background: var(--c); color: var(--c-ink); white-space: nowrap;
   font: 800 var(--fs-xs) / 1 'Rubik', sans-serif; box-shadow: 0 0 0 2px var(--k), 0 2px 0 2px rgba(0, 0, 0, .3); scale: calc(1 - var(--far, 0) * .18); transform-origin: 50% 100%; }
@@ -379,7 +379,7 @@
 .iw-down span { position: absolute; left: 0; top: 4px; translate: -50% 0; padding: 2px 7px 3px; border-radius: 999px; background: rgba(14, 11, 22, .85); font: 800 10px / 1 'Rubik', sans-serif; white-space: nowrap; color: #fff; }
 @keyframes iw-down-in { 0% { opacity: 0; scale: .2; translate: 0 10px; } }
 
-/* ------------------------------------------------------------------ kill cards + streak callouts */
+/* ------------------------------------------------------------------ 击倒卡片 + 连杀播报 */
 .iw-kcards { position: absolute; left: 50%; bottom: calc(var(--u) * 2.2); width: 0; display: flex; flex-direction: column-reverse; align-items: center; gap: calc(var(--u) * .45); transition: opacity .15s; }
 .iw-kcards .iw-kcard + .iw-kcard { scale: .8; opacity: .8; margin-top: calc(var(--u) * -.4); }
 .iw-hud.has-cards .iw-prompt { opacity: 0; }
@@ -411,7 +411,7 @@
 @keyframes iw-call { 0% { opacity: 0; scale: 2.2; } 10% { opacity: 1; scale: .9; } 16% { scale: 1.05; } 22% { scale: 1; } 80% { opacity: 1; scale: 1; } 100% { opacity: 0; scale: 1; translate: -50% -110%; } }
 @keyframes iw-call-ribbon { from { clip-path: polygon(50% 12%, 50% 0, 50% 88%, 50% 100%); } }
 
-/* ------------------------------------------------------------------ intro lineup (over layer) */
+/* ------------------------------------------------------------------ 开场阵容（覆盖层） */
 .iw-lineup { position: absolute; left: 0; right: 0; bottom: 9%; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 2.6); pointer-events: none; }
 .iw-lu__team { display: flex; flex-direction: column; gap: calc(var(--u) * .55); width: calc(var(--u) * 24); }
 .iw-lu__team--a { align-items: flex-end; }
@@ -446,7 +446,7 @@
 @keyframes iw-lu-out-b { to { opacity: 0; translate: calc(var(--u) * 18) 0; } }
 @keyframes iw-lu-vs-out { to { opacity: 0; scale: .3; } }
 
-/* ------------------------------------------------------------------ prompt + fps */
+/* ------------------------------------------------------------------ 提示 + fps */
 .iw-prompt { position: absolute; left: 50%; bottom: calc(var(--u) * 2.6); transform: translateX(-50%); display: flex; align-items: center; gap: .4em; padding: .5em 1.1em .55em; border-radius: 999px;
   background: rgba(14, 11, 22, .8); font: 700 var(--fs-m) / 1 'Rubik', sans-serif; white-space: nowrap;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .1), 0 3px 0 rgba(0, 0, 0, .35); transition: opacity .25s, translate .3s var(--out); }
@@ -455,7 +455,7 @@
 .iw-fps { position: absolute; left: calc(var(--u) * 1.2); top: calc(var(--u) * 1); padding: .3em .55em; border-radius: .5em; background: rgba(14, 11, 22, .7); font: 800 11px / 1 'Rubik', sans-serif; letter-spacing: .06em; color: #8dffb5; font-variant-numeric: tabular-nums; }
 .iw-fps.is-bad { color: #ff8a8a; }
 
-/* banners */
+/* 横幅 */
 .iw-banners, .iw-counts, .iw-splat-layer { position: absolute; inset: 0; pointer-events: none; }
 .iw-bn { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); display: grid; place-items: center; isolation: isolate; white-space: nowrap; }
 .iw-bn__text { position: relative; }
@@ -487,7 +487,7 @@
 .iw-bn--custom { top: 30%; animation: iw-bn-special 2s forwards; }
 .iw-bn--custom .iw-bn__text { font-size: calc(var(--u) * 4); }
 
-/* final countdown */
+/* 最终倒计时 */
 .iw-counts { left: 50%; top: 30%; right: auto; bottom: auto; width: 0; height: 0; }
 .iw-count { position: absolute; left: 0; top: 0; translate: -50% -50%; font-size: calc(var(--u) * 9); animation: iw-count 1s forwards; }
 .iw-count.is-hot { font-size: calc(var(--u) * 12); }
@@ -496,7 +496,7 @@
 @keyframes iw-count { 0% { opacity: 0; scale: 2.2; } 14% { opacity: 1; scale: .88; } 24% { scale: 1.06; } 34% { scale: 1; } 78% { opacity: 1; } 100% { opacity: 0; scale: .8; translate: -50% -30%; } }
 @keyframes iw-count-old { to { opacity: 0; scale: .6; } }
 
-/* splatted */
+/* 被击倒 */
 .iw-spl { position: absolute; inset: 0; }
 .iw-spl__tint { position: absolute; inset: 0; backdrop-filter: grayscale(.75) brightness(.85); background: radial-gradient(ellipse at 50% 45%, rgba(10, 8, 18, 0) 30%, rgba(10, 8, 18, .6)); animation: iw-fade .45s both; }
 .iw-spl__tint.is-out { animation: iw-fade-out .35s forwards; }
@@ -515,7 +515,7 @@
 .iw-spl__ring small { position: absolute; bottom: calc(var(--u) * -1.7); font: 900 var(--fs-xs) / 1 'Rubik', sans-serif; letter-spacing: .14em; text-shadow: 0 1px 3px #000; }
 .iw-spl.is-out { animation: iw-fade-out .35s forwards; }
 
-/* judge */
+/* 裁判 */
 .iw-jd { position: absolute; inset: 0; }
 .iw-jd__bg { position: absolute; inset: 0; background: radial-gradient(ellipse at 50% 55%, rgba(34, 26, 60, .9), rgba(8, 6, 14, .96)); animation: iw-fade .4s both; }
 .iw-jd__bg::after { content: ''; position: absolute; inset: 0; background: radial-gradient(rgba(255, 255, 255, .06) 1.3px, transparent 1.8px) 0 0 / 14px 14px; }
@@ -567,7 +567,7 @@
 @keyframes iw-win { 0% { opacity: 0; scale: .2; rotate: -18deg; } 45% { opacity: 1; scale: 1.14; } 70% { scale: .97; } 100% { opacity: 1; scale: 1; rotate: 0deg; } }
 .iw-jd.is-out { animation: iw-fade-out .6s var(--in) forwards; }
 
-/* ------------------------------------------------------------------ banner / countdown / splatted extras */
+/* ------------------------------------------------------------------ 横幅 / 倒计时 / 被击倒附加项 */
 .iw-bn__burst { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: -2; }
 .iw-bn__drop { position: absolute; left: calc(var(--u) * -1.2); top: calc(var(--u) * -1.2); width: calc(var(--u) * 2.4 * var(--s)); height: calc(var(--u) * 2.4 * var(--s)); border-radius: 50% 50% 50% 0;
   background: var(--self); box-shadow: 0 0 0 3px var(--k); rotate: var(--a); animation: iw-bn-drop calc(var(--d) * 1s) var(--out) .08s both; }
@@ -587,25 +587,25 @@
   background: rgba(14, 11, 22, .8); font: 700 var(--fs-s) / 1 'Rubik', sans-serif; white-space: nowrap; animation: iw-in-up .5s var(--spring) backwards 1.2s; }
 .iw-spl__hint .iw-key { font-size: .82em; }
 
-/* spectating (local player splatted): the aim cluster and ally tags step aside */
+/* 观战（本地玩家被击倒）：瞄准组和队友标签让位 */
 .iw-xh, .iw-mks, .iw-dds { transition: opacity .25s; }
 .iw-hud.is-spectating .iw-xh, .iw-hud.is-spectating .iw-mks, .iw-hud.is-spectating .iw-dds, .iw-hud.is-spectating .iw-kcards { opacity: 0; }
 
-/* crosshair point beyond the weapon's range: ghost the reticle (dot shrinks, ring thins) */
+/* 准星点超出武器射程：准星虚化（圆点缩小，圆环变细） */
 .iw-ret { transition: color .12s, scale .25s var(--spring), opacity .2s; }
 .iw-xh.is-far .iw-ret { opacity: .42; }
 .iw-xh.is-far .iw-ret__dot { scale: .55; }
 .iw-xh.is-far .iw-ret__svg circle, .iw-xh.is-far .iw-ret__svg path { stroke-dasharray: 3 4; }
 
-/* reduced motion: keep every state readable, drop the looping / spinning flourishes */
+/* 减少动态效果：保持每种状态可读，去掉循环 / 旋转的花哨动画 */
 @media (prefers-reduced-motion: reduce) {
   .iw-sq.is-ready .iw-sq__spark, .iw-lu__vsplat, .iw-bcn__pulse, .iw-map__jline path, .iw-timer__drip, .iw-sp__bub, .iw-sq__you,
   .iw-shield svg, .iw-mdot.is-self::after, .iw-sp.is-ready .iw-sp__icon, .iw-sp__ready { animation: none !important; }
   .iw-bn--go .iw-bn__drop, .iw-sp__rays { display: none; }
 }
 
-/* ------------------------------------------------------------------ map diorama (src/ui/diorama.js)
-   The 3D view itself is the real stage seen from above (CameraRig); this layer is the miniature finish + the pins. */
+/* ------------------------------------------------------------------ 地图立体模型（src/ui/diorama.js）
+   3D 视图本身是从上方看到的真实关卡（CameraRig）；这一层是微缩完成度 + 图钉。 */
 .iw-dio { position: absolute; inset: 0; pointer-events: none; opacity: 0; display: none; --pinK: 0; }
 .iw-dio.is-on { display: block; }
 .iw-dio__tilt { position: absolute; left: 0; right: 0; -webkit-backdrop-filter: blur(6px) saturate(1.12); backdrop-filter: blur(6px) saturate(1.12); }
@@ -627,7 +627,7 @@
 .iw-dio__foot em { font-style: normal; opacity: .45; }
 .iw-dio__foot .iw-key { font-size: .82em; margin: 0; }
 
-/* pins: a ground dot, a stem and a floating badge — scaled in by --pinK so they arrive after the swoop */
+/* 图钉：地面圆点、一根杆和一个浮动徽章 —— 通过 --pinK 缩放进入，使其在俯冲之后到达 */
 .iw-pin { position: absolute; left: 0; top: 0; width: 0; height: 0; --s: calc(var(--u) * 2.9); opacity: var(--pinK); }
 .iw-pin__ground { position: absolute; left: calc(var(--u) * -.75); top: calc(var(--u) * -.34); width: calc(var(--u) * 1.5); height: calc(var(--u) * .68); border-radius: 50%;
   background: radial-gradient(closest-side, var(--c), transparent); opacity: .9; }
@@ -661,7 +661,7 @@
 .iw-pin--self .iw-pin__pulse { opacity: .8; animation: iw-pin-pulse 1.6s ease-out infinite; }
 .iw-pin--self .iw-pin__ground { width: calc(var(--u) * 2.2); left: calc(var(--u) * -1.1); }
 
-/* super-jump arc + map cursor */
+/* 超级跳跃弧线 + 地图光标 */
 .iw-dio__arc { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; transition: opacity .15s; }
 .iw-dio__arc.is-on { opacity: 1; }
 .iw-dio__arc path { fill: none; stroke-linecap: round; }
@@ -674,5 +674,5 @@
   border: 3px solid #fff; box-shadow: 0 0 0 2px var(--k), inset 0 0 0 2px var(--k); transition: scale .15s var(--spring2, ease-out); }
 .iw-dio__cur.is-snap i { scale: .55; border-color: var(--c); }
 
-/* while the diorama is up: no crosshair, name tags, corner minimap or prompts over the view */
+/* 立体模型展开时：视图上不显示准星、名牌、角落小地图或提示 */
 body.iw-dio-on .iw-xh, body.iw-dio-on .iw-mks, body.iw-dio-on .iw-map, body.iw-dio-on .iw-prompt, body.iw-dio-on .iw-callouts { opacity: 0; transition: opacity .12s; }

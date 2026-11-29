@@ -1,12 +1,12 @@
-// Objective audio audit for src/audio/*.js — renders every SFX and every music track through OfflineAudioContext in
-// the real Chrome (same engine code, same master chain) and measures them.
+// src/audio/*.js 的客观音频审计——通过 OfflineAudioContext 在
+// 真实 Chrome 中渲染每个音效和每条音乐轨道（相同的引擎代码、相同的主链路）并进行测量。
 //
 // usage: node tools/audio-test.mjs [--url http://localhost:8490/tools/audio-lab.html] [--only name,name] [--bars 16]
-//                                  [--wav outDir]  (writes a .wav per render so a human can listen)
+//                                  [--wav outDir]  （每次渲染写一个 .wav，便于人工试听）
 //                                  [--json out.json]
-// Per render: duration (to -60 dBFS), peak / raw peak (dBFS, raw = without master dynamics), RMS (dBFS, active part),
-// LUFS-M max (BS.1770 K-weighted, 400 ms), integrated LUFS (music), DC offset, NaN count, clipped samples (>0.99),
-// clicks (sample-step outliers vs local activity), start/tail level, spectral balance (low <250, lmid <2k, hmid <6k, high).
+// 每次渲染：时长（衰减至 -60 dBFS 为止）、峰值 / 原始峰值（dBFS，原始 = 未经主动态处理）、RMS（dBFS，有效部分）、
+// LUFS-M 最大值（BS.1770 K 加权，400 ms）、积分 LUFS（音乐）、直流偏移、NaN 数量、削波样本数（>0.99）、
+// 咔哒声（相对于局部活动的采样跳变离群值）、起始/尾部电平、频谱平衡（低频 <250、中低 <2k、中高 <6k、高频）。
 import puppeteer from 'puppeteer-core';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,7 +20,7 @@ const WAV = opt('wav', '');
 const JSON_OUT = opt('json', '');
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 
-// ---- contract names straight from docs/CONTRACTS.md ----
+// ---- 契约名称直接来自 docs/CONTRACTS.md ----
 const contracts = fs.readFileSync(path.join(ROOT, 'docs/CONTRACTS.md'), 'utf8');
 const sec = contracts.slice(contracts.indexOf('SFX names (all must exist)'), contracts.indexOf('Music: original'));
 const CONTRACT_NAMES = [...sec.matchAll(/`([^`]+)`/g)].flatMap((m) => m[1].replace(/\([^)]*\)/g, ' ').split(/\s+/)).filter(Boolean);
@@ -44,7 +44,7 @@ await page.evaluate(async (cfg) => {
   const SR = 48000;
   const out = { sfx: [], music: [], api: [], names: A.SFX_NAMES, wavs: {} };
 
-  // ---------------- analysis ----------------
+  // ---------------- 分析 ----------------
   const K1 = { b: [1.53512485958697, -2.69169618940638, 1.19839281085285], a: [-1.69065929318241, 0.73248077421585] };
   const K2 = { b: [1, -2, 1], a: [-1.99004745483398, 0.99007225036621] };
   function biq(x, c) {
@@ -93,7 +93,7 @@ await page.evaluate(async (cfg) => {
     const a0 = Math.max(0, first), a1 = Math.max(a0 + 1, last + 1);
     for (let i = a0; i < a1; i++) ss += (L[i] * L[i] + R[i] * R[i]) * 0.5;
     const rms = Math.sqrt(ss / (a1 - a0));
-    // loudness (BS.1770)
+    // 响度（BS.1770）
     const kl = biq(biq(L, K1), K2), kr = R === L ? kl : biq(biq(R, K1), K2);
     const B = Math.floor(0.4 * SR), H = Math.floor(0.1 * SR);
     const blocks = [];
@@ -112,7 +112,7 @@ await page.evaluate(async (cfg) => {
       const g2 = g1.filter((z) => lk(z) > lk(m1) - 10);
       integ = lk(g2.reduce((a, b) => a + b, 0) / (g2.length || 1));
     }
-    // clicks: first-difference outliers vs local difference energy
+    // 咔嗒声：一阶差值离群值对比局部差值能量
     const mono = new Float32Array(n);
     for (let i = 0; i < n; i++) mono[i] = (L[i] + R[i]) * 0.5;
     const pre = new Float64Array(n + 1);
@@ -126,11 +126,11 @@ await page.evaluate(async (cfg) => {
       const loc = Math.sqrt((pre[hi + 1] - pre[lo]) / (hi - lo + 1));
       const ratio = d / (loc || 1e-9);
       if (ratio > worst && d > 3 * Math.max(Math.abs(mono[i - 1] - mono[i - 2] || 0), Math.abs((mono[i + 1] ?? 0) - mono[i]))) worst = ratio;
-      // a real discontinuity is an isolated single-sample step (≫ both adjacent steps); steep band-limited edges spread
+      // 真正的不连续是孤立的单样本阶跃（≫ 两侧相邻阶跃）；陡峭的带限边缘则会扩散
       const iso = d > 3 * Math.max(Math.abs(mono[i - 1] - mono[i - 2] || 0), Math.abs((mono[i + 1] ?? 0) - mono[i]));
       if (ratio > 16 && iso) { clicks++; if (clickAt.length < 5) clickAt.push(+(i / SR).toFixed(4)); i += W; }
     }
-    // spectral balance over the active region
+    // 活动区域上的频谱平衡
     const N = 4096, bands = [0, 0, 0, 0];
     const re = new Float64Array(N), im = new Float64Array(N);
     const hop = Math.max(N, Math.floor((a1 - a0) / 200));
@@ -144,7 +144,7 @@ await page.evaluate(async (cfg) => {
       if (s + N > a1) break;
     }
     const bt = bands.reduce((a, b) => a + b, 0) || 1;
-    // tail + start
+    // 尾部 + 起始
     const tl = Math.floor(0.02 * SR);
     let ts = 0;
     for (let i = n - tl; i < n; i++) ts += (L[i] * L[i] + R[i] * R[i]) * 0.5;
@@ -171,7 +171,7 @@ await page.evaluate(async (cfg) => {
     return btoa(s);
   }
 
-  // ---------------- SFX ----------------
+  // ---------------- 音效 ----------------
   const only = cfg.only ? cfg.only.split(',') : null;
   async function renderSfx(name, mode, raw) {
     const d = A.SFX[name];
@@ -192,7 +192,7 @@ await page.evaluate(async (cfg) => {
     return { buf, d };
   }
   window.__AT = { out, A, M };
-  // detector self-test: a hard gain cut on a sine must register as a click, a 5 ms fade must not
+  // 检测器自检：正弦波上的硬增益截断必须被判定为咔嗒声，5 ms 淡出则不应
   window.__AT.selftest = () => {
     const mk = (fade) => {
       const b = new AudioBuffer({ length: SR, numberOfChannels: 2, sampleRate: SR });
@@ -219,7 +219,7 @@ await page.evaluate(async (cfg) => {
     }
     return res;
   };
-  // ---------------- Music ----------------
+  // ---------------- 音乐 ----------------
   async function renderMusic(label, secs, drive) {
     const ctx = new OfflineAudioContext(2, Math.floor(SR * secs), SR);
     const eng = new A.AudioEngine({ context: ctx, seed: 99, music: false });
@@ -240,17 +240,17 @@ await page.evaluate(async (cfg) => {
     const secs = cfg.bars * bar + 1.5;
     let buf = await renderMusic(id, secs, (m, t) => { if (t === 0) m.play(id, { fade: 0, seed: 7 }); });
     res.push({ name: id, mode: `${cfg.bars} bars`, bpm: s.bpm, warnings: s.warnings, ...analyze(buf, { integrated: true }) });
-    // loop seam: start 2 bars before the loop wraps, render 4 bars
+    // 循环接缝：从循环回绕前 2 小节开始，渲染 4 小节
     buf = await renderMusic(id + '_seam', 4 * bar + 1, (m, t) => { if (t === 0) m.play(id, { fade: 0, startBar: s.bars.length - 2, seed: 7 }); });
     res.push({ name: id, mode: 'loop seam', ...analyze(buf, { integrated: true }) });
-    // low intensity layer check
+    // 低强度层检查
     buf = await renderMusic(id + '_low', 4 * bar + 1, (m, t) => { if (t === 0) { m.setIntensity(0.25); m.play(id, { fade: 0, startBar: s.loopFrom, seed: 7 }); } });
     res.push({ name: id, mode: 'intensity 0.25', ...analyze(buf, { integrated: true }) });
     return res;
   };
   window.__AT.transitions = async () => {
     const res = [];
-    // battle → battle_final escalation (beat-synced) and menu → battle crossfade
+    // battle → battle_final 升级（节拍同步）以及 menu → battle 交叉淡化
     let buf = await renderMusic('battle_to_final', 14, (m, t) => {
       if (t === 0) m.play('battle', { fade: 0, startBar: 3, seed: 7 });
       if (Math.abs(t - 4.0) < 1e-6) m.play('battle_final', { fade: 1 });
@@ -265,7 +265,7 @@ await page.evaluate(async (cfg) => {
     return res;
   };
 
-  // ---------------- API robustness (real AudioContext) ----------------
+  // ---------------- API 健壮性（真实 AudioContext） ----------------
   window.__AT.api = async () => {
   const api = (name, fn) => { try { const r = fn(); out.api.push({ name, ok: true, r: r === undefined ? '' : String(r) }); } catch (e) { out.api.push({ name, ok: false, r: e.message }); } };
   const E = A.audio;
@@ -285,7 +285,7 @@ await page.evaluate(async (cfg) => {
   api('setListener partial', () => E.setListener({ x: 1, y: 1, z: 1 }));
   api('music unknown track', () => A.music.play('nope'));
   api('music intensity', () => { A.music.setIntensity(0.3); A.music.setIntensity(2); return A.music.intensity; });
-  // stress: 30 sounds/s for 2 s, then everything must have been cleaned up
+  // 压力测试：2 秒内每秒 30 个声音，之后一切都必须已清理干净
   const pool = ['shoot_shooter', 'splat_small', 'ink_hit_wall', 'hit_marker', 'shoot_blaster', 'splat_big', 'land', 'squid_in'];
   let k = 0;
   await new Promise((res) => {
@@ -332,7 +332,7 @@ process.stderr.write('\n');
 
 await browser.close();
 
-// ---------------- report ----------------
+// ---------------- 报告 ----------------
 const CLASS = {
   ui: ['ui_hover', 'ui_click', 'ui_back', 'ui_confirm', 'ui_toggle', 'ui_slider', 'ui_error', 'xp_tick', 'empty_click'],
   big: ['bomb_explode', 'special_slam', 'blaster_boom', 'splatted_self', 'storm_thunder', 'roller_flick'],

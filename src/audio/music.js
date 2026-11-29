@@ -1,19 +1,19 @@
-// INKWAVE — procedural music engine + shared Web Audio DSP core.
+// TIDEMARK — 程序化音乐引擎 + 共享 Web Audio DSP 核心。
 //
-// Everything here is synthesized: no audio files. The DSP helpers (Voice builder `V`, envelopes, noise buffers,
-// impulse responses, instrument voices) are exported so src/audio/audio.js can build its SFX with the same parts.
-// All builders take any BaseAudioContext + destination node so they can be rendered through an OfflineAudioContext
-// (see tools/audio-test.mjs).
+// 这里的一切都是合成的：不使用音频文件。DSP 辅助工具（Voice 构建器 `V`、包络、噪声缓冲区、
+// 脉冲响应、乐器音色）均对外导出，便于 src/audio/audio.js 用同样的部件构建音效。
+// 所有构建器都接受任意 BaseAudioContext + 目标节点，因此可通过 OfflineAudioContext 离线渲染
+// （参见 tools/audio-test.mjs）。
 //
 //   import { music } from './music.js';
 //   music.play('battle', { fade: 1 });   // 'title' | 'menu' | 'battle' | 'battle_final' | 'results_win' | 'results_lose' | null
-//   music.setIntensity(0..1);            // adds / removes layers (drums drop to hats-only at low intensity)
+//   music.setIntensity(0..1);            // 增删分层（低强度时鼓组只剩踩镲）
 //   music.stop(fade)
 //
-// audio.init() attaches the singleton to the real AudioContext's music bus (music._init(ctx, bus)).
+// audio.init() 把单例挂到真实 AudioContext 的音乐总线上（music._init(ctx, bus)）。
 
 /* ============================================================================================================
- * Shared DSP core
+ * 共享 DSP 核心
  * ==========================================================================================================*/
 
 export const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -35,7 +35,7 @@ function cache(ctx) {
   return m;
 }
 
-// Seamlessly looping 2 s mono noise buffers: 'white' | 'pink' | 'brown'. RMS-normalised to ~0.3.
+// 无缝循环的 2 秒单声道噪声缓冲区：'white' | 'pink' | 'brown'。RMS 归一化到约 0.3。
 export function noiseBuffer(ctx, kind = 'white') {
   const c = cache(ctx);
   const key = 'noise:' + kind;
@@ -49,8 +49,8 @@ export function noiseBuffer(ctx, kind = 'white') {
   for (let i = 0; i < len; i++) w[i] = rnd() * 2 - 1;
   if (kind === 'white') d.set(w);
   else {
-    // every IIR runs twice around the loop (warm-up pass, then the written pass) so its state at the end equals
-    // its state at the start → the colored noise is exactly periodic and loops without a step
+    // 每个 IIR 都绕循环跑两遍（预热遍，再写入遍），使其末尾状态等于
+    // 起始状态 → 有色噪声严格周期化，循环时不会出现跳变
     let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < len; i++) {
@@ -64,7 +64,7 @@ export function noiseBuffer(ctx, kind = 'white') {
         if (pass) d[i] = y;
       }
     }
-    // DC-block (one-pole HPF ~25 Hz), also circular
+    // 隔直（单极点高通滤波器 ~25 Hz），同样首尾相接
     const a = Math.exp((-2 * Math.PI * 25) / sr);
     let y = 0, px = d[len - 1];
     const tmp = new Float32Array(len);
@@ -85,7 +85,7 @@ export function noiseBuffer(ctx, kind = 'white') {
   return b;
 }
 
-// Stereo reverb impulse: early reflections + exponentially decaying, darkening diffuse tail.
+// 立体声混响脉冲：早期反射 + 指数衰减、逐渐变暗的扩散尾音。
 export function makeImpulse(ctx, seconds = 1.6, decay = 3.2, opt = {}) {
   const sr = ctx.sampleRate, len = Math.max(1, Math.floor(sr * seconds));
   const buf = ctx.createBuffer(2, len, sr);
@@ -102,7 +102,7 @@ export function makeImpulse(ctx, seconds = 1.6, decay = 3.2, opt = {}) {
       lp += ((rnd() * 2 - 1) - lp) * a;
       d[i] = lp * env;
     }
-    // early reflections (plaza walls), different per ear
+    // 早期反射（广场墙面），左右耳各不相同
     const taps = opt.taps ?? [[0.011, 0.5], [0.019, 0.36], [0.027, 0.3], [0.041, 0.22], [0.058, 0.15]];
     for (const [tt, amp] of taps) {
       const i = pre + Math.floor((tt + (ch ? 0.0031 : 0)) * sr);
@@ -112,7 +112,7 @@ export function makeImpulse(ctx, seconds = 1.6, decay = 3.2, opt = {}) {
   return buf;
 }
 
-// tanh drive curve (odd length so 0 maps exactly to 0)
+// tanh 驱动曲线（长度为奇数，使 0 精确映射到 0）
 const curves = new Map();
 export function driveCurve(k) {
   const key = Math.round(k * 100);
@@ -126,7 +126,7 @@ export function driveCurve(k) {
   return c;
 }
 
-// Pulse-wave PeriodicWave (duty 0..1), band-limited by construction.
+// 脉冲波 PeriodicWave（占空比 0..1），构造上即为带限波形。
 export function pulseWave(ctx, duty = 0.25) {
   const c = cache(ctx), key = 'pulse:' + duty;
   let w = c.get(key);
@@ -141,7 +141,7 @@ export function pulseWave(ctx, duty = 0.25) {
   return w;
 }
 
-// A decaying pulse train shape (for snare-roll amplitude modulation): sharp attack, exponential fall.
+// 衰减脉冲串波形（用于军鼓滚奏的幅度调制）：起音尖锐，指数下落。
 export function strokeWave(ctx, sharp = 7) {
   const c = cache(ctx), key = 'stroke:' + sharp;
   let w = c.get(key);
@@ -161,7 +161,7 @@ export function strokeWave(ctx, sharp = 7) {
 }
 
 const fmin = 1e-4;
-// Envelopes. All start from 0 and end at exactly 0 (never click). Return the end time.
+// 包络。全部从 0 开始、精确结束于 0（绝不爆音）。返回结束时间。
 export function perc(p, t, a, peak, d) {
   peak = Math.max(peak, fmin);
   p.setValueAtTime(0, t);
@@ -179,7 +179,7 @@ export function ahr(p, t, a, peak, h, r) {
   p.linearRampToValueAtTime(0, t + a + h + r + 0.008);
   return t + a + h + r + 0.008;
 }
-// gate = seconds from t until release starts.
+// gate = 从 t 到释放开始前的秒数。
 export function adsr(p, t, a, d, s, peak, gate, r) {
   peak = Math.max(peak, fmin);
   const sus = Math.max(peak * s, 1e-5);
@@ -193,7 +193,7 @@ export function adsr(p, t, a, d, s, peak, gate, r) {
   p.linearRampToValueAtTime(0, tg + r + 0.008);
   return tg + r + 0.008;
 }
-// Piecewise-linear envelope from [[dt, value], ...] (first point should be [0, 0], last value 0).
+// 由 [[dt, value], ...] 生成的分段线性包络（首点应为 [0, 0]，末值为 0）。
 export function pts(p, t, list) {
   p.setValueAtTime(list[0][1], t + list[0][0]);
   for (let i = 1; i < list.length; i++) p.linearRampToValueAtTime(list[i][1], t + list[i][0]);
@@ -205,7 +205,7 @@ export function sweep(p, t, f0, f1, dur, lin) {
   else p.exponentialRampToValueAtTime(Math.max(f1, 1e-3), t + dur);
 }
 
-// Voice builder: creates + tracks nodes for one note / one sound, disposes them when the last source ends.
+// Voice 构建器：为单个音符 / 单个声音创建并跟踪节点，在最后一个源结束时释放它们。
 export class V {
   constructor(ctx, out, t, rng) {
     this.ctx = ctx; this.out = out; this.t = t; this.rng = rng || Math.random;
@@ -277,13 +277,13 @@ export class V {
     this.srcs.push(s); this.nodes.push(s);
     return s;
   }
-  // LFO → param: returns { osc, depth(gain) }
+  // LFO → 参数：返回 { osc, depth(gain) }
   lfo(rate, depth, param, t0, t1, type = 'sine') {
     const g = this.gain(depth); g.connect(param);
     const o = this.osc(type, rate, t0, t1, g);
     return { osc: o, depth: g };
   }
-  // ---- compound one-liners (times: `at` absolute, else `t` relative to this.t) ----
+  // ---- 复合单行方法（时间：`at` 为绝对时间，否则 `t` 相对于 this.t） ----
   tone(o) {
     const T = o.at ?? this.t + (o.t || 0);
     const g = this.gain(0, o.to || this.out);
@@ -305,11 +305,11 @@ export class V {
     if (fl && o.f1 != null) sweep(fl.frequency, T, Math.min(o.f, this.nyq), Math.min(o.f1, this.nyq), o.sw ?? ((o.a ?? 0.001) + (o.d ?? 0.1)), o.lin);
     return fl;
   }
-  // bubble "plip": damped sine with rising pitch (Minnaert-style)
+  // 气泡“噗”声：音高上升的阻尼正弦（Minnaert 风格）
   bub(T, f, peak, d = 0.03, rise = 1.7, to) {
     return this.tone({ at: T, f, f1: f * rise, sw: d, a: 0.0012, d, peak, to });
   }
-  // cleanup when the last finite source ends
+  // 最后一个有限时长源结束时清理
   finish() {
     if (this.endless || !this.srcs.length) return this;
     let last = this.srcs[0];
@@ -317,10 +317,10 @@ export class V {
     last.onended = () => this.dispose();
     return this;
   }
-  // stop every source at time `at` (the caller fades its output first)
+  // 在 `at` 时刻停止所有源（调用方会先淡出其输出）
   kill(at) {
     for (const s of this.srcs) {
-      if (s._end > at) { try { s.stop(at); } catch (e) { /* already stopped */ } s._end = at; }
+      if (s._end > at) { try { s.stop(at); } catch (e) { /* 已停止 */ } s._end = at; }
     }
     this.end = at; this.endless = false;
     this.finish();
@@ -328,14 +328,14 @@ export class V {
   dispose() {
     if (this.dead) return;
     this.dead = true;
-    for (const n of this.nodes) { try { n.disconnect(); } catch (e) { /* ignore */ } }
+    for (const n of this.nodes) { try { n.disconnect(); } catch (e) { /* 忽略 */ } }
     this.nodes.length = 0; this.srcs.length = 0;
     if (this.ondispose) this.ondispose();
   }
 }
 
 /* ============================================================================================================
- * Instruments (shared by music + SFX). Signature: (v, T, ..., vel, opts) — T absolute time; output → opts.to || v.out
+ * 乐器（音乐 + 音效共用）。签名：(v, T, ..., vel, opts) — T 为绝对时间；输出 → opts.to || v.out
  * ==========================================================================================================*/
 
 export function kick(v, T, vel = 1, o = {}) {
@@ -344,7 +344,7 @@ export function kick(v, T, vel = 1, o = {}) {
   const end = perc(g.gain, T, 0.0015, vel, o.d ?? 0.34);
   const x = v.osc('sine', o.f0 ?? 165, T, end + 0.01, g);
   sweep(x.frequency, T, o.f0 ?? 165, o.f1 ?? 46, o.sw ?? 0.085);
-  // a touch of saturation on the body for weight
+  // 在主体上加入一点饱和失真以增加厚度
   v.tone({ at: T, type: 'triangle', f: (o.f0 ?? 165) * 0.9, f1: (o.f1 ?? 46), sw: 0.06, a: 0.001, d: 0.08, peak: vel * 0.18, to });
   v.nz({ at: T, ft: 'highpass', f: 1600, q: 0.7, a: 0.0006, d: 0.012, peak: vel * 0.32, to });
   return end;
@@ -391,7 +391,7 @@ export function crash(v, T, vel = 1, o = {}) {
   const to = o.to || v.out;
   v.nz({ at: T, ft: 'highpass', f: 4200, q: 0.6, a: 0.001, d: o.d ?? 1.6, peak: vel * 0.55, to });
   v.nz({ at: T, ft: 'bandpass', f: 7200, q: 0.9, a: 0.001, d: (o.d ?? 1.6) * 0.5, peak: vel * 0.35, to });
-  // metallic shimmer partials
+  // 金属光泽泛音
   const hp = v.filter('highpass', 3000, 0.7, to);
   for (const f of [3410, 4870, 6230]) v.tone({ at: T, type: 'square', f, a: 0.001, d: 0.5, peak: vel * 0.02, to: hp });
 }
@@ -430,7 +430,7 @@ export function bass(v, T, f, gate, vel = 1, o = {}) {
     const h = v.gain(0.25, lp); v.osc('triangle', f * 2, T, end + 0.01, h);
     return end;
   }
-  // punk: saw + detuned square through an enveloped resonant low-pass, then drive
+  // 朋克：锯齿 + 失谐方波经过带包络的谐振低通，再做驱动
   const end = adsr(g.gain, T, 0.003, 0.2, 0.72, vel, gate, 0.05);
   const sh = v.shaper(o.drive ?? 2.2, g);
   const pre = v.gain(0.55, sh);
@@ -457,7 +457,7 @@ export function guitar(v, T, fs, gate, vel = 1, o = {}) {
   return end;
 }
 
-// FM electric piano
+// FM 电钢琴
 export function keys(v, T, f, gate, vel = 1, o = {}) {
   const to = o.to || v.out;
   const g = v.gain(0, to);
@@ -521,7 +521,7 @@ export function brass(v, T, f, gate, vel = 1, o = {}) {
   return end;
 }
 
-// lead: 'pulse' | 'saw' | 'soft' (flute/whistle) | 'square'
+// 主音：'pulse' | 'saw' | 'soft'（长笛/口哨） | 'square'
 export function lead(v, T, f, gate, vel = 1, o = {}) {
   const to = o.to || v.out, style = o.style || 'pulse';
   const g = v.gain(0, to);
@@ -560,15 +560,15 @@ export function riser(v, T, dur, vel = 1, o = {}) {
 }
 
 /* ============================================================================================================
- * Song DSL
- *  - chords: one symbol per bar ('Em7', 'C5', 'Bb/D', 'C7sus4 C7' = two chords splitting the bar)
- *  - drums (16 chars / bar): k kick, s snare, c clap, h hats, x crash, p rim, sh shaker, t tom
- *      'X' accent · 'x' normal · 'g' ghost · hats: 'c' soft closed, 'o'/'O' open · '.' rest
- *  - bass (16 chars): R root, r ghost root, O octave, o ghost octave, 5 fifth, L fifth below, 3 third, 7 seventh,
- *      4 fourth, 6 sixth, b root-1, a root+2, n approach (next bar's root - 1), '-' hold, '.' rest
- *  - stabs (16 chars): X accent, x normal, m muted, '-' hold, '.' rest   (instrument = song.inst.chords)
- *  - lead / lead2 / riff phrases: "E5/2 G5/2 r/1 _/2 | ..."  (note/len-in-16ths, r rest, _ tie, ! accent, | bar check)
- *  - arp: { rate: 1|2 (16th|8th), pattern: 'up'|'down'|'updown', oct: 1..3, lo: midi }
+ * 歌曲 DSL
+ *  - 和弦：每小节一个符号（'Em7'、'C5'、'Bb/D'、'C7sus4 C7' 表示两个和弦分割该小节）
+ *  - 鼓（每小节 16 字符）：k 底鼓，s 军鼓，c 拍手，h 踩镲，x 吊镲，p 边击，sh 沙锤，t 通鼓
+ *      'X' 重音 · 'x' 常规 · 'g' 弱音 · 踩镲：'c' 闭合轻击，'o'/'O' 开镲 · '.' 休止
+ *  - 贝斯（16 字符）：R 根音，r 弱根音，O 八度，o 弱八度，5 五度，L 低五度，3 三度，7 七度，
+ *      4 四度，6 六度，b 根音-1，a 根音+2，n 趋近音（下一小节根音 - 1），'-' 延音，'.' 休止
+ *  - 和弦短击（16 字符）：X 重音，x 常规，m 闷音，'-' 延音，'.' 休止   （乐器 = song.inst.chords）
+ *  - lead / lead2 / riff 乐句："E5/2 G5/2 r/1 _/2 | ..."  （音名/十六分音符长度，r 休止，_ 连音，! 重音，| 小节校验）
+ *  - arp：{ rate: 1|2 (16th|8th), pattern: 'up'|'down'|'updown', oct: 1..3, lo: midi }
  * ==========================================================================================================*/
 
 const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -597,7 +597,7 @@ export function parseChord(sym) {
   return c;
 }
 function inRange(pc, lo) { let n = lo + ((pc - lo) % 12 + 12) % 12; return n; }
-// close voicing of chord tones within [lo, lo+maxSpan)
+// 在 [lo, lo+maxSpan) 内对和弦音作密集排列
 function voice(ch, lo, hi) {
   const r = inRange(ch.root, lo);
   const out = [];
@@ -642,7 +642,7 @@ export function compileSong(def) {
   const warn = [];
   const bars = [];
   const secStart = {};
-  // phrases per section
+  // 各段落的乐句
   const phr = {};
   for (const [name, sec] of Object.entries(def.sections)) {
     phr[name] = {};
@@ -666,7 +666,7 @@ export function compileSong(def) {
         return [{ ch: parseChord(sym), s0: 0, s1: 16 }];
       })();
       const chordAt = (s) => (row.find((r) => s >= r.s0 && s < r.s1) || row[0]).ch;
-      // drums
+      // 鼓
       for (const [k, inst] of DRUMS) {
         const p = patFor(sec.drums?.[k], b, nb, sec.fills?.[k]);
         if (!p) continue;
@@ -680,7 +680,7 @@ export function compileSong(def) {
           ev[s].push(e);
         }
       }
-      // bass
+      // 贝斯
       const bp = patFor(sec.bass, b, nb, sec.fills?.bass);
       if (bp) {
         if (bp.length !== 16) warn.push(`${def.name}.${secName}.bass bar ${b}: pattern length ${bp.length}`);
@@ -712,7 +712,7 @@ export function compileSong(def) {
           ev[s].push({ i: 'bass', m, len, v: c === 'r' || c === 'o' ? 0.5 : 0.85 + (s % 4 === 0 ? 0.15 : 0) });
         }
       }
-      // chord stabs
+      // 和弦短击
       const sp = patFor(sec.stabs, b, nb, sec.fills?.stabs);
       if (sp) {
         if (sp.length !== 16) warn.push(`${def.name}.${secName}.stabs bar ${b}: pattern length ${sp.length}`);
@@ -726,9 +726,9 @@ export function compileSong(def) {
           ev[s].push({ i: 'chords', ms, len, v: VEL[c] ?? 0.8, mute: c === 'm' });
         }
       }
-      // pad: one sustained chord per chord segment
+      // pad：每个和弦段一个持续和弦
       if (sec.pad) for (const seg of row) ev[seg.s0].push({ i: 'pad', ms: voice(seg.ch, def.padLo ?? 52, (def.padLo ?? 52) + 20), len: seg.s1 - seg.s0, v: 0.8 });
-      // arp
+      // 琶音
       if (sec.arp) {
         const a = sec.arp, rate = a.rate || 1;
         for (let s = 0; s < 16; s += rate) {
@@ -742,7 +742,7 @@ export function compileSong(def) {
           ev[s].push({ i: 'arp', m: seq[idx], len: rate, v: s % 4 === 0 ? 0.95 : 0.7 });
         }
       }
-      // phrases
+      // 乐句
       for (const k of ['lead', 'lead2', 'riff']) {
         const ph = phr[secName][k];
         if (!ph || !ph.len) continue;
@@ -752,7 +752,7 @@ export function compileSong(def) {
             const at = base + n.s;
             if (at >= from && at < to) {
               ev[at - from].push({ i: k, m: n.m, len: n.len, v: n.acc ? 1 : 0.85 });
-              // harmony layer: nearest chord tone 3..9 semitones below the melody
+              // 和声层：旋律下方 3..9 个半音内最近的和弦音
               if (k === 'lead' && sec.harmony) ev[at - from].push({ i: 'lead2', m: harmBelow(n.m, chordAt(at - from)), len: n.len, v: 0.8 });
             }
           }
@@ -768,7 +768,7 @@ export function compileSong(def) {
 }
 
 /* ============================================================================================================
- * Songs (original compositions)
+ * 歌曲（原创作品）
  * ==========================================================================================================*/
 
 const BATTLE_A_LEAD =
@@ -851,7 +851,7 @@ export const SONGS = {
   },
 
   battle: {
-    name: 'Turf Riot', bpm: 150, swing: 0, key: 'E minor', pump: 0.28,
+    name: 'Tide Mark', bpm: 150, swing: 0, key: 'E minor', pump: 0.28,
     inst: { bass: 'punk', chords: 'guitar', lead: 'pulse', lead2: 'saw', arp: 'pluck' },
     sections: {
       intro: {
@@ -959,7 +959,7 @@ export const SONGS = {
 };
 
 /* ============================================================================================================
- * Sequencer
+ * 音序器
  * ==========================================================================================================*/
 
 const GROUPS = ['kick', 'snare', 'hats', 'bass', 'chords', 'pad', 'arp', 'lead', 'lead2', 'fx'];
@@ -971,7 +971,7 @@ const MIX = { kick: 0.6, snare: 0.5, hats: 0.22, bass: 0.36, chords: 0.3, pad: 0
 const SEND_DLY = { lead: 0.26, lead2: 0.2, arp: 0.2 };
 const SEND_REV = { snare: 0.16, lead: 0.14, lead2: 0.14, pad: 0.35, chords: 0.07, arp: 0.2, fx: 0.25, hats: 0.04 };
 const PUMPED = { chords: true, pad: true, arp: true };
-// intensity → layer weight (smoothstep lo..hi). At 0 only hats remain; drums/lead come in above ~0.4.
+// 强度 → 分层权重（在 lo..hi 间作 smoothstep）。强度为 0 时只剩踩镲；鼓组/主音在约 0.4 以上进入。
 const LAYERS = {
   hats: [0, 0.02], bass: [0.08, 0.28], pad: [0.12, 0.32], arp: [0.28, 0.48], chords: [0.32, 0.52], kick: [0.38, 0.52],
   fx: [0.38, 0.55], snare: [0.48, 0.62], lead: [0.62, 0.78], lead2: [0.8, 0.95],
@@ -1026,7 +1026,7 @@ class Player {
   setIntensity(x, now) {
     for (const g of GROUPS) this.groups[g].gain.setTargetAtTime(this.mix[g] * this.weight(g, x), now, 0.35);
   }
-  // fade level is tracked in JS (linear segments) so a fade-out always starts from the exact current value
+  // 淡入淡出电平在 JS 中跟踪（线性分段），因此淡出总是从精确的当前值开始
   fadeAt(t) { const f = this.fadeSeg; if (!f) return 0; if (t <= f.t0) return f.v0; if (t >= f.t1) return f.v1; return f.v0 + ((f.v1 - f.v0) * (t - f.t0)) / (f.t1 - f.t0); }
   fadeIn(t, dur) {
     dur = Math.max(0.005, dur);
@@ -1050,7 +1050,7 @@ class Player {
   }
   pump(until, now) {
     if (this.disposed) return;
-    // timer starved (background tab): skip ahead on the grid instead of firing a pile-up
+    // 定时器被饿死（后台标签页）：在网格上向前跳过，而不是一次性堆积触发
     while (this.t0 + this.n * this.stepDur < now - 0.03 && this.t0 + this.n * this.stepDur < this.stopAt) this.advance();
     for (;;) {
       const t = this.t0 + this.n * this.stepDur;
@@ -1150,7 +1150,7 @@ export class MusicEngine {
   get tracks() { return Object.keys(SONGS); }
   now() { return this.offline ? this.vnow : this.ctx.currentTime; }
 
-  // dest = the music bus (audio.js). opt.offline → no timer; drive with advance(t).
+  // dest = 音乐总线（audio.js）。opt.offline → 不使用定时器；用 advance(t) 驱动。
   _init(ctx, dest, opt = {}) {
     if (this.ctx) return this;
     this.ctx = ctx; this.offline = !!opt.offline; this.vnow = 0;
@@ -1159,9 +1159,9 @@ export class MusicEngine {
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 30; hp.Q.value = 0.7;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -18; comp.knee.value = 10; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.2;
-    this.out = g(opt.level ?? 0.42);   // music bus sits ~−14 LUFS at full volume, under the SFX
+    this.out = g(opt.level ?? 0.42);   // 满音量时音乐总线约为 −14 LUFS，位于音效之下
     this.mix.connect(hp); hp.connect(comp); comp.connect(this.out); this.out.connect(dest);
-    // ping-pong delay (dotted 8th, set per track)
+    // 乒乓延迟（附点八分音符，按曲目设置）
     this.dlyIn = g(1);
     const dhp = ctx.createBiquadFilter(); dhp.type = 'highpass'; dhp.frequency.value = 350;
     const dlp = ctx.createBiquadFilter(); dlp.type = 'lowpass'; dlp.frequency.value = 3400;
@@ -1173,7 +1173,7 @@ export class MusicEngine {
     this.dA.connect(pl); this.dA.connect(fbA); fbA.connect(this.dB);
     this.dB.connect(pr); this.dB.connect(fbB); fbB.connect(this.dA);
     pl.connect(dOut); pr.connect(dOut); dOut.connect(this.mix);
-    // reverb
+    // 混响
     this.revIn = g(1);
     const conv = ctx.createConvolver(); conv.buffer = makeImpulse(ctx, 2.2, 2.4, { seed: 5, bright: 0.7, dark: 0.08 });
     const rOut = g(0.5);
@@ -1210,7 +1210,7 @@ export class MusicEngine {
     }
   }
 
-  // offline driving (tests): move the virtual clock and schedule
+  // 离线驱动（测试）：推进虚拟时钟并调度
   advance(t) { this.vnow = t; this._tick(); }
 
   play(track, opts = {}) {
@@ -1230,7 +1230,7 @@ export class MusicEngine {
     this.dA.delayTime.setTargetAtTime(beat * 0.75, t0, 0.05); this.dB.delayTime.setTargetAtTime(beat * 0.75, t0, 0.05);
     if (cur) {
       if (sync) {
-        // beat-matched escalation: old track plays to the bar line with a riser, new one lands on the downbeat
+        // 节拍对齐的升级：旧曲配合上升音效奏到小节线，新曲落在强拍上
         cur.fadeOut(t0, Math.min(0.25, fade));
         p.fadeIn(t0, 0.008);
         const span = t0 - now;

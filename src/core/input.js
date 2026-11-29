@@ -1,16 +1,16 @@
-// Keyboard + mouse (pointer lock) + standard gamepad. Produces a unified per-frame snapshot.
-// Gamepad: radial dead zone + response curve sticks (padStick) and subtle dual-rumble (rumble), scaled by
-// settings.rumble (0..1, default 1) and only while the pad is the active device.
+// 键盘 + 鼠标（指针锁定）+ 标准手柄。生成统一的每帧快照。
+// 手柄：径向死区 + 响应曲线摇杆（padStick）和细微双马达振动（rumble），按
+// settings.rumble（0..1，默认 1）缩放，且仅在手柄为活动设备时生效。
 import { G } from './ctx.js';
 
-// keys whose browser default (focus moves, page scroll) must never fire while the game has the mouse
+// 游戏持有鼠标时绝不能触发其浏览器默认行为（焦点移动、页面滚动）的按键
 const GAME_KEYS = new Set(['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote']);
 
 export class Input {
   constructor(canvas) {
     this.canvas = canvas;
     this.keys = new Set();
-    this.pressed = new Set();       // keys pressed this frame
+    this.pressed = new Set();       // 本帧按下的按键
     this.mouse = { dx: 0, dy: 0, left: false, right: false, leftPressed: false, rightPressed: false };
     this.locked = false;
     this.enabled = true;
@@ -18,11 +18,11 @@ export class Input {
     this.padPrev = [];
     this.padPressed = new Set();
     this.lastDevice = 'kbm';
-    this.onKey = null;              // (e) => bool consumed  (menus)
+    this.onKey = null;              // (e) => bool consumed  （菜单）
     window.addEventListener('keydown', (e) => {
-      // the menus call preventDefault themselves when needed (text fields must still receive keystrokes)
-      // auto-repeat must be swallowed too: holding TAB for the map used to let the repeats move browser focus off the
-      // canvas → pointer lock dropped → the round paused ("opening the map opens the menu")
+      // 菜单在需要时自行调用 preventDefault（文本框仍须接收按键）
+      // 也必须吞掉自动重复：以前按住 TAB 看地图时，重复事件会让浏览器焦点离开
+      // 画布 → 指针锁定解除 → 回合暂停（“打开地图就打开了菜单”）
       if (e.repeat) {
         if (e.code === 'Tab' || (this.locked && GAME_KEYS.has(e.code))) e.preventDefault();
         if (this.onKey) this.onKey(e, true);
@@ -62,9 +62,9 @@ export class Input {
     if (this.locked) return;
     try {
       const p = this.canvas.requestPointerLock({ unadjustedMovement: true });
-      // some platforms reject unadjustedMovement: fall back to a plain request
-      if (p && p.catch) p.catch(() => { try { const q = this.canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* ignore */ } });
-    } catch { /* not allowed without a gesture */ }
+      // 某些平台拒绝 unadjustedMovement：回退为普通请求
+      if (p && p.catch) p.catch(() => { try { const q = this.canvas.requestPointerLock(); if (q && q.catch) q.catch(() => {}); } catch { /* 忽略 */ } });
+    } catch { /* 没有用户手势时不允许 */ }
   }
   exitLock() { if (document.pointerLockElement) document.exitPointerLock(); }
 
@@ -96,8 +96,8 @@ export class Input {
     return Math.abs(v) < dz ? 0 : Math.sign(v) * (Math.abs(v) - dz) / (1 - dz);
   }
 
-  // Stick with a RADIAL dead zone (no axis snapping on diagonals), an outer dead zone (full deflection is reachable
-  // on worn sticks) and an optional response exponent applied to the magnitude only (direction is preserved).
+  // 摇杆使用径向死区（对角方向不会吸附到轴）、外死区（磨损的摇杆也能达到满偏转）
+  // 以及仅作用于幅值的可选响应指数（方向保持不变）。
   padStick(ix, iy, out, dz = 0.12, outer = 0.96, expo = 1) {
     out.x = 0; out.y = 0; out.mag = 0;
     if (!this.pad) return out;
@@ -110,8 +110,8 @@ export class Input {
     return out;
   }
 
-  // Dual-rumble pulse. strong = low-frequency motor, weak = high-frequency motor (0..1), ms = duration.
-  // A pulse only pre-empts a running one if it is at least as strong, so rapid fire never becomes a constant buzz.
+  // 双马达振动脉冲。strong = 低频马达，weak = 高频马达（0..1），ms = 持续时间。
+  // 脉冲只有在强度不低于当前脉冲时才会抢占，因此快速连续触发不会变成持续嗡鸣。
   rumble(strong, weak, ms = 60) {
     const pad = this.pad;
     if (!pad || this.lastDevice !== 'pad') return;
@@ -126,10 +126,10 @@ export class Input {
     try {
       const p = act.playEffect('dual-rumble', { startDelay: 0, duration: Math.round(ms), strongMagnitude: Math.min(1, strong * k), weakMagnitude: Math.min(1, weak * k) });
       if (p && p.catch) p.catch(() => {});
-    } catch { /* unsupported */ }
+    } catch { /* 不支持 */ }
   }
 
-  // Call once at the very end of each frame.
+  // 在每帧最后调用一次。
   endFrame() {
     this.pressed.clear();
     this.mouse.dx = 0; this.mouse.dy = 0;

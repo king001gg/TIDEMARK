@@ -1,18 +1,18 @@
-// Weapons: per-actor WeaponRunner (fire logic for shooter/roller/charger/blaster + bomb sub) and the global
-// Projectiles system (ink shots, blaster blobs, roller drops, bombs, storm clouds, charger beams, bomb arc preview).
+// 武器：逐角色的 WeaponRunner（shooter/roller/charger/blaster 的开火逻辑 + 炸弹副武器）以及全局
+// Projectiles 系统（墨水弹、blaster 墨团、滚筒滴墨、炸弹、风暴云、charger 光束、炸弹弧线预览）。
 //
-// Accuracy: every shot leaves the muzzle aimed at the crosshair's world point and shooter shots get a
-// ballistic launch-pitch correction (same integrator as the flight) so, inside the weapon's range, they land on the
-// crosshair instead of dropping under it; spread is a cone around that corrected line (shooter: first-shot accurate,
-// blooms with sustained fire, recovers when you let go). Hit tests use the victim's visual (smoothed) body.
+// 精度：每发子弹都从枪口射向准星的世界坐标点，shooter 的子弹还会获得
+// 弹道发射俯仰修正（与飞行使用同一积分器），因此在武器射程内，它们会落在
+// 准星上而不是掉在其下方；散布是围绕该修正线的锥形（shooter：首发精准，
+// 持续开火时扩大，松开后恢复）。命中检测使用受击者的视觉（平滑后）身体。
 import * as THREE from 'three';
 import { G, emit, clamp, lerp, smoothstep } from '../core/ctx.js';
 import { WEAPONS, SUB, SPECIALS, PLAYER } from '../config.js';
 import { Physics, Hit } from './physics.js';
 
-// local-player gamepad rumble (subtle; no-op without a pad or with settings.rumble = 0)
+// 本地玩家手柄震动（轻微；无手柄或 settings.rumble = 0 时为空操作）
 function rumble(a, strong, weak, ms) { if (a && a.isLocal && !a.isBot) G.input?.rumble?.(strong, weak, ms); }
-// feet of the victim's *visual* body (the smoothed root), so what you see is what you hit
+// 受击者 *视觉* 身体的脚部（平滑后的根节点），所见即所中
 const _hb = new THREE.Vector3();
 function hitBase(e) { return _hb.set(e.pos.x, e.pos.y + (e.smoothY || 0), e.pos.z); }
 const SIM_DT = 1 / 60;
@@ -25,7 +25,7 @@ const _res = { t: 0, dist: 0 };
 const DEG = Math.PI / 180;
 const HAND_R = Object.freeze({ hand: 0, valueOf() { return 1; } }), HAND_L = Object.freeze({ hand: 1, valueOf() { return 1; } });
 
-// ---------------------------------------------------------------------------------------------- per-actor runner
+// ---------------------------------------------------------------------------------------------- 逐角色运行器
 export class WeaponRunner {
   constructor(actor) {
     this.a = actor;
@@ -38,11 +38,11 @@ export class WeaponRunner {
     this.rollDist = 0; this.rollHits = new Map(); this.chargeLoop?.stop(0.05); this.chargeLoop = null; this.chargeDinged = false;
     this.rollLoop?.stop(0.1); this.rollLoop = null;
     this.lastRollPos = null;
-    // dualies: alternating hand, per-hand shot clocks, dodge roll + locked turret afterwards
+    // dualies：左右手交替、逐手开火计时、闪避翻滚后进入锁定炮台状态
     this.hand = 0; this.sinceHand = this.sinceHand || [99, 99]; this.sinceHand[0] = this.sinceHand[1] = 99;
     this.dodge = null; this.lockT = 0; this.rollsLeft = 2; this.rollPaint = 0;
     this._dodgeDir = this._dodgeDir || new THREE.Vector3();
-    // slosher windup · splatling stream
+    // slosher 蓄势 · splatling 喷射
     this.slosh = -1; this.streaming = false; this.burstT = 0; this.burstDur = 0; this.burstFrac = 0;
     this.spinLoop?.stop(0.08); this.spinLoop = null;
   }
@@ -51,11 +51,11 @@ export class WeaponRunner {
   firingPose() { return this.firingT > 0 || this.charging || this.flick >= 0 || this.rolling || this.slosh >= 0 || this.streaming || !!this.dodge || this.lockT > 0; }
   moveSpeed() {
     const w = this.a.weapon;
-    if (this.lockT > 0) return 0;                                     // dualies: planted after a roll
-    if (this.streaming) return w.moveSpeedFiring;                     // splatling stream
+    if (this.lockT > 0) return 0;                                     // dualies：翻滚后站稳
+    if (this.streaming) return w.moveSpeedFiring;                     // splatling 喷射
     if (this.charging && w.kind === 'splatling') return lerp(PLAYER.runSpeed * 0.75, w.moveSpeedCharging, Math.min(1, this.charge * 2.5));
-    if (this.slosh >= 0) return w.moveSpeedFiring * 0.7;              // slosher heave plants you a little
-    // roller: the drum has weight — rolling speed builds up over ~0.45 s; the flick wind-up plants you
+    if (this.slosh >= 0) return w.moveSpeedFiring * 0.7;              // slosher 挥泼会让你略微站稳
+    // roller：滚筒有重量 — 滚动速度在约 0.45 s 内建立；挥甩蓄力会让你站稳
     if (this.rolling) return lerp(w.rollSpeed * 0.5, w.rollSpeed, smoothstep(0, 0.45, this.rollT));
     if (this.flick >= 0) return lerp(w.moveSpeedFiring, w.moveSpeedFiring * 0.45, clamp(this.flick / w.flickWindup, 0, 1));
     if (this.flickRecover > 0) return lerp(PLAYER.runSpeed, w.moveSpeedFiring * 0.6, this.flickRecover / 0.18);
@@ -64,11 +64,11 @@ export class WeaponRunner {
     return PLAYER.runSpeed;
   }
 
-  // current shot cone half-angle in degrees (HUD crosshair should use this)
+  // 当前射击锥半角（度）（HUD 准星应使用此值）
   _spreadDeg(w) {
     const a = this.a;
     if (w.kind === 'shooter' || w.kind === 'splatling' || w.kind === 'dualies') {
-      if (w.kind === 'dualies' && this.lockT > 0) return w.spreadLock;   // locked turret: tight
+      if (w.kind === 'dualies' && this.lockT > 0) return w.spreadLock;   // 锁定炮台：紧密
       const base = a.grounded ? w.spreadGround : w.spreadAir;
       return base * lerp(w.spreadFirst ?? 0.45, 1, this.bloom);
     }
@@ -81,7 +81,7 @@ export class WeaponRunner {
     this.cooldown -= dt; this.emptyCd -= dt; this.rumbleT -= dt;
     this.firingT = Math.max(0, this.firingT - dt);
     this.flickRecover = Math.max(0, this.flickRecover - dt);
-    // spread bloom recovers when the trigger is released (and slowly while still firing between shots)
+    // 松开扳机时散布扩张恢复（持续开火时在两次射击之间也会缓慢恢复）
     if (!inp.fire) this.bloom = Math.max(0, this.bloom - dt / (w.bloomRecover ?? 0.28));
     this.spread = this._spreadDeg(w);
     this.sinceHand[0] += dt; this.sinceHand[1] += dt;
@@ -93,7 +93,7 @@ export class WeaponRunner {
       case 'slosher': this._slosher(dt, inp, w); break;
       case 'splatling': this._splatling(dt, inp, w); break;
     }
-    // ---- sub weapon (splat bomb)
+    // ---- 副武器（溅射炸弹）
     const bomb = SUB.bomb;
     if (inp.sub && !this.aimingSub) {
       this.aimingSub = true;
@@ -148,7 +148,7 @@ export class WeaponRunner {
         if (a.isLocal || a._nearCamera()) this.chargeLoop = G.audio?.loop('charger_charge', { pos: a.isLocal ? undefined : a.pos, volume: a.isLocal ? 0.55 : 0.35, pitch: 1 });
       }
       const maxCharge = clamp(a.ink / w.inkFull, 0, 1);
-      // charge builds on a gentle S-curve (quick first 20 % so taps are useful, a committed middle, a crisp top-off)
+      // 蓄力按平缓 S 曲线增长（前 20% 很快，使轻点也有用；中段稳定；末段干脆补满）
       this.chargeT = Math.min(1, this.chargeT + dt / w.chargeTime);
       const t = this.chargeT, curve = t < 0.2 ? t * 1.25 : 0.25 + (t - 0.2) * 0.9375;
       this.charge = Math.min(maxCharge, curve);
@@ -175,7 +175,7 @@ export class WeaponRunner {
 
   _roller(dt, inp, w) {
     const a = this.a;
-    // flick wind-up → release
+    // 挥甩蓄力 → 释放
     if (this.flick >= 0) {
       this.flick += dt;
       a.fireFacing = 0.4;
@@ -212,7 +212,7 @@ export class WeaponRunner {
     const hs = Math.hypot(a.vel.x, a.vel.z);
     this.rollLoop?.set({ volume: clamp(hs / w.rollSpeed, 0, 1) * (a.isLocal ? 0.7 : 0.45), pitch: 0.6 + clamp(hs / w.rollSpeed, 0, 1), pos: a.isLocal ? undefined : a.pos });
     const moved = a.pos.distanceTo(this.lastRollPos);
-    // roll damage in front of the drum
+    // 滚筒前方的碾压伤害
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
     for (const e of G.actors) {
       if (e.team === a.team || !e.alive) continue;
@@ -226,10 +226,10 @@ export class WeaponRunner {
     if (moved < 0.28) return;
     this.lastRollPos.copy(a.pos);
     a.ink = Math.max(0, a.ink - w.rollInkPerMeter * moved);
-    // paint a stripe across the drum: kind 'roll' + the roll direction → paint.js lays one straight-edged band segment
-    // per splat (identical on the CPU turf grid) instead of round blobs, so rolled turf reads as a clean stripe
+    // 在滚筒处绘制条纹：kind 'roll' + 滚动方向 → paint.js 铺设一段直边条带
+    // （与 CPU 涂地网格上相同），而非圆形墨斑，使滚过的地面读作干净条纹
     let area = 0;
-    const rx = fz, rz = -fx; // right-ish perpendicular
+    const rx = fz, rz = -fx; // 大致向右的垂线
     _fwd.set(fx, 0, fz);
     for (let i = -1; i <= 1; i++) {
       const off = i * w.rollWidth * 0.33;
@@ -240,9 +240,9 @@ export class WeaponRunner {
     emit('weapon:impact', { pos: _v.set(a.pos.x + fx * 0.75, a.pos.y + 0.02, a.pos.z + fz * 0.75).clone(), normal: a.groundN ? a.groundN.clone() : UP.clone(), team: a.team, kind: 'roll', radius: w.rollWidth / 2 });
     if (this.rumbleT <= 0) { this.rumbleT = 0.12; rumble(a, 0.04, clamp(hs / w.rollSpeed, 0, 1) * 0.14, 110); }
   }
-  // ---- dualies: the hands alternate (12 shots/s). A jump press while firing with a move direction dodge-rolls instead
-  // (actor.js calls tryDodge / dodgeVel): a 0.3 s ink-trailing roll, then a 0.5 s locked turret — planted, tight spread,
-  // faster fire. Two rolls chain; they refill once you stop firing and the lock has ended.
+  // ---- dualies：左右手交替（12 发/秒）。开火时带有移动方向按下跳跃会改为闪避翻滚
+  // （actor.js 调用 tryDodge / dodgeVel）：0.3 s 拖墨翻滚，然后 0.5 s 锁定炮台 — 站稳、紧密散布、
+  // 更快射速。两次翻滚可连用；停止开火且锁定结束后会补满。
   _dualies(dt, inp, w) {
     const a = this.a;
     if (this.dodge) {
@@ -250,13 +250,13 @@ export class WeaponRunner {
       d.t += dt;
       a.fireFacing = 0.5; this.firingT = 0.35;
       this.rollPaint -= dt;
-      if (this.rollPaint <= 0 && a.grounded) {          // the roll smears a trail of ink behind it
+      if (this.rollPaint <= 0 && a.grounded) {          // 翻滚会在身后拖出一道墨水
         this.rollPaint = 0.045;
         _v.set(a.pos.x, a.pos.y + 0.3, a.pos.z);
         a.addTurf(G.paint.splat(_v, 0.62, a.team, { seed: Math.random(), kind: 'trail' }));
       }
       if (d.t >= d.dur) { this.dodge = null; this.lockT = w.lockTime; }
-      return;                                           // no shots mid-roll
+      return;                                           // 翻滚中途不能射击
     }
     if (this.lockT > 0) { this.lockT = Math.max(0, this.lockT - dt); a.fireFacing = 0.5; this.firingT = Math.max(this.firingT, 0.3); }
     if (!inp.fire && this.lockT <= 0) this.rollsLeft = w.rolls;
@@ -278,7 +278,7 @@ export class WeaponRunner {
     }
   }
 
-  /** actor.js: a jump press while grounded → try a dualies dodge roll along `move` (world xz). true = rolling (skip the jump). */
+  /** actor.js：着地时按下跳跃 → 尝试沿 `move`（世界 xz）进行 dualies 闪避翻滚。返回 true = 翻滚中（跳过跳跃）。 */
   tryDodge(move) {
     const a = this.a, w = a.weapon;
     if (w.kind !== 'dualies' || this.dodge || !a.alive || a.form === 'squid' || this.aimingSub || !move) return false;
@@ -291,14 +291,14 @@ export class WeaponRunner {
     this._dodgeDir.set(move.x / ml, 0, move.z / ml);
     this.dodge = { t: 0, dur: w.rollTime };
     const cy = Math.cos(a.yaw), sy = Math.sin(a.yaw), dx = this._dodgeDir.x, dz = this._dodgeDir.z;
-    a.character.trigger('dodge', { x: dx * cy - dz * sy, z: dx * sy + dz * cy, t: w.rollTime });   // root space (+x = its left)
+    a.character.trigger('dodge', { x: dx * cy - dz * sy, z: dx * sy + dz * cy, t: w.rollTime });   // 根空间（+x = 其左侧）
     if (a.isLocal || a._nearCamera()) G.audio?.play('dualies_roll', { pos: a.isLocal ? undefined : a.pos, volume: a.isLocal ? 0.7 : 0.5 });
     emit('weapon:dodge', { actor: a, pos: a.pos.clone(), dir: this._dodgeDir.clone() });
     rumble(a, 0.22, 0.32, 130);
     return true;
   }
 
-  /** actor.js: while rolling, sets the horizontal velocity (fast-out ease: 1.5·dist/time → 0) and returns true. */
+  /** actor.js：翻滚期间设置水平速度（快出缓动：1.5·dist/time → 0）并返回 true。 */
   dodgeVel(vel) {
     const d = this.dodge;
     if (!d) return false;
@@ -308,7 +308,7 @@ export class WeaponRunner {
     return true;
   }
 
-  // ---- slosher: press / hold → a 0.13 s heave, then the wave leaves (Projectiles.fireSlosh); repeats at the fire rate
+  // ---- slosher：按下 / 按住 → 0.13 s 挥泼，然后波浪离开（Projectiles.fireSlosh）；按射速重复
   _slosher(dt, inp, w) {
     const a = this.a;
     if (this.slosh >= 0) {
@@ -325,9 +325,9 @@ export class WeaponRunner {
     }
   }
 
-  // ---- splatling: hold → spin up (chargeTime; a motor loop rising in pitch, a clunk at full), release → a stream of
-  // burstMin…burstMax s scaled by the charge at 15 shots/s. charge = spin-up while charging, the stream left while
-  // streaming (burstFrac), so the HUD meter / weapon meter fill and then drain.
+  // ---- splatling：按住 → 加速旋转（chargeTime；电机音调上升的循环音，满蓄力时一声闷响），松开 → 一连串
+  // 持续 burstMin…burstMax 秒（按蓄力缩放），射速 15 发/秒。蓄力时 charge = 加速旋转进度，喷射时
+  // charge = 剩余喷射量（burstFrac），因此 HUD 仪表 / 武器仪表先充满再排空。
   _splatling(dt, inp, w) {
     const a = this.a;
     const pos = a.isLocal ? undefined : a.pos;
@@ -377,20 +377,20 @@ export class WeaponRunner {
   }
 }
 
-// ---------------------------------------------------------------------------------------------- projectiles
+// ---------------------------------------------------------------------------------------------- 弹丸
 const MAX_BLOBS = 700;
-// stream-round looks (visual only; hit size stays in 'size'): dualies smaller + snappier, splatling tight and fast
+// 连射弹外观（仅视觉；命中尺寸仍由 'size' 决定）：dualies 更小更利落，splatling 紧凑快速
 const LOOK_DUAL_R = Object.freeze({ vis: 0.088, tail0: 0.8, tailK: 1.3, wob: 0.03, wobF: 28, nose: 0.3, sats: 2 });
 const LOOK_DUAL_L = Object.freeze({ vis: 0.088, tail0: 0.8, tailK: 1.3, wob: 0.03, wobF: 28, nose: 0.3, sats: 2 });
 const LOOK_SPLAT = Object.freeze({ vis: 0.086, tail0: 0.9, tailK: 1.6, wob: 0.025, wobF: 30, nose: 0.35, sats: 2 });
-// satellite droplets trailing each projectile (fractions of the head radius), thinning out down the string
+// 每个弹丸后拖着的卫星液滴（头部半径的分数），沿尾串逐渐变细
 const SAT_SIZE = [0.46, 0.33, 0.24, 0.17];
 
-// Glossy ink teardrops: a unit sphere (poles on ±Z) deformed per instance in the vertex shader — round, pressure-
-// flattened nose; the back half stretched into a tapering tail (length from speed); low-order liquid wobble — then
-// oriented along the velocity by the instance matrix (uniform scale = head radius). aShape = (tail length in radii,
-// wobble amplitude, wobble phase, nose flatten). Fresnel rim glow keeps them readable against pale floors; anything
-// within ~1.6 m of the lens dithers out (allies' shots flying past your camera never blot the view).
+// 光亮墨水泪滴：单位球（极点位于 ±Z）在顶点着色器中逐实例变形 — 圆润、受压
+// 压扁的头部；后半拉伸成渐细的尾巴（长度来自速度）；低阶液体晃动 — 然后
+// 由实例矩阵沿速度方向定向（等比缩放 = 头部半径）。aShape =（尾巴长度，以半径计、
+// 晃动幅度、晃动相位、头部压扁度）。菲涅尔边缘辉光使其在浅色地面上清晰可读；任何
+// 距镜头 ~1.6 m 内的部分会抖动淡出（从相机旁飞过的队友子弹不会糊住视野）。
 function makeBlobMaterial() {
   const mat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.04, emissive: 0x000000, envMapIntensity: 1.15 });
   mat.onBeforeCompile = (sh) => {
@@ -404,7 +404,7 @@ function makeBlobMaterial() {
           vec3 p = position, n = normal;
           float back = step(p.z, 0.0);
           float u = clamp(-p.z, 0.0, 1.0);
-          float tau = mix(1.0, 1.0 - 0.42 * pow(u, 1.3), back);       // tail taper (soft, rounded tip)
+          float tau = mix(1.0, 1.0 - 0.42 * pow(u, 1.3), back);       // 尾部收窄（柔和的圆头）
           float fz = mix(1.0 - 0.22 * aShape.w, max(aShape.x, 1.0), back);
           iwP = vec3(p.xy * tau, p.z * fz);
           objectNormal = normalize(vec3(n.xy / max(tau, 0.15), n.z / fz));
@@ -429,10 +429,10 @@ function makeBlobMaterial() {
   return mat;
 }
 
-// Camera-facing ribbon (x ∈ {-1, 1} across, z 0..1 along +Z) — charger beams and laser sights. The ribbon turns
-// about its own axis to face the camera, so the streak keeps its full width even when seen nearly end-on (your own
-// shot from behind the shoulder). Transform semantics match the old cylinders: position = muzzle, +Z = direction,
-// scale.z = length (fxHooks reads those for the laser dot / beam trail).
+// 面向相机的带状面片（横向 x ∈ {-1, 1}，沿 +Z 为 z 0..1）— charger 光束与激光瞄准线。带面会
+// 绕自身轴转向相机，因此即使近乎从端部观察，光条仍保持完整宽度（你自己
+// 从肩后射出的子弹）。变换语义与旧圆柱一致：position = 枪口，+Z = 方向，
+// scale.z = 长度（fxHooks 读取这些来绘制激光点 / 光束拖尾）。
 function ribbonGeometry(segs = 16) {
   const g = new THREE.BufferGeometry();
   const pos = new Float32Array((segs + 1) * 6);
@@ -457,7 +457,7 @@ void main() {
   vec3 S = cross(A, toCam);
   float sl = length(S);
   S = sl > 1e-5 ? S / sl : vec3(1.0, 0.0, 0.0);
-  float w = max(uWidth, length(toCam) * 0.0016);   // never thinner than ~1 px (no shimmer at range)
+  float w = max(uWidth, length(toCam) * 0.0016);   // 最细不低于约 1 px（远处不闪烁）
   P += S * position.x * w;
   vUv = vec2(position.x, position.z * uLen);
   gl_Position = projectionMatrix * viewMatrix * vec4(P, 1.0);
@@ -473,7 +473,7 @@ void main() {
   float core = exp(-v * v * 16.0), glow = exp(-v * v * 3.0) * (1.0 - v * v);
   vec3 col; float a;
   if (uMode < 0.5) {
-    // fired shot: tracer front races out, white-hot core snaps off, the ink sheath breaks into dashes as it goes
+    // 发射的子弹：曳光前端疾驰而出，白热核心断开，墨水外壳飞行中碎成短线
     float t = uT;
     float front = t * 1100.0;
     float drawn = smoothstep(front + 0.6, front - 0.6, m);
@@ -489,7 +489,7 @@ void main() {
     col /= max(a, 1e-3);
     a *= drawn * smoothstep(0.0, 0.3, m) * smoothstep(uLen + 0.05, uLen - 0.12, m);
   } else {
-    // laser sight: pulses crawl toward the target faster as the charge builds; white-hot shimmer at full charge
+    // 激光瞄准：脉冲随蓄力加快爬向目标；满蓄力时呈白热闪烁
     float ch = uCharge, full = step(0.995, ch);
     float dash = 0.55 + 0.45 * smoothstep(0.3, 0.7, fract(m * 1.4 - uT * (1.5 + 7.0 * ch)));
     float ca = core * (0.35 + 0.65 * ch) * dash;
@@ -513,11 +513,11 @@ function makeRibbonMaterial(mode) {
     vertexShader: RIBBON_VERT, fragmentShader: RIBBON_FRAG,
     transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
   });
-  m.color = new THREE.Color();   // compat: fxHooks reads beam.material.color (= team colour × 2.2)
+  m.color = new THREE.Color();   // 兼容：fxHooks 读取 beam.material.color（= 队伍颜色 × 2.2）
   return m;
 }
-// Ribbons are drawn camera-facing by their own vertex shader; an override pass (GTAO normals/depth) would draw the raw
-// flat strip instead and carve a false dark occluder line down the beam — so they sit those passes out.
+// 带状面片由其自身顶点着色器绘制为面向相机；覆盖通道（GTAO 法线/深度）会将其绘制成原始
+// 平面条带，并在光束上刻出一条虚假的深色遮挡线 — 因此它们会跳过这些通道。
 function ribbonGate(renderer, scene, camera, geometry) { geometry.drawRange.count = scene.overrideMaterial ? 0 : Infinity; }
 
 export class Projectiles {
@@ -528,7 +528,7 @@ export class Projectiles {
     this.bombs = [];
     this.clouds = [];
     this.beams = [];
-    // glossy ink teardrops (+ satellite droplets), one instanced draw
+    // 光亮墨水泪滴（+ 卫星液滴），一次实例化绘制
     const geo = new THREE.SphereGeometry(1, 14, 12).rotateX(Math.PI / 2);
     this.blobShape = new THREE.InstancedBufferAttribute(new Float32Array(MAX_BLOBS * 4), 4);
     this.blobShape.setUsage(THREE.DynamicDrawUsage);
@@ -541,20 +541,20 @@ export class Projectiles {
     this.blobs.castShadow = true;
     this.blobs.count = 0;
     scene.add(this.blobs);
-    // bombs
+    // 炸弹
     this.bombGeo = new THREE.SphereGeometry(0.2, 20, 14);
     this.bombCapGeo = new THREE.CylinderGeometry(0.07, 0.09, 0.12, 12);
     this.bombMatCache = new Map();
-    // charger beams + laser sights: camera-facing ribbons, pooled (no per-shot geometry/material allocation)
+    // charger 光束 + 激光瞄准线：面向相机的带状面片，池化（无逐发几何体/材质分配）
     this.ribbonGeo = ribbonGeometry(16);
     this.beamPool = [];
-    // slosher volleys: every glob of one throw shares a record, so a throw lands ONE direct hit (+ splash on others)
-    // per victim — two clean throws to splat, like a heavy bucket should be. A reused ring: no per-shot allocation.
+    // slosher 齐射：一次投掷的每个墨团共享一条记录，因此一次投掷只造成一次直接命中（+ 对其他目标的溅射）
+    // 每个受击者 — 两次干净投掷即可击倒，符合重型水桶的手感。复用环形缓冲：无逐发分配。
     this.vols = Array.from({ length: 32 }, () => ({ hits: [] }));
     this.volI = 0;
-    // laser sight lines for charging chargers
+    // 蓄力中的 charger 的激光瞄准线
     this.sights = new Map();
-    // bomb/storm arc preview for the local player
+    // 本地玩家的炸弹/风暴弧线预览
     const arcN = 64;
     this.arcGeo = new THREE.BufferGeometry();
     this.arcGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(arcN * 3), 3));
@@ -564,7 +564,7 @@ export class Projectiles {
     this.arcRing = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.75, 40).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false }));
     this.arcRing.visible = false;
     scene.add(this.arcLine, this.arcRing);
-    // storm cloud geometry
+    // 风暴云几何体
     this.cloudGeo = new THREE.IcosahedronGeometry(1, 3);
   }
 
@@ -584,11 +584,11 @@ export class Projectiles {
 
   _new() {
     const p = this.pool.pop() || { pos: new THREE.Vector3(), prev: new THREE.Vector3(), vel: new THREE.Vector3(), start: new THREE.Vector3() };
-    p.delay = 0; p.head = false; p.wid = null; p.dmgFar = undefined; p.vol = null;   // optional fields never leak between recycled rounds
+    p.delay = 0; p.head = false; p.wid = null; p.dmgFar = undefined; p.vol = null;   // 可选字段不会在循环复用的弹丸间泄漏
     return p;
   }
 
-  // pooled charger beam ribbon (stays in the scene, hidden when idle)
+  // 池化的 charger 光束带（留在场景中，空闲时隐藏）
   _beamMesh() {
     let m = this.beamPool.pop();
     if (!m) {
@@ -599,8 +599,8 @@ export class Projectiles {
     return m;
   }
 
-  // Where the muzzle is — or, while the gun is still coming up to the aim pose (the first shot of a burst fires on
-  // the same frame the trigger is pulled), where it is about to be: shots never leave from the hip.
+  // 枪口所在位置 — 或者，当枪仍在抬向瞄准姿势时（连射的第一发在扣扳机的
+  // 同一帧射出），它即将到达的位置：子弹绝不会从腰间射出。
   _muzzle(a, out) {
     const ch = a.character;
     ch.getMuzzle(out);
@@ -611,7 +611,7 @@ export class Projectiles {
     return out;
   }
 
-  // direction from muzzle toward the actor's aim point (falls back to aimDir)
+  // 从枪口指向角色瞄准点的方向（回退到 aimDir）
   _aimFrom(a, from, out) {
     out.copy(a.aimPoint).sub(from);
     const d = out.length();
@@ -624,15 +624,15 @@ export class Projectiles {
     if (deg <= 0) return dir;
     const r = deg * DEG * Math.sqrt(Math.random());
     const t = Math.random() * Math.PI * 2;
-    // random perpendicular
+    // 随机垂直方向
     _v2.set(-dir.z, 0, dir.x); if (_v2.lengthSq() < 1e-4) _v2.set(1, 0, 0); _v2.normalize();
     _v3.crossVectors(dir, _v2);
     dir.addScaledVector(_v2, Math.cos(t) * Math.tan(r)).addScaledVector(_v3, Math.sin(t) * Math.tan(r) * 0.55).normalize();
     return dir;
   }
 
-  // Raise/lower the launch direction so a gravity shot (straight phase, then gravity + drag — the exact integrator
-  // update() uses) passes through `target`. Secant iterations on the launch pitch; no-op beyond maxDist.
+  // 抬高/压低发射方向，使重力弹道（直线阶段，然后是重力 + 阻力 — 与
+  // update() 使用的精确积分器）经过 `target`。对发射俯仰进行割线迭代；超出 maxDist 时不操作。
   _ballistic(from, dir, target, speed, straight, grav, drag, maxDist) {
     const hx = target.x - from.x, hz = target.z - from.z, hd = Math.hypot(hx, hz);
     if (hd < 1.5 || hd > maxDist || !grav) return dir;
@@ -659,7 +659,7 @@ export class Projectiles {
       const p2 = p1 - e1 * (p1 - p0) / d;
       p0 = p1; e0 = e1; p1 = clamp(p2, -1.2, 1.2); e1 = sim(p1) - dy;
     }
-    if (Math.abs(e1) > 0.25 || Math.abs(p1 - Math.atan2(dir.y, hdir)) > 0.35) return dir;   // unreachable: leave it
+    if (Math.abs(e1) > 0.25 || Math.abs(p1 - Math.atan2(dir.y, hdir)) > 0.35) return dir;   // 不可达：保持原样
     const cp = Math.cos(p1);
     return dir.set((dir.x / hdir) * cp, Math.sin(p1), (dir.z / hdir) * cp);
   }
@@ -670,7 +670,7 @@ export class Projectiles {
     this._ballistic(m, dir, a.aimPoint, w.projSpeed, w.straightTime, 28, 0.8, w.range);
     this._spread(dir, spreadDeg ?? (a.grounded ? w.spreadGround : w.spreadAir));
     const p = this._new();
-    // trail starts ~2.5 m out so shots never drip on the shooter's own feet
+    // 拖尾从 ~2.5 m 外开始，使子弹不会滴到射手自己的脚上
     Object.assign(p, { type: 'shot', owner: a, team: a.team, age: 0, life: 1.2, straight: w.straightTime, radius: w.impactRadius, damage: w.damage, size: 0.15, trail: -(2.5 - w.trailEvery), trailEvery: w.trailEvery, trailRadius: w.trailRadius, grav: 28, drag: 0.8, seed: Math.random(),
       vis: 0.1 + Math.random() * 0.012, tail0: 0.8, tailK: 1.3, wob: 0.035, wobF: 26, nose: 0.3, sats: 3 });
     p.pos.copy(m); p.prev.copy(m); p.start.copy(m);
@@ -685,8 +685,8 @@ export class Projectiles {
     if (wr.rumbleT <= 0) { wr.rumbleT = 0.09; rumble(a, 0.02, 0.1, 40); }
   }
 
-  // Left-hand muzzle for dual wield: the rig's own left pistol when it exposes one, else the right muzzle mirrored
-  // across the kid's midline (actor frame) — the pistols are held symmetrically.
+  // 双持时的左手枪口：若骨骼暴露了自带的左手枪则用之，否则将右枪口
+  // 沿小子中线（角色坐标框架）镜像 — 两把手枪对称握持。
   _muzzleHand(a, hand, out) {
     const ch = a.character;
     if (hand && ch.getMuzzleHand) {
@@ -704,7 +704,7 @@ export class Projectiles {
     return out;
   }
 
-  // one stream round (shooter-family): ballistic correction onto the crosshair, spread cone, teardrop look
+  // 一发连射弹（shooter 系列）：弹道修正对准准星、散布锥、泪滴外观
   _fireRound(a, w, spreadDeg, m, look, snd, sndVol, pitch) {
     const dir = this._aimFrom(a, m, _dir);
     this._ballistic(m, dir, a.aimPoint, w.projSpeed, w.straightTime, 28, 0.8, w.range);
@@ -737,9 +737,9 @@ export class Projectiles {
     if (wr.rumbleT <= 0) { wr.rumbleT = 0.07; rumble(a, 0.05, 0.12, 50); }
   }
 
-  // Slosher wave: 8 heavy globs poured over ~0.09 s along one lob (the lower ballistic solution onto the crosshair,
-  // clamped to range, never flatter than 7°). Later globs leave slower and a touch lower, so they land in a line back
-  // toward the thrower — one thick stripe, and the arc carries over cover and up onto ledges.
+  // Slosher 波浪：沿一条弧线在 ~0.09 s 内倒出 8 个重墨团（对准准星的低弹道解，
+  // 限制在射程内，角度从不低于 7°）。后续墨团出射更慢、略低，因此落成一条向投掷者
+  // 延伸的线 — 形成一条粗条纹，弧线可越过掩体并落到平台上。
   fireSlosh(a, w) {
     const m = this._muzzle(a, _v.set(0, 0, 0));
     _v2.copy(a.aimPoint).sub(m);
@@ -747,9 +747,9 @@ export class Projectiles {
     const yaw = hd > 0.3 ? Math.atan2(_v2.x, _v2.z) : a.aimYaw;
     hd = clamp(hd, 1.2, w.range);
     const dy = clamp(_v2.y, -4, 5), g = w.grav, T0 = 0.32;
-    // a bucket toss: the same ~18° heave at every range, the speed doing the work (a soft lob up close, a full heave
-    // far out); beyond what a full-speed 18° heave reaches — far or high targets — the angle rises (low ballistic
-    // solution at full speed). Either way the head glob lands on the crosshair point.
+    // 水桶投掷：在任何距离都采用相同的 ~18° 挥泼，由速度起作用（近距离是轻抛，远距离是满力
+    // 挥泼）；超出全速 18° 挥泼的射程时 — 远处或高处目标 — 角度会增大（全速下的
+    // 低弹道解）。无论哪种方式，头部墨团都会落在准星点上。
     let v = w.projSpeed, pitch;
     const den = 2 * Math.cos(T0) * Math.cos(T0) * (hd * Math.tan(T0) - dy);
     const vT = den > 1e-3 ? Math.sqrt((g * hd * hd) / den) : Infinity;
@@ -775,8 +775,8 @@ export class Projectiles {
       p.vol = vol;
       p.pos.copy(m); p.prev.copy(m); p.start.copy(m);
       const cp = Math.cos(pt);
-      // + g·dt/2 cancels the integrator's half-step drop (update() is semi-implicit Euler), so the head glob lands on
-      // the analytic parabola — exactly on the crosshair point
+      // + g·dt/2 抵消积分器的半步下落（update() 为半隐式欧拉），使头部墨团落在
+      // 解析抛物线上 — 恰好落在准星点
       p.vel.set(Math.sin(yw) * cp * sp, Math.sin(pt) * sp + g * SIM_DT * 0.5, Math.cos(yw) * cp * sp);
       this.list.push(p);
     }
@@ -786,7 +786,7 @@ export class Projectiles {
     rumble(a, 0.18, 0.3, 90);
   }
 
-  // head glob landing: a heavy splash that also catches anyone standing next to where it lands
+  // 头部墨团落地：一次重击溅射，也会波及站在落点附近的人
   _sloshSplash(p, at, direct) {
     const w = WEAPONS[p.wid] || WEAPONS.slosher;
     for (const e of G.actors) {
@@ -816,11 +816,11 @@ export class Projectiles {
     this.list.push(p);
     if (a.isLocal || a._nearCamera()) {
       G.audio?.play('shoot_blaster', { pos: a.isLocal ? undefined : m, volume: a.isLocal ? 0.7 : 0.5 });
-      // the pump rack: clacks land on the pump animation's back/front stops (character.js, +0.29 s / +0.46 s)
+      // 泵动上膛：咔嗒声落在泵动动画的后/前止点（character.js，+0.29 s / +0.46 s）
       G.audio?.play('blaster_pump', { pos: a.isLocal ? undefined : m, volume: a.isLocal ? 0.55 : 0.4, delay: 0.27 });
-      // muzzle flash: fxHooks draws the blaster-specific one on 'weapon:fire'
+      // 枪口闪光：fxHooks 在 'weapon:fire' 时绘制 blaster 专用的闪光
     }
-    if (a.isLocal) emit('recoil', { amount: 0.012 });   // one clean pitch kick; no trauma shake for your own gun
+    if (a.isLocal) emit('recoil', { amount: 0.012 });   // 一次干净的上抬后坐；自己开枪不触发创伤抖动
     emit('weapon:fire', { actor: a, weapon: w.id, muzzle: m.clone(), dir: dir.clone() });
     rumble(a, 0.28, 0.4, 95);
   }
@@ -834,7 +834,7 @@ export class Projectiles {
       const ang = a.yaw + t * w.flickSpreadDeg * DEG * 0.5 + (Math.random() - 0.5) * 0.05;
       const sp = w.flickSpeed * (0.82 + 0.28 * (1 - Math.abs(t)) + Math.random() * 0.08);
       const p = this._new();
-      // big globs in the middle of the sheet, smaller beads toward the edges (visual only: the hit size is unchanged)
+      // 墨片中央是大墨团，边缘是较小墨珠（仅视觉：命中尺寸不变）
       const mid = 1 - Math.abs(t);
       Object.assign(p, { type: 'drop', owner: a, team: a.team, age: 0, life: 1.4, straight: 0, radius: 0.85 + Math.random() * 0.3, damage: w.flickDamageNear, dmgFar: w.flickDamageFar, size: 0.15, trail: 0, trailEvery: 1.8, trailRadius: 0.45, grav: 26, drag: 0.4, seed: Math.random(),
         vis: 0.1 + 0.085 * mid + Math.random() * 0.03, tail0: 0.4, tailK: 1.0, wob: 0.1, wobF: 19, nose: 0, sats: mid > 0.45 ? 2 : 1 });
@@ -855,7 +855,7 @@ export class Projectiles {
     const dmg = charge >= 0.999 ? w.damageMax : lerp(w.damageMin, w.damageMax * 0.62, charge);
     const hit = G.physics.raycast(m, dir, range, _hit, true);
     let len = hit.hit ? hit.dist : range;
-    // first enemy along the beam
+    // 沿光束的第一个敌人
     let victim = null;
     for (const e of G.actors) {
       if (e.team === a.team || !e.alive) continue;
@@ -867,7 +867,7 @@ export class Projectiles {
       }
     }
     if (victim) { len = victim.d; this.applyHit(a, victim.e, dmg, 'charger'); }
-    // paint along the line (projected to the ground)
+    // 沿线涂地（投影到地面）
     let area = 0;
     const step = w.lineSplatEvery;
     for (let s = 1.2; s < len - 0.3; s += step) {
@@ -887,7 +887,7 @@ export class Projectiles {
       emit('weapon:impact', { pos: end, normal: hit.hit && !victim ? hit.normal.clone() : dir.clone().negate(), team: a.team, kind: 'charger', radius: w.impactRadius * (0.6 + 0.4 * charge) });
     }
     a.addTurf(area);
-    // beam visual: tracer front races out, white-hot core snaps off, the ink sheath thins and breaks into dashes
+    // 光束视觉：曳光前端疾驰而出，白热核心骤然消失，墨水外鞘变薄并断成虚线
     const mesh = this._beamMesh();
     mesh.position.copy(m);
     mesh.quaternion.setFromUnitVectors(ZAX, dir);
@@ -901,13 +901,13 @@ export class Projectiles {
     this.beams.push({ mesh, t: 0, life: bu.uLife.value, th });
     if (a.isLocal || a._nearCamera()) {
       G.audio?.play('shoot_charger', { pos: a.isLocal ? undefined : m, volume: a.isLocal ? 0.8 : 0.6, pitch: 1.08 - 0.16 * charge });
-      // muzzle flash: fxHooks draws the charger-specific one on 'weapon:fire'
+      // 枪口闪光：fxHooks 在 'weapon:fire' 时绘制 charger 专用的闪光
     }
     if (a.isLocal) emit('recoil', { amount: 0.005 + charge * 0.013 });
     rumble(a, 0.12 + charge * 0.45, 0.2 + charge * 0.35, 80 + charge * 90);
   }
 
-  // ---- bombs
+  // ---- 炸弹
   _bombMat(team) {
     const key = team;
     if (!this.bombMatCache.has(key)) {
@@ -987,7 +987,7 @@ export class Projectiles {
     const groundY = g.hit ? g.point.y : b.pos.y;
     const group = new THREE.Group();
     const col = G.teamColors[b.team];
-    // a soft cumulus: a flattened ring of big puffs with smaller, paler puffs piled on top; tinted underside
+    // 柔和积云：扁平环状的大烟团，上方堆叠更小更淡的烟团；底面带色彩
     const base = new THREE.MeshStandardMaterial({ color: col.clone().lerp(new THREE.Color(1, 1, 1), 0.12), roughness: 0.95, emissive: col, emissiveIntensity: 0.16, transparent: true, opacity: 0.97 });
     const top = new THREE.MeshStandardMaterial({ color: col.clone().lerp(new THREE.Color(1, 1, 1), 0.55), roughness: 0.95, emissive: col, emissiveIntensity: 0.08, transparent: true, opacity: 0.97 });
     const puff = (x, y, z, r, m) => {
@@ -1016,12 +1016,12 @@ export class Projectiles {
     emit('storm:start', { pos: group.position.clone(), team: b.team, actor: b.owner, radius: sp.radius });
   }
 
-  // ---- damage routing
+  // ---- 伤害路由
   applyHit(attacker, victim, dmg, weaponId) {
     if (!victim.alive || victim.team === attacker.team) return;
     const killed = victim.damage(dmg, attacker, weaponId);
     emit('hit', { attacker, victim, damage: dmg, killed, weaponId });
-    // ink smacking the body, at the body (heavier + lower for big hits); the UI tick / kill sting are main.js's
+    // 墨水拍在身体上、位于身体处（大命中更重更低）；UI 提示音 / 击倒音效由 main.js 负责
     if (G.audio && (attacker.isLocal || victim.isLocal || victim._nearCamera?.())) {
       _vh.copy(victim.pos); _vh.y += victim.form === 'squid' ? 0.3 : 0.9;
       G.audio.play('ink_hit_body', { pos: _vh, volume: (victim.isLocal ? 0.3 : 0.4) + Math.min(0.45, dmg / 260), pitch: dmg >= 60 ? 0.8 : 1.05 });
@@ -1029,25 +1029,25 @@ export class Projectiles {
     if (attacker.isLocal) rumble(attacker, killed ? 0.35 : 0.06, killed ? 0.4 : 0.16, killed ? 150 : 45);
   }
 
-  // ---- per-frame
+  // ---- 逐帧
   update(dt) {
     const list = this.list;
     for (let i = list.length - 1; i >= 0; i--) {
       const p = list[i];
-      if (p.delay > 0) { p.delay -= dt; if (p.delay > 0) continue; }   // poured waves: later globs leave a beat later
+      if (p.delay > 0) { p.delay -= dt; if (p.delay > 0) continue; }   // 倒出的波浪：后续墨团稍晚一拍离开
       p.age += dt;
       p.prev.copy(p.pos);
       if (p.age > p.straight) p.vel.y -= p.grav * dt;
       if (p.drag) p.vel.multiplyScalar(1 - p.drag * dt * (p.age > p.straight ? 1 : 0));
       p.pos.addScaledVector(p.vel, dt);
       let dead = false;
-      // actors
+      // 角色
       for (const e of G.actors) {
         if (e.team === p.team || !e.alive) continue;
         const h = e.form === 'squid' ? PLAYER.squidHeight : PLAYER.height;
         if (Math.abs(e.pos.x - p.pos.x) > 3 || Math.abs(e.pos.z - p.pos.z) > 3) continue;
         Physics.segmentCapsuleDist(p.prev, p.pos, hitBase(e), PLAYER.radius, h, _res);
-        // generous hitbox: the whole visible body plus the blob's own radius
+        // 宽松命中盒：整个可见身体加上墨团自身半径
         if (_res.dist < PLAYER.radius * 0.95 + p.size) {
           _v.copy(p.prev).lerp(p.pos, _res.t);
           let dmg = p.damage;
@@ -1061,7 +1061,7 @@ export class Projectiles {
           dead = true; break;
         }
       }
-      // world
+      // 世界
       if (!dead) {
         const hit = G.physics.segment(p.prev, p.pos, _hit, true);
         if (hit.hit) {
@@ -1069,7 +1069,7 @@ export class Projectiles {
           dead = true;
         }
       }
-      // trail drips
+      // 拖尾滴墨
       if (!dead && p.trailEvery) {
         p.trail += p.vel.length() * dt;
         if (p.trail > p.trailEvery) {
@@ -1097,7 +1097,7 @@ export class Projectiles {
     const rad = p.radius * (0.85 + Math.random() * 0.3);
     let area;
     if (p.type === 'slosh') {
-      // the wave lands as a thick stripe along its travel: stretched along the horizontal heading
+      // 波浪沿其行进方向落成粗条纹：沿水平朝向拉伸
       _dir.y = 0; if (_dir.lengthSq() < 1e-4) _dir.set(0, 0, 1); _dir.normalize();
       area = G.paint.splat(_v, rad * 1.12, p.team, { seed: p.seed, stretch: _dir, stretchAmt: 1.25 });
       if (p.head) this._sloshSplash(p, hit.point, null);
@@ -1118,7 +1118,7 @@ export class Projectiles {
     G.fx?.explosion(c, p.owner.color, w.burstRadius);
     G.audio?.play('blaster_boom', { pos: c, volume: 0.7 });
     emit('weapon:impact', { pos: c.clone(), normal: new THREE.Vector3(0, 1, 0), team: p.team, kind: 'blast', radius: w.burstRadius });
-    // paint under the burst
+    // 在爆发下方涂地
     const g = G.physics.raycast(_v2.copy(c).setY(c.y + 0.2), DOWN, 3.5, _hit2);
     if (g.hit) p.owner.addTurf(G.paint.splat(_v3.copy(g.point).addScaledVector(g.normal, 0.1), w.impactRadius, p.team, { seed: Math.random() }));
     for (const e of G.actors) {
@@ -1214,10 +1214,10 @@ export class Projectiles {
       const k = b.t / b.life;
       const u = b.mesh.material.uniforms;
       u.uT.value = b.t;
-      u.uWidth.value = b.th * 2.3 * (1 - 0.45 * Math.min(1, k));   // the streak thins as it dissipates (never swells)
+      u.uWidth.value = b.th * 2.3 * (1 - 0.45 * Math.min(1, k));   // 光条消散时变细（从不膨胀）
       if (k >= 1) { b.mesh.visible = false; this.beamPool.push(b.mesh); this.beams.splice(i, 1); }
     }
-    // charger laser sights (every charging actor, so you can read where enemy snipers are aiming)
+    // charger 激光瞄准线（每个蓄力角色都有，可读出敌方狙击手的瞄准位置）
     for (const a of G.actors) {
       const on = a.alive && a.weaponRunner.charging && a.weapon.kind === 'charger';
       let s = this.sights.get(a);
@@ -1248,7 +1248,7 @@ export class Projectiles {
     }
   }
 
-  // bomb/special throw arc preview (local player holding the sub button)
+  // 炸弹/特殊武器投掷弧线预览（本地玩家按住副武器键）
   updateArc(a, show) {
     if (!show || !a || !a.alive) { this.arcLine.visible = false; this.arcRing.visible = false; return; }
     const vel = this._arcVel || (this._arcVel = new THREE.Vector3());
@@ -1256,7 +1256,7 @@ export class Projectiles {
     const p = _v.copy(a.pos); p.y += 1.35;
     const pos = this.arcGeo.attributes.position;
     let n = 0, landed = false;
-    // same integrator + step as _updateBombs (60 Hz semi-implicit Euler), one vertex every 2 steps → exact landing
+    // 与 _updateBombs 相同的积分器 + 步长（60 Hz 半隐式欧拉），每 2 步一个顶点 → 精确落点
     const dt = SIM_DT, per = 2;
     const prev = this._arcPrev || (this._arcPrev = new THREE.Vector3());
     pos.setXYZ(0, p.x, p.y, p.z); n = 1;
@@ -1280,9 +1280,9 @@ export class Projectiles {
     this.arcRing.scale.setScalar(1 + Math.sin(G.time * 8) * 0.06);
   }
 
-  // Every projectile = a glossy teardrop head (tail length from its speed, liquid wobble, a fat "squirt" pop as it
-  // leaves the muzzle) + a string of satellite droplets that sway behind it and close up as it slows. Blaster balls
-  // swell and jiggle in the last moments before their mid-air burst.
+  // 每个弹丸 = 一个光亮泪滴头部（尾巴长度来自速度、液体晃动、离膛时一次饱满的"喷射"弹出）
+  // + 一串在后方摇曳、随减速而收拢的卫星液滴。Blaster 墨球
+  // 会在半空爆裂前的最后时刻膨胀颤动。
   _draw() {
     let n = 0;
     const B = this.blobs, shp = this.blobShape.array;
@@ -1307,7 +1307,7 @@ export class Projectiles {
       B.setColorAt(n, bright === 1 ? p.owner.color : _c.copy(p.owner.color).multiplyScalar(bright));
       let o = n * 4; shp[o] = tail; shp[o + 1] = wob; shp[o + 2] = ph; shp[o + 3] = p.nose || 0;
       n++;
-      // satellites: only once the head has travelled clear of the gun, thinning out down the string
+      // 卫星液滴：仅在头部飞离枪口后才出现，沿尾串逐渐变细
       const ns = p.sats || 0;
       if (!ns || sp < 4) continue;
       const trav = p.start.distanceTo(p.pos);

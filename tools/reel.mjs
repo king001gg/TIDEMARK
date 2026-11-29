@@ -1,9 +1,9 @@
-// Deterministic video reel recorder.
-// usage: node tools/reel.mjs <url> <spec.js> <outDir> [--w 1600 --h 900 --fps 30 --only 0,3,5 --mode canvas|shot
+// 确定性的视频集锦录制器。
+// 用法：node tools/reel.mjs <url> <spec.js> <outDir> [--w 1600 --h 900 --fps 30 --only 0,3,5 --mode canvas|shot
 //                                                     --until "js" --preWait ms]
-// The spec is a page-side script that defines window.REEL = { init(), segs: [{ order, title, sub, dur, ... }],
-// begin(i) → meta, frame(i, f, fps) → JPEG dataURL (canvas mode) or null (shot mode: the page is screenshotted) }.
-// Frames land in <outDir>/seg-<order>/f-00000.jpg plus seg-<order>.json; tools/reel-compose.py turns them into an MP4.
+// spec 是一个页面端脚本，定义 window.REEL = { init(), segs: [{ order, title, sub, dur, ... }],
+// begin(i) → meta, frame(i, f, fps) → JPEG dataURL（canvas 模式）或 null（shot 模式：对页面截图） }。
+// 帧输出到 <outDir>/seg-<order>/f-00000.jpg 及 seg-<order>.json；tools/reel-compose.py 将它们合成为 MP4。
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -16,7 +16,7 @@ const only = opt('only', null) ? opt('only').split(',').map(Number) : null;
 const mode = opt('mode', 'canvas');
 const until = opt('until', url.includes('/tools/') ? 'window.lab && window.lab.hero' : 'window.__inkwave');
 const preWait = +opt('preWait', 0);
-const every = +opt('every', 1);          // test mode: keep only every Nth frame (all frames are still simulated)
+const every = +opt('every', 1);          // 测试模式：仅保留每第 N 帧（所有帧仍会模拟）
 
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',

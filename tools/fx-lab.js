@@ -1,5 +1,5 @@
-// INKWAVE FX lab: Environment + FX in a mock of the game renderer (NeutralToneMapping, PCF shadows, bloom).
-// Scripted control via window.lab (see bottom).
+// TIDEMARK 特效实验室：在模拟游戏渲染器的环境中运行 Environment + FX（NeutralToneMapping、PCF 阴影、泛光）。
+// 通过 window.lab 进行脚本控制（见文件底部）。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -16,7 +16,7 @@ const TEAM = { a: new THREE.Color('#ff8a14'), b: new THREE.Color('#2f5bff') };
 const BOUNDS = { minX: -25, maxX: 25, minZ: -44, maxZ: 44 };
 const layout = params.get('layout') || 'box';
 
-// ------------------------------------------------------------------ renderer (mirrors the game)
+// ------------------------------------------------------------------ 渲染器（与游戏一致）
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * Q.pixelRatio);
 renderer.setSize(innerWidth, innerHeight);
@@ -24,7 +24,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.NeutralToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFShadowMap; // r186: PCFSoftShadowMap was removed (falls back to PCF with a warning)
+renderer.shadowMap.type = THREE.PCFShadowMap; // r186：PCFSoftShadowMap 已被移除（会回退到 PCF 并给出警告）
 renderer.info.autoReset = false;
 document.body.prepend(renderer.domElement);
 
@@ -34,7 +34,7 @@ camera.position.set(8, 3.2, 10);
 
 const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, samples: Q.msaa }));
 composer.addPass(new RenderPass(scene, camera));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.28, 0.45, 2.4); // matches the game renderer
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.28, 0.45, 2.4); // 与游戏渲染器一致
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
@@ -43,7 +43,7 @@ controls.enableDamping = true;
 controls.dampingFactor = 0.08;
 controls.target.set(0, 0.6, 0);
 
-// ------------------------------------------------------------------ placeholder arena
+// ------------------------------------------------------------------ 占位场地
 const deckGroup = new THREE.Group();
 scene.add(deckGroup);
 const deckMat = new THREE.MeshStandardMaterial({ color: '#d8d2c4', roughness: 0.86 });
@@ -56,7 +56,7 @@ const addBox = (x0, x1, y0, y1, z0, z1, color = '#d8d2c4', rough = 0.85) => {
 };
 let footprint = null;
 if (layout === 'notch') {
-  // Tidewater-like outline: main slab + side strips with a water notch on each side
+  // 类似 Tidewater 的轮廓：主板 + 侧条，每侧带一个水口凹槽
   footprint = [
     { minX: -21, maxX: 21, minZ: -44, maxZ: 44 },
     { minX: -25, maxX: -21, minZ: -44, maxZ: 6 }, { minX: -25, maxX: -21, minZ: 14, maxZ: 44 },
@@ -80,25 +80,25 @@ addBox(14, 21, 0, 1.3, -30, -22, '#c7c2b8');
 addBox(-21, -14, 0, 1.3, 22, 30, '#c7c2b8');
 addBox(4.4, 5.8, 0, 1.4, -25.2, -23.8, '#c9a27c');
 addBox(-5.8, -4.4, 0, 1.4, 23.8, 25.2, '#c9a27c');
-addBox(-3, 3, 0, 8.8, 18, 21, '#b3abd0'); // a tall tower to test long shadows
-const WALL = { x: 11.5, z: -3 };          // test wall (face at z = -3, facing +Z) for climb drips / laser / beam impacts
+addBox(-3, 3, 0, 8.8, 18, 21, '#b3abd0'); // 一座高塔，用于测试长阴影
+const WALL = { x: 11.5, z: -3 };          // 测试墙（面在 z = -3，朝 +Z），用于攀爬滴落 / 激光 / 光束撞击
 addBox(10, 13, 0, 3.0, -3.6, -3, '#cfd6d8');
-// railings along the long edges
+// 沿长边的栏杆
 addBox(-25, -24.6, 0, 1.05, -43.4, 43.4, '#a9b4bc');
 addBox(24.6, 25, 0, 1.05, -43.4, 43.4, '#a9b4bc');
-// spawn pads (glowy-ish)
+// 出生点发射台（略带发光）
 for (const z of [-39.2, 39.2]) {
   const pad = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 2.2, 0.08, 40), new THREE.MeshStandardMaterial({ color: '#f3f1ec', roughness: 0.5 }));
   pad.position.set(0, 2.24, z); pad.receiveShadow = true; deckGroup.add(pad);
 }
 
-// ------------------------------------------------------------------ environment
+// ------------------------------------------------------------------ 环境
 const t0 = performance.now();
 const env = new Environment(renderer, scene, { bounds: BOUNDS, theme: params.get('theme') || 'day', shadowSize: Q.shadowSize, footprint });
 scene.environment = env.envMap;
 const envBuildMs = performance.now() - t0;
 
-// ------------------------------------------------------------------ fx (optional until the module exists)
+// ------------------------------------------------------------------ 特效（模块存在前为可选）
 let fx = null;
 const colliders = deckGroup.children;
 const ray = new THREE.Raycaster();
@@ -119,7 +119,7 @@ function collider(from, to) {
   _hit.normal.copy(h.face.normal).applyMatrix3(_nm).normalize();
   return _hit;
 }
-// paint preview: little flat discs where paint droplets land
+// 涂装预览：涂料滴落处的小扁圆片
 const PAINT_MAX = 600;
 const paintMesh = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 14), new THREE.MeshStandardMaterial({ roughness: 0.25, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), PAINT_MAX);
 paintMesh.count = 0; paintMesh.receiveShadow = true; paintMesh.frustumCulled = false;
@@ -147,7 +147,7 @@ try {
   fx.onDropletLand = paintSplat;
 } catch (e) { fxError = e; console.warn('FX module not loaded:', e.message); }
 
-// ------------------------------------------------------------------ camera presets
+// ------------------------------------------------------------------ 相机预设
 const CAMS = {
   fx: { pos: [21.5, 3.3, 8.5], target: [14, 0.9, -1], fov: 70 },
   fxWide: { pos: [26, 7, 14], target: [14, 1.5, -1], fov: 70 },
@@ -176,12 +176,12 @@ function setCam(name) {
   ui.cams.forEach((b) => b.classList.toggle('on', b.dataset.k === name));
 }
 
-// ------------------------------------------------------------------ effects
+// ------------------------------------------------------------------ 特效
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 const continuous = []; // { until, fn(dt, t) }
 function effectCenter() {
-  // fire effects around the orbit target, projected onto the deck when it is on the deck
+  // 环绕轨道目标发射特效，目标在甲板上时投影到甲板
   const t = controls.target;
   return V(Math.max(-22, Math.min(22, t.x)), 0, Math.max(-40, Math.min(40, t.z)));
 }
@@ -195,7 +195,7 @@ const EFFECTS = {
   muzzle: (c, col) => { let acc = 0; continuous.push({ until: simTime + 1.0, fn: (dt) => { acc -= dt; if (acc <= 0) { acc += 0.1; const p = c.clone().add(V(3, 1.15, 2)); const d = V(-1, 0.05, -0.45).normalize(); fx.muzzle(p, d, col); for (let i = 0; i < 1; i++) fx.drop(p, d.clone().multiplyScalar(18).add(V((Math.random() - 0.5) * 1.5, 1 + Math.random(), (Math.random() - 0.5) * 1.5)), col, { size: 0.13, paint: true }); } } }); },
   spawnFlash: (c, col) => fx.spawnFlash(c.clone().add(V(0, 0.02, 0)), col),
   rain: (c, col) => { const p = c.clone().add(V(0, 5.5, 0)); continuous.push({ until: simTime + 4, fn: (dt) => fx.rain(p, 3.4, col, dt) }); },
-  // ---- Effect recipes (see src/fx/fx.js header) ----
+  // ---- 特效配方（见 src/fx/fx.js 文件头） ----
   footsteps: (c, col) => {
     const other = otherTeam(col);
     inkPatch(c.x + 0.2, c.z + 1.5, 1.7, col); inkPatch(c.x + 3.9, c.z + 1.5, 1.7, other);
@@ -293,7 +293,7 @@ const EFFECTS = {
 function otherTeam(col) { return col === TEAM.a ? TEAM.b : TEAM.a; }
 const timers = [];
 function later(delay, fn) { timers.push({ t: simTime + delay, fn }); }
-// flat team-colour "ink" disc on the ground (lab stand-in for painted turf)
+// 地面上的扁平队伍色“墨水”圆片（实验室中代替已涂地的地面）
 function inkPatch(x, z, r, col) { paintSplat(V(x, 0.001, z), UP, col, r / 3.75); }
 const FX_KEYS = Object.keys(EFFECTS);
 function fire(name, team = 'a') {
@@ -335,7 +335,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
 });
 
-// ------------------------------------------------------------------ loop
+// ------------------------------------------------------------------ 主循环
 let paused = false, slow = 1, simTime = 0, freezeAt = Infinity;
 let last = performance.now(), fpsAcc = 0, fpsN = 0, fps = 0, statsLine = '';
 function simulate(dt) {
@@ -370,7 +370,7 @@ function frame(now) {
 setCam(params.get('cam') || 'fx');
 requestAnimationFrame(frame);
 
-// Measure draw calls / triangles of one frame. which: 'all' | 'env' (env only, no deck/fx) — direct render, no post.
+// 测量单帧的绘制调用 / 三角形数。which: 'all' | 'env'（仅环境，无甲板/特效）——直接渲染，无后处理。
 function measure(which = 'all') {
   const hidden = [];
   if (which === 'env') { for (const o of [deckGroup, paintMesh, ...(fx ? [fx.root] : [])]) { if (o && o.visible) { o.visible = false; hidden.push(o); } } }
@@ -398,12 +398,12 @@ window.lab = {
   setView: (pos, target, fov) => { camera.position.fromArray(pos); controls.target.fromArray(target); if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } controls.update(); },
   theme: (t) => { setTheme(t); return env.theme; },
   fire, effects: () => FX_KEYS.slice(),
-  // run simulation for `ms` more (real time), then freeze
+  // 再运行模拟 `ms` 毫秒（真实时间），然后冻结
   freeze: (ms = 0) => { paused = false; freezeAt = simTime + ms / 1000; return freezeAt; },
   pause: (p = true) => { paused = p; },
-  // deterministic: advance simulation by ms in fixed 1/60 steps (works while paused)
+  // 确定性：以固定 1/60 步长推进模拟 ms 毫秒（暂停时也有效）
   step: (ms) => { step(ms); return simTime; },
-  // fire an effect then advance exactly `ms` and pause — for mid-flight screenshots
+  // 触发特效后精确推进 `ms` 并暂停——用于拍摄飞行途中的截图
   shot: (name, team = 'a', ms = 150, clear = true) => { paused = true; if (clear) { fx?.clear(); continuous.length = 0; timers.length = 0; paintMesh.count = 0; paintNext = 0; } const r = fire(name, team); step(ms); return r; },
   fxStats: () => fx ? { ...fx.stats(), tris: fx.triangles?.() } : null,
   clear: () => { fx?.clear(); continuous.length = 0; timers.length = 0; paintMesh.count = 0; paintNext = 0; },

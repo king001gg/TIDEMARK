@@ -1,7 +1,7 @@
 @import url('hud.css');
 /* =====================================================================================
-   INKWAVE — UI (menus + HUD). Everything is namespaced .iw-*.
-   Sizing unit --u = 1/100 of a 16:9 frame fitted to the viewport (16px at 1600x900).
+   TIDEMARK — UI（菜单 + HUD）。所有内容均使用 .iw-* 命名空间。
+   尺寸单位 --u = 适配视口的 16:9 画面的 1/100（1600x900 时为 16px）。
    ===================================================================================== */
 @font-face { font-family: 'Titan One'; src: url('../assets/fonts/TitanOne-latin.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: block; }
 @font-face { font-family: 'Rubik'; src: url('../assets/fonts/Rubik-latin.woff2') format('woff2'); font-weight: 400 900; font-style: normal; font-display: block; }
@@ -23,7 +23,7 @@
   --a: #ff8a14; --a-rgb: 255,138,20; --a-dark: #b8620f; --a-deep: #6a3a12; --a-light: #ffc48a; --a-ink: #15121c;
   --b: #2f5bff; --b-rgb: 47,91,255; --b-dark: #2442b4; --b-deep: #1d2766; --b-light: #98b0ff; --b-ink: #ffffff;
   position: absolute; inset: 0;
-  font-family: 'Rubik', system-ui, sans-serif; font-weight: 500;
+  font-family: 'Rubik', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Source Han Sans SC', system-ui, sans-serif; font-weight: 500;
   color: #fff; line-height: 1.2;
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -31,19 +31,19 @@
 .iw-ui *, .iw-hud *, .iw-hud-over * { box-sizing: border-box; }
 .iw-ui svg, .iw-hud svg, .iw-hud-over svg { display: block; overflow: visible; }
 
-/* team / accent ink fills used inside inline SVG */
+/* 内联 SVG 中使用的队伍 / 强调墨水填充 */
 .iw-fa { fill: var(--a); } .iw-fb { fill: var(--b); } .iw-fta { fill: var(--tw); }
 .iw-fself { fill: var(--self); } .iw-fenemy { fill: var(--enemy); } .iw-fby { fill: var(--by); } .iw-fwin { fill: var(--jw); }
 .iw-fdanger { fill: #ff3d5e; }
 
-/* chunky display type: thick outline painted under the fill */
+/* 厚重展示字体：填充下方绘制的粗描边 */
 .iw-display {
-  font-family: 'Titan One', 'Rubik', sans-serif; font-weight: 400; letter-spacing: .015em;
+  font-family: 'Titan One', 'Rubik', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Source Han Sans SC', sans-serif; font-weight: 400; letter-spacing: .015em;
   -webkit-text-stroke: .17em var(--k); paint-order: stroke fill;
   text-shadow: 0 .085em 0 var(--k), 0 .16em .12em rgba(0, 0, 0, .28);
 }
 
-/* ------------------------------------------------------------------ layers */
+/* ------------------------------------------------------------------ 层 */
 .iw-ui { z-index: 20; pointer-events: none; }
 .iw-ui.is-active { pointer-events: auto; }
 .iw-ui__layer { position: absolute; inset: 0; }
@@ -52,9 +52,9 @@
 .iw-hud.is-hidden { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s linear .3s; }
 .iw-hud-over { z-index: 30; pointer-events: none; }
 
-/* ------------------------------------------------------------------ entrance / exit motion
-   Entrances animate the individual `translate` / `scale` properties so they compose with each element's own
-   `transform` (tilts, focus lifts) instead of fighting it. */
+/* ------------------------------------------------------------------ 进场 / 退场动效
+   进场动画作用于独立的 `translate` / `scale` 属性，从而与各元素自身的
+   `transform`（倾斜、聚焦抬升）组合，而不是相互冲突。 */
 .iw-in { animation: iw-in-up .6s var(--spring) backwards; animation-delay: calc(var(--i, 0) * 38ms + 40ms); }
 .iw-in--up { animation-name: iw-in-up; }
 .iw-in--down { animation-name: iw-in-down; }
@@ -79,7 +79,7 @@
 @keyframes iw-fade { from { opacity: 0; } }
 @keyframes iw-pop { from { opacity: 0; scale: .7; } 55% { opacity: 1; } }
 
-/* feedback micro-animations (scale / translate properties only) */
+/* 反馈微动画（仅 scale / translate 属性） */
 .is-press { animation: iw-press .32s var(--spring); }
 @keyframes iw-press { 0% { scale: .93; translate: 0 calc(var(--u) * .25); } }
 .is-bump-h { animation: iw-bump-h .32s var(--out); }
@@ -87,7 +87,7 @@
 @keyframes iw-bump-h { 30% { translate: calc(var(--u) * .5) 0; } 60% { translate: calc(var(--u) * -.3) 0; } }
 @keyframes iw-bump-v { 30% { translate: 0 calc(var(--u) * .45); } 60% { translate: 0 calc(var(--u) * -.25); } }
 
-/* ------------------------------------------------------------------ backgrounds / scrims */
+/* ------------------------------------------------------------------ 背景 / 遮罩 */
 .iw-scrim-left { position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(90deg, rgba(12, 9, 22, .74) 0%, rgba(12, 9, 22, .5) 36%, rgba(12, 9, 22, .08) 60%, rgba(12, 9, 22, 0) 70%),
               linear-gradient(0deg, rgba(12, 9, 22, .45), rgba(12, 9, 22, 0) 22%);
@@ -95,7 +95,7 @@
 .iw-scrim-full { position: absolute; inset: 0; pointer-events: none; background: rgba(12, 9, 22, .55); backdrop-filter: blur(4px) saturate(1.1); animation: iw-fade .35s both; }
 .iw-dimbg { position: absolute; inset: 0; background: rgba(8, 6, 14, .6); backdrop-filter: blur(8px) saturate(.8); }
 
-/* ------------------------------------------------------------------ glass ink panel */
+/* ------------------------------------------------------------------ 玻璃墨水面板 */
 .iw-panel {
   position: relative;
   background: linear-gradient(170deg, rgba(38, 31, 58, .9), rgba(18, 14, 30, .92));
@@ -110,7 +110,7 @@
   -webkit-mask-image: linear-gradient(135deg, #000 0%, transparent 55%); mask-image: linear-gradient(135deg, #000 0%, transparent 55%);
 }
 
-/* ------------------------------------------------------------------ focus cursor (springs between items) */
+/* ------------------------------------------------------------------ 焦点光标（在选项间弹跳） */
 .iw-cursor { position: absolute; left: 0; top: 0; z-index: 50; pointer-events: none; opacity: 0; transition: opacity .18s; will-change: transform; }
 .iw-cursor.is-on { opacity: 1; }
 .iw-cursor__ring { position: absolute; inset: 0; border-radius: inherit; border: 3px solid #fff;
@@ -123,7 +123,7 @@
   50% { box-shadow: 0 0 0 3px var(--k), 0 0 0 9px rgba(var(--a-rgb), .28), 0 0 calc(var(--u) * 2.4) rgba(var(--a-rgb), .7); }
 }
 
-/* ------------------------------------------------------------------ chunky buttons */
+/* ------------------------------------------------------------------ 厚重按钮 */
 .iw-btn {
   --bg: rgba(20, 16, 32, .9); --fill: var(--a); --fill-ink: var(--a-ink);
   position: relative; display: flex; align-items: center; gap: calc(var(--u) * 1.1);
@@ -169,7 +169,7 @@
 .iw-btn--modal { font-size: calc(var(--u) * 1.6); padding: calc(var(--u) * 1) calc(var(--u) * 2); }
 @keyframes iw-stripes { to { background-position: -48px 0; } }
 
-/* ------------------------------------------------------------------ input glyphs */
+/* ------------------------------------------------------------------ 输入符号 */
 .iw-key {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   min-width: 2.15em; height: 2.15em; padding: 0 .45em; margin: 0 .12em .22em;
@@ -197,7 +197,7 @@
 .iw-ui.is-pad .iw-kbm { display: none !important; }
 .iw-hint__label { font-weight: 700; }
 
-/* ------------------------------------------------------------------ prompts bar, header, corners */
+/* ------------------------------------------------------------------ 提示条、页眉、角落 */
 .iw-prompts {
   position: absolute; right: calc(var(--u) * 2.6); bottom: calc(var(--u) * 1.9);
   display: flex; align-items: center; gap: calc(var(--u) * 1.8);
@@ -230,13 +230,13 @@
 .iw-chip i { display: block; width: 1.7em; height: 1.7em; color: var(--a); }
 .iw-chip i svg { width: 100%; height: 100%; }
 
-/* ------------------------------------------------------------------ logo */
+/* ------------------------------------------------------------------ 徽标 */
 .iw-logo { position: relative; display: inline-flex; flex-direction: column; align-items: center; isolation: isolate; }
 .iw-logo--xl { font-size: calc(var(--u) * 11.5); }
 .iw-logo--md { font-size: calc(var(--u) * 6.2); }
 .iw-logo--sm { font-size: calc(var(--u) * 3.4); }
 .iw-logo__splat { position: absolute; z-index: -1; left: 50%; top: 50%; width: 5.4em; transform: translate(-50%, -52%) rotate(-3deg); }
-.iw-logo__word { display: flex; font-family: 'Titan One', sans-serif; line-height: 1; }
+.iw-logo__word { display: flex; font-family: 'Titan One', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; line-height: 1; }
 .iw-logo__l {
   display: inline-block; color: #fff; padding: 0 .005em;
   -webkit-text-stroke: .14em var(--k); paint-order: stroke fill;
@@ -263,7 +263,7 @@
 @keyframes iw-drip { 0% { transform: scaleY(.25); } 62% { transform: scaleY(1); } 70% { transform: scaleY(.7); } 100% { transform: scaleY(.25); } }
 @keyframes iw-drop { 0%, 60% { transform: translateY(-20px) scale(.2); opacity: 0; } 64% { transform: translateY(0) scale(1); opacity: 1; } 100% { transform: translateY(140px) scale(.7); opacity: 0; } }
 
-/* ------------------------------------------------------------------ LOADING */
+/* ------------------------------------------------------------------ 加载 */
 .iw-loading { background: radial-gradient(120% 90% at 50% 40%, #2b2050 0%, #161029 58%, #0b0814 100%); }
 .iw-loading::after { content: ''; position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(rgba(255, 255, 255, .06) 1.2px, transparent 1.6px) 0 0 / 12px 12px;
@@ -296,7 +296,7 @@
 .iw-tip__text.is-in { animation: iw-tip-in .5s var(--spring); }
 @keyframes iw-tip-in { from { opacity: 0; translate: calc(var(--u) * 2) 0; } }
 
-/* ------------------------------------------------------------------ TITLE */
+/* ------------------------------------------------------------------ 标题 */
 .iw-title { cursor: pointer; }
 .iw-title__scrim { position: absolute; inset: 0; pointer-events: none;
   background: radial-gradient(ellipse 60% 48% at 50% 40%, rgba(12, 9, 22, .3), rgba(12, 9, 22, 0) 70%),
@@ -310,9 +310,9 @@
 @keyframes iw-press-pulse { 0%, 100% { scale: 1; opacity: 1; } 50% { scale: 1.07; opacity: .72; } }
 .iw-title.is-go .iw-title__presstext { animation: iw-go-flash .3s steps(2) 2, iw-press-pulse 1.5s ease-in-out infinite; color: var(--a); }
 @keyframes iw-go-flash { 50% { opacity: .2; } }
-.iw-title .iw-corner--bl b { font-family: 'Titan One', sans-serif; font-weight: 400; letter-spacing: .06em; }
+.iw-title .iw-corner--bl b { font-family: 'Titan One', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif; font-weight: 400; letter-spacing: .06em; }
 
-/* ------------------------------------------------------------------ MAIN */
+/* ------------------------------------------------------------------ 主菜单 */
 .iw-main__logo { position: absolute; left: calc(var(--u) * 3.4); top: calc(var(--u) * 2.6); }
 .iw-main__menu { position: absolute; left: calc(var(--u) * 3.8); top: 52%; transform: translateY(-50%); display: flex; flex-direction: column; gap: calc(var(--u) * 1.15); width: calc(var(--u) * 30); }
 .iw-main__menu .iw-btn--xl { margin-bottom: calc(var(--u) * .5); }
@@ -349,7 +349,7 @@
 .iw-kitcard__kind { margin-top: .3em; font: 800 var(--fs-xs) / 1 'Rubik', sans-serif; letter-spacing: .12em; text-transform: uppercase; opacity: .65; }
 .iw-kitcard__chips { display: flex; flex-wrap: wrap; gap: calc(var(--u) * .5); }
 
-/* ------------------------------------------------------------------ SETUP */
+/* ------------------------------------------------------------------ 对局设置 */
 .iw-setup__body { position: absolute; left: calc(var(--u) * 3.6); top: calc(var(--u) * 10.4); width: min(calc(var(--u) * 60), 62vw); display: flex; flex-direction: column; gap: calc(var(--u) * 1.1); }
 .iw-setup__maps { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(var(--u) * 1.2); }
 .iw-setup__maps .iw-mapcard__art { aspect-ratio: 1.75 / 1; }
@@ -412,7 +412,7 @@
 .iw-setup.is-launch .iw-btn--start { animation: iw-launch .4s var(--spring) forwards; }
 @keyframes iw-launch { 40% { scale: 1.12; } 100% { scale: 1.02; } }
 
-/* ------------------------------------------------------------------ segmented / slider / toggle / tabs / rows */
+/* ------------------------------------------------------------------ 分段控件 / 滑块 / 开关 / 标签页 / 行 */
 .iw-seg { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: calc(var(--u) * .3); border-radius: 999px;
   background: rgba(0, 0, 0, .5); box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .1), inset 0 3px 6px rgba(0, 0, 0, .35); }
 .iw-seg__hl { position: absolute; top: calc(var(--u) * .3); bottom: calc(var(--u) * .3); left: calc(var(--u) * .3); width: calc((100% - var(--u) * .6) / var(--n)); border-radius: 999px;
@@ -489,7 +489,7 @@
 .iw-row.is-flash { animation: iw-row-flash .6s; }
 @keyframes iw-row-flash { 20% { background: rgba(var(--a-rgb), .4); } }
 
-/* ------------------------------------------------------------------ SETTINGS */
+/* ------------------------------------------------------------------ 设置 */
 .iw-settings__panel { position: absolute; left: calc(var(--u) * 3.6); top: calc(var(--u) * 10.4); width: min(calc(var(--u) * 58), 64vw); padding: calc(var(--u) * 1.2); }
 .iw-rows { min-height: calc(var(--u) * 14); }
 .iw-row--link .iw-row__ctrl { gap: .5em; font: 800 var(--fs-s) / 1 'Rubik', sans-serif; letter-spacing: .08em; opacity: .85; }
@@ -499,7 +499,7 @@
 .iw-settings__help { flex: 1; min-height: 2.6em; font: 500 var(--fs-s) / 1.3 'Rubik', sans-serif; color: var(--muted); }
 .iw-settings__help.is-in { animation: iw-tip-in .35s var(--spring); }
 
-/* ------------------------------------------------------------------ LOADOUT */
+/* ------------------------------------------------------------------ 配装 */
 .iw-loadout__body { position: absolute; left: calc(var(--u) * 3.6); top: calc(var(--u) * 10.4); width: min(calc(var(--u) * 52), 54vw); display: flex; flex-direction: column; gap: calc(var(--u) * 1.05); }
 .iw-loadout__body .iw-seclabel { margin: calc(var(--u) * .3) 0 calc(var(--u) * .2); }
 .iw-name { display: flex; align-items: center; gap: calc(var(--u) * 1.2); width: 100%; padding: calc(var(--u) * .5) calc(var(--u) * .5) calc(var(--u) * .5) calc(var(--u) * 1.3); border-radius: calc(var(--u) * 1.2);
@@ -559,7 +559,7 @@
 .iw-kit b { display: block; margin: .25em 0 .25em; font: 400 calc(var(--u) * 1.3) / 1 'Titan One', sans-serif; }
 .iw-kit span { display: block; font: 500 var(--fs-xs) / 1.3 'Rubik', sans-serif; color: #d0cadf; }
 
-/* ------------------------------------------------------------------ HOW TO PLAY */
+/* ------------------------------------------------------------------ 玩法说明 */
 .iw-howto__body { position: absolute; left: calc(var(--u) * 3.6); right: calc(var(--u) * 3.6); top: calc(var(--u) * 10.4); display: grid; grid-template-columns: 1.3fr 1fr; gap: calc(var(--u) * 2.2); align-items: start; }
 .iw-howto__rules { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--u) * 1.5); }
 .iw-rule { position: relative; padding: calc(var(--u) * 1) calc(var(--u) * 1) calc(var(--u) * 1.3); border-radius: calc(var(--u) * 1.5); background: rgba(22, 18, 34, .92);
@@ -590,26 +590,9 @@
 .iw-ctl__keys em { margin: 0 .35em; font: 700 var(--fs-xs) / 1 'Rubik', sans-serif; font-style: normal; opacity: .6; }
 .iw-ctl--compact .iw-ctl__row { min-height: calc(var(--u) * 2.6); }
 
-/* ------------------------------------------------------------------ CREDITS */
-.iw-cred__view { position: absolute; left: 50%; top: 0; bottom: 0; width: min(calc(var(--u) * 58), 92vw); transform: translateX(-50%); overflow: hidden;
-  -webkit-mask-image: linear-gradient(transparent 0, #000 20%, #000 80%, transparent 100%); mask-image: linear-gradient(transparent 0, #000 20%, #000 80%, transparent 100%); }
-.iw-cred__roll { position: absolute; left: 0; right: 0; top: 0; text-align: center; will-change: transform; }
-.iw-cred__logo { margin-bottom: calc(var(--u) * 5); }
-.iw-cred__lead { margin: 0 0 calc(var(--u) * 7); font: 600 var(--fs-l) / 1.3 'Rubik', sans-serif; color: #e6e1f2; }
-.iw-cred__sec { margin: 0 0 calc(var(--u) * 6.5); }
-.iw-cred__sec h3 { margin: 0 0 calc(var(--u) * 1.1); font: 900 var(--fs-s) / 1 'Rubik', sans-serif; letter-spacing: .28em; text-transform: uppercase; color: var(--a); }
-.iw-cred__sec p { margin: calc(var(--u) * .45) 0; font: 400 calc(var(--u) * 2) / 1.25 'Titan One', sans-serif; }
-.iw-cred__sec p.dim { font: 500 var(--fs-m) / 1.3 'Rubik', sans-serif; opacity: .7; }
-.iw-cred__cast { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(var(--u) * 1) calc(var(--u) * 1.2); margin-top: calc(var(--u) * 1.4); }
-.iw-cred__cast span { display: flex; align-items: center; justify-content: center; gap: .45em; font: 700 var(--fs-m) / 1 'Rubik', sans-serif; }
-.iw-cred__cast i { display: block; width: calc(var(--u) * 1.9); height: calc(var(--u) * 1.9); color: var(--c); }
-.iw-cred__cast i svg { width: 100%; height: 100%; }
-.iw-cred__end { position: relative; display: grid; place-items: center; height: calc(var(--u) * 22); margin-top: calc(var(--u) * 5); isolation: isolate; }
-.iw-cred__endsplat { position: absolute; z-index: -1; width: calc(var(--u) * 28); animation: iw-spin 40s linear infinite; }
-.iw-cred__end .iw-display { font-size: calc(var(--u) * 4.8); }
 @keyframes iw-spin { to { rotate: 360deg; } }
 
-/* ------------------------------------------------------------------ PAUSE */
+/* ------------------------------------------------------------------ 暂停 */
 .iw-pause__dim { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8, 6, 14, .84), rgba(8, 6, 14, .5)); backdrop-filter: blur(7px) saturate(.8); animation: iw-fade .25s both; }
 .iw-pause__col { position: absolute; left: calc(var(--u) * 3.8); top: 50%; transform: translateY(-50%); width: calc(var(--u) * 30); display: flex; flex-direction: column; gap: calc(var(--u) * 2.2); }
 .iw-pause__title { position: relative; isolation: isolate; font-size: calc(var(--u) * 5); line-height: 1; padding-left: calc(var(--u) * .5); }
@@ -618,7 +601,7 @@
 .iw-pause__ref { position: absolute; right: calc(var(--u) * 3.8); top: 50%; transform: translateY(-50%); width: calc(var(--u) * 34); padding: calc(var(--u) * 1.5) calc(var(--u) * 1.7) calc(var(--u) * 1.2); }
 .iw-pause__ref .iw-seclabel { margin-bottom: calc(var(--u) * .7); }
 
-/* ------------------------------------------------------------------ MODAL */
+/* ------------------------------------------------------------------ 模态框 */
 .iw-modal { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(8, 6, 14, .62); backdrop-filter: blur(5px); animation: iw-fade .2s both; }
 .iw-modal.is-leaving { animation: iw-fade-out .2s forwards; pointer-events: none; }
 @keyframes iw-fade-out { to { opacity: 0; } }
@@ -629,7 +612,7 @@
 .iw-modal__text { margin: calc(var(--u) * 1) auto calc(var(--u) * 2.2); max-width: 34em; font: 500 var(--fs-m) / 1.4 'Rubik', sans-serif; color: var(--muted); }
 .iw-modal__btns { display: flex; justify-content: center; gap: calc(var(--u) * 1.3); }
 
-/* ------------------------------------------------------------------ RESULTS */
+/* ------------------------------------------------------------------ 结算 */
 .iw-res__scrim { position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(10, 8, 18, .42) 0%, rgba(10, 8, 18, 0) 17%, rgba(10, 8, 18, 0) 34%, rgba(10, 8, 18, .74) 50%, rgba(10, 8, 18, .9) 100%); animation: iw-fade .6s both; }
 .iw-res__head { position: absolute; left: calc(var(--u) * 3.8); top: calc(var(--u) * 2.6); isolation: isolate; }
@@ -702,7 +685,7 @@
 .iw-results .iw-btn:not(.iw-btn--primary) { --fill: var(--ta); --fill-ink: var(--ta-ink); }
 .iw-results .iw-btn--primary.is-focus, .iw-btn--primary.is-focus { color: var(--fill-ink); }
 
-/* ------------------------------------------------------------------ WIPE */
+/* ------------------------------------------------------------------ 转场擦除 */
 .iw-wipe { position: absolute; inset: 0; z-index: 60; pointer-events: none; overflow: hidden; visibility: hidden; }
 .iw-wipe.is-run { visibility: visible; }
 .iw-wipe__cv { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
@@ -717,13 +700,13 @@
 
 
 /* =====================================================================================
-   MENUS v2 — micro-interactions, live previews, pause match panel, results awards (menus.js + menu-art.js)
+   菜单 v2 — 微交互、实时预览、暂停对局面板、结算奖励（menus.js + menu-art.js）
    ===================================================================================== */
-/* award / emblem icon cut-outs take a light metal colour */
+/* 奖励 / 徽章图标的镂空部分采用浅金属色 */
 .iw-ico-cut { stroke: var(--cut, #fff); }
 circle.iw-ico-cut { fill: var(--cut, #fff); }
 
-/* DOM ink burst (inkBurst in menu-art.js) */
+/* DOM 墨水迸发（menu-art.js 中的 inkBurst） */
 .iw-burst { position: absolute; width: 0; height: 0; z-index: 45; pointer-events: none; color: var(--c); }
 .iw-burst__splat { position: absolute; left: calc(var(--u) * -3.2 * var(--s)); top: calc(var(--u) * -3.2 * var(--s)); width: calc(var(--u) * 6.4 * var(--s)); height: calc(var(--u) * 6.4 * var(--s)); animation: iw-burst-splat .75s var(--out) forwards; }
 .iw-burst__splat svg { width: 100%; height: 100%; filter: drop-shadow(0 0 0 var(--k)); }
@@ -735,10 +718,10 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
   border-radius: 50%; background: currentColor; box-shadow: 0 0 0 2px var(--k); animation: iw-burst-drop var(--t) cubic-bezier(.2, .75, .35, 1) forwards; }
 @keyframes iw-burst-drop { 0% { opacity: 1; transform: translate(0, 0) scale(1.3); } 70% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--dx), calc(var(--dy) + var(--u) * 1.6)) scale(.35); } }
 
-/* buttons: ink floods in from the pointer / arrival side (see .iw-btn__blob), press squash */
+/* 按钮：墨水从指针 / 进入侧涌入（见 .iw-btn__blob），按下时压扁 */
 .iw-btn.is-hover:not(.is-focus) .iw-btn__blob { transform: translate(-50%, -50%) scale(.08) rotate(-20deg); }
 
-/* ------------------------------------------------------------------ title */
+/* ------------------------------------------------------------------ 标题 */
 .iw-title__logoin { position: relative; }
 .iw-title__shock { position: absolute; left: 50%; top: 46%; width: calc(var(--u) * 44); height: calc(var(--u) * 44); margin: calc(var(--u) * -22) 0 0 calc(var(--u) * -22); border-radius: 50%;
   border: calc(var(--u) * .7) solid rgba(255, 255, 255, .95); box-shadow: 0 0 0 3px rgba(21, 18, 28, .5); opacity: 0; pointer-events: none; }
@@ -747,7 +730,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 @keyframes iw-title-shock { 0% { opacity: 1; scale: .25; } 100% { opacity: 0; scale: 1.25; border-width: 1px; } }
 @keyframes iw-title-go { 0% { scale: 1; } 30% { scale: 1.09 .9; } 62% { scale: .97 1.05; } 100% { scale: 1; } }
 
-/* ------------------------------------------------------------------ main */
+/* ------------------------------------------------------------------ 主菜单 */
 .iw-main__desc { position: absolute; left: calc(var(--u) * 4.3); top: calc(52% + var(--u) * 16.9); display: flex; align-items: center; gap: .6em; max-width: calc(var(--u) * 30);
   font: 600 var(--fs-m) / 1.3 'Rubik', sans-serif; color: rgba(255, 255, 255, .92); text-shadow: 0 2px 0 rgba(0, 0, 0, .5), 0 0 8px rgba(0, 0, 0, .35); }
 .iw-main__descdot { flex: none; width: .62em; height: .62em; border-radius: 50%; background: var(--a); box-shadow: 0 0 0 2px var(--k); animation: iw-descdot 1.6s ease-in-out infinite; }
@@ -763,7 +746,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
   background: linear-gradient(100deg, transparent 0 40%, rgba(255, 255, 255, .75) 50%, transparent 60% 100%) 0 0 / 300% 100% no-repeat; animation: iw-glint 3.2s ease-in-out infinite 1s; }
 @keyframes iw-glint { 0% { background-position: 100% 0; } 55%, 100% { background-position: 0% 0; } }
 
-/* ------------------------------------------------------------------ setup: map cards (3D tilt, pan, glare, own focus ring) */
+/* ------------------------------------------------------------------ 对局设置：地图卡片（3D 倾斜、平移、眩光、独立焦点环） */
 .iw-mapcard { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotate(var(--tilt, 0deg)); }
 .iw-mapcard.is-hover { transition: transform .2s var(--out), box-shadow .25s; }
 .iw-mapcard.is-focus { transform: perspective(900px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(calc(var(--u) * -.5)) scale(1.03);
@@ -782,7 +765,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-mapcard__sel { position: absolute; top: calc(var(--u) * 1.15); right: calc(var(--u) * 4); padding: .3em .65em; border-radius: 999px; background: var(--a); color: var(--a-ink);
   font: 900 var(--fs-xs) / 1 'Rubik', sans-serif; letter-spacing: .12em; box-shadow: 0 0 0 2px var(--k); opacity: 0; scale: .4; transform-origin: right center; transition: opacity .2s, scale .4s var(--spring2); }
 .iw-mapcard.is-sel .iw-mapcard__sel { opacity: 1; scale: 1; }
-/* START: charge-up bar, ready chip, running chevrons */
+/* START：蓄力条、就绪标签、流动的箭头 */
 .iw-btn--start .iw-btn__sub { max-width: calc(var(--u) * 17.5); }
 .iw-btn--start .iw-btn__text { min-width: 0; }
 .iw-start__charge { position: absolute; left: calc(var(--u) * 1.3); right: calc(var(--u) * 1.3); bottom: calc(var(--u) * .5); height: calc(var(--u) * .42); border-radius: 999px; background: rgba(0, 0, 0, .22); overflow: hidden; }
@@ -800,7 +783,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-start__chev i:nth-child(2) { animation-delay: .14s; } .iw-start__chev i:nth-child(3) { animation-delay: .28s; }
 @keyframes iw-chev { 0%, 100% { opacity: .2; } 40% { opacity: 1; } }
 
-/* ------------------------------------------------------------------ loadout: weapon cards + detail */
+/* ------------------------------------------------------------------ 配装：武器卡片 + 详情 */
 .iw-wcard { transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) rotate(var(--tilt, 0deg)); }
 .iw-wcard.is-hover { transition: transform .18s var(--out), box-shadow .25s; }
 .iw-wcard.is-focus { transform: perspective(700px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateY(calc(var(--u) * -.4)) scale(1.05);
@@ -823,7 +806,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-stat__bar.is-down .iw-stat__fill { background: linear-gradient(180deg, #ffc2cb -30%, #ff5a74 50%, #c22a44); }
 .iw-wd.is-enter .iw-stat { animation: iw-tip-in .45s var(--spring) backwards; animation-delay: calc(var(--i) * 60ms + 200ms); }
 
-/* ------------------------------------------------------------------ settings: rows, controls, saved chip */
+/* ------------------------------------------------------------------ 设置：行、控件、已保存标签 */
 .iw-row__pip { display: inline-block; width: .5em; height: .5em; margin-right: .65em; border-radius: 50%; background: rgba(255, 255, 255, .25); vertical-align: .08em; transition: background .2s, scale .3s var(--spring), box-shadow .2s; }
 .iw-row.is-focus .iw-row__pip { background: var(--a); scale: 1.45; box-shadow: 0 0 8px rgba(var(--a-rgb), .9); }
 .iw-slider__def { position: absolute; z-index: 1; top: calc(var(--u) * -.38); bottom: calc(var(--u) * -.38); left: calc(var(--d) * 100%); width: 3px; margin-left: -1.5px; border-radius: 2px; background: rgba(255, 255, 255, .5); pointer-events: none; }
@@ -842,7 +825,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-saved.is-on i { background: #3ddc84; color: var(--k); }
 @keyframes iw-saved-pop { 0% { scale: .9; } 40% { scale: 1.06; } }
 
-/* ------------------------------------------------------------------ settings: live preview card */
+/* ------------------------------------------------------------------ 设置：实时预览卡片 */
 .iw-prev { position: absolute; left: calc(var(--u) * 5.6 + min(var(--u) * 58, 64vw)); top: calc(var(--u) * 10.4); width: calc(var(--u) * 30.5); padding: calc(var(--u) * 1.2);
   border-radius: calc(var(--u) * 1.5); background: linear-gradient(170deg, rgba(38, 31, 58, .9), rgba(18, 14, 30, .92)); backdrop-filter: blur(14px) saturate(1.3);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .08), inset 0 2px 0 rgba(255, 255, 255, .06), 0 calc(var(--u) * .45) 0 rgba(0, 0, 0, .38), 0 calc(var(--u) * 1.4) calc(var(--u) * 3) rgba(0, 0, 0, .28); }
@@ -861,7 +844,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv-cap { flex: none; max-width: 100%; font: 600 calc(var(--u) * .78) / 1.25 'Rubik', sans-serif; color: rgba(255, 255, 255, .88); text-align: center; }
 .iw-pv-cap b { color: var(--a-light); font-weight: 900; }
 .iw-pv-row { flex: none; display: flex; align-items: center; gap: calc(var(--u) * .8); width: 100%; }
-/* look speed */
+/* 视角速度 */
 .iw-pv-screen { position: relative; width: 100%; flex: 1 1 auto; min-height: 0; border-radius: calc(var(--u) * .8); overflow: hidden; box-shadow: inset 0 0 0 3px #15121c; }
 .iw-pv-pano { position: absolute; left: 0; top: 0; width: 300%; height: 100%; transform: translateX(-33.333%); will-change: transform; }
 .iw-pv-xhair { position: absolute; left: 50%; top: 50%; width: calc(var(--u) * 1.5); height: calc(var(--u) * 1.5); margin: calc(var(--u) * -.75); border-radius: 50%; border: 2.5px solid #fff; box-shadow: 0 0 0 1.5px var(--k), inset 0 0 0 1.5px var(--k); }
@@ -869,7 +852,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv-input { flex: none; font-size: calc(var(--u) * 1.1); will-change: transform; }
 .iw-pv-stat { flex: 1; font: 600 calc(var(--u) * .78) / 1.25 'Rubik', sans-serif; color: rgba(255, 255, 255, .88); }
 .iw-pv-stat b { color: var(--a-light); font-weight: 900; }
-/* invert */
+/* 反色 */
 .iw-pv--invert { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: 1fr auto; align-items: center; justify-items: center; column-gap: calc(var(--u) * .9); }
 .iw-pv--invert .iw-pv-cap { grid-column: 1 / -1; }
 .iw-pv-inv__in { position: relative; font-size: calc(var(--u) * 1.4); padding-top: calc(var(--u) * 1.8); }
@@ -883,14 +866,14 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv--invert.is-on .iw-pv-inv__view { animation-name: iw-inv-view-r; }
 @keyframes iw-inv-view { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(22px); } }
 @keyframes iw-inv-view-r { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-22px); } }
-/* field of view */
+/* 视野范围 */
 .iw-pv-fov__ghost { fill: none; stroke: rgba(21, 18, 28, .38); stroke-width: 2; stroke-dasharray: 5 5; }
 .iw-pv-fov__wedge { fill: rgba(var(--a-rgb), .28); stroke: var(--a); stroke-width: 2.5; stroke-linejoin: round; }
 .iw-pv-fov__halo { fill: #fff; opacity: 0; transition: opacity .2s; }
 .iw-pv-fov__t { opacity: .4; transition: opacity .2s; }
 .iw-pv-fov__t.is-in { opacity: 1; }
 .iw-pv-fov__t.is-in .iw-pv-fov__halo { opacity: .85; }
-/* quality ladder + chips */
+/* 画质档位 + 标签 */
 .iw-pv--quality { flex-direction: row; align-items: stretch; gap: calc(var(--u) * 1); }
 .iw-pv-ladder { flex: 0 0 38%; display: flex; align-items: flex-end; gap: calc(var(--u) * .45); padding: calc(var(--u) * .5) calc(var(--u) * .3) 0; }
 .iw-pv-ladder__col { flex: 1; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: calc(var(--u) * .4); }
@@ -904,7 +887,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv-chip small { font: 800 calc(var(--u) * .56) / 1 'Rubik', sans-serif; letter-spacing: .1em; text-transform: uppercase; opacity: .65; white-space: nowrap; }
 .iw-pv-chip b { font: 400 calc(var(--u) * .95) / 1 'Titan One', sans-serif; white-space: nowrap; }
 .iw-pv-chip.is-off b { opacity: .45; }
-/* shadows / bloom / fps / minimap / shake */
+/* 阴影 / 泛光 / fps / 小地图 / 抖动 */
 .iw-pv-shadow { transition: opacity .3s; }
 .iw-pv--shadow:not(.is-on) .iw-pv-shadow { opacity: 0; }
 .iw-pv-bloom__glow { opacity: 0; transition: opacity .35s; }
@@ -914,7 +897,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv.is-on .iw-pv-pop { opacity: 1; transform: none; }
 .iw-pv-shake__frame { width: 100%; flex: 1 1 auto; min-height: 0; display: flex; }
 .iw-pv-boom { opacity: 0; transform-box: fill-box; transform-origin: center; }
-/* audio meter */
+/* 音频电平表 */
 .iw-pv-audio__box { flex: 1 1 auto; min-height: 0; width: 100%; display: flex; align-items: center; gap: calc(var(--u) * 1); padding: 0 calc(var(--u) * .6); }
 .iw-pv-audio__icon { flex: none; width: calc(var(--u) * 3.6); height: calc(var(--u) * 3.6); color: #fff; transition: opacity .25s; }
 .iw-pv-audio__icon svg { width: 100%; height: 100%; }
@@ -922,7 +905,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv-meter i { flex: 1; height: 100%; border-radius: 999px; background: linear-gradient(0deg, var(--a), var(--a-light) 62%, #fff); transform: scaleY(.05); will-change: transform; }
 .iw-pv--audio.is-mute .iw-pv-meter i { background: rgba(255, 255, 255, .22); }
 .iw-pv--audio.is-mute .iw-pv-audio__icon { opacity: .35; }
-/* colorblind palettes */
+/* 色盲配色 */
 .iw-pv--cb { gap: calc(var(--u) * .6); }
 .iw-pv-pal { position: relative; width: 100%; padding: calc(var(--u) * .6) calc(var(--u) * 3) calc(var(--u) * .6) calc(var(--u) * .8); border-radius: calc(var(--u) * .8); background: rgba(255, 255, 255, .06);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .08); transition: opacity .25s, box-shadow .25s, background .25s; }
@@ -938,7 +921,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv--cb:not(.is-on) .iw-pv-pal--std, .iw-pv--cb.is-on .iw-pv-pal--cb { background: rgba(var(--a-rgb), .16); box-shadow: inset 0 0 0 2px var(--a); }
 .iw-pv--cb:not(.is-on) .iw-pv-pal--std .iw-pv-pal__check, .iw-pv--cb.is-on .iw-pv-pal--cb .iw-pv-pal__check { opacity: 1; scale: 1; }
 .iw-pv--cb:not(.is-on) .iw-pv-pal--cb, .iw-pv--cb.is-on .iw-pv-pal--std { opacity: .45; }
-/* bot difficulty */
+/* 机器人难度 */
 .iw-pv-bots { display: flex; gap: calc(var(--u) * .55); width: 100%; }
 .iw-pv-bot { flex: 1; display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .35); padding: calc(var(--u) * .7) calc(var(--u) * .3); border-radius: calc(var(--u) * .9); background: rgba(255, 255, 255, .06); opacity: .5; transition: opacity .25s, background .25s, box-shadow .25s; }
 .iw-pv-bot > i { display: block; width: calc(var(--u) * 2.7); height: calc(var(--u) * 2.7); color: #fff; }
@@ -947,13 +930,13 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv-bot.is-on { opacity: 1; background: rgba(var(--a-rgb), .2); box-shadow: inset 0 0 0 2px var(--a); animation: iw-bot-hop .5s var(--spring2); }
 .iw-pv-bot.is-on > i { color: var(--a); }
 @keyframes iw-bot-hop { 30% { translate: 0 calc(var(--u) * -.5); } }
-/* match length */
+/* 对局时长 */
 .iw-pv-len__box { position: relative; flex: 1 1 auto; min-height: 0; aspect-ratio: 1; display: grid; place-items: center; }
 .iw-pv-watch { position: absolute; inset: 0; width: 100%; height: 100%; }
 .iw-pv-watch__arc { transition: stroke-dasharray .5s var(--spring); }
 .iw-pv-len__num { position: relative; font-size: calc(var(--u) * 2); translate: 0 calc(var(--u) * .45); }
 .iw-pv-len__num.is-pop { animation: iw-pop .4s var(--spring2); }
-/* link / tab / reset */
+/* 链接 / 标签页 / 重置 */
 .iw-pv-link__art { display: flex; gap: calc(var(--u) * 1.4); }
 .iw-pv-link__art i { display: block; width: calc(var(--u) * 4.2); height: calc(var(--u) * 4.2); color: #fff; animation: iw-link-bob 2.4s ease-in-out infinite; }
 .iw-pv-link__art i:nth-child(2) { color: var(--a); animation-delay: -1.2s; }
@@ -967,7 +950,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv-tab__list { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * .35); }
 .iw-pv-tab__list span { padding: .3em .7em; border-radius: 999px; background: rgba(255, 255, 255, .08); font: 700 var(--fs-xs) / 1.1 'Rubik', sans-serif; }
 
-/* ------------------------------------------------------------------ pause: live match panel */
+/* ------------------------------------------------------------------ 暂停：实时对局面板 */
 .iw-panel--flat { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .08), 0 calc(var(--u) * .45) 0 rgba(0, 0, 0, .38); }
 .iw-pmatch { position: absolute; right: calc(var(--u) * 3.8); top: 50%; transform: translateY(-50%); width: calc(var(--u) * 47); padding: calc(var(--u) * 1.3) calc(var(--u) * 1.5) calc(var(--u) * 1.2);
   display: flex; flex-direction: column; gap: calc(var(--u) * .95); }
@@ -1039,7 +1022,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pctl .iw-ctl__act { font-size: var(--fs-s); }
 .iw-pctl .iw-ctl__keys { font-size: var(--fs-s); }
 
-/* ------------------------------------------------------------------ results: head, tags, medals */
+/* ------------------------------------------------------------------ 结算：头部、标签、奖牌 */
 .iw-res__head { right: calc(var(--u) * 3.8); }
 .iw-res__title { display: inline-block; }
 .iw-res__metarow { display: flex; align-items: center; flex-wrap: wrap; gap: calc(var(--u) * .6); margin-top: calc(var(--u) * .9); }
@@ -1079,7 +1062,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 @keyframes iw-medal-shine { 0% { transform: translateX(-130%); } 32%, 100% { transform: translateX(130%); } }
 .iw-medal__label { margin-top: calc(var(--u) * .55); padding: .28em .55em .24em; border-radius: .4em; background: var(--k); color: #fff; font: 400 calc(var(--u) * .9) / 1 'Titan One', sans-serif; letter-spacing: .03em; white-space: nowrap; box-shadow: 0 0 0 1.5px rgba(255, 255, 255, .28); }
 .iw-medal__val { margin-top: calc(var(--u) * .3); font: 800 calc(var(--u) * .68) / 1 'Rubik', sans-serif; letter-spacing: .04em; color: rgba(255, 255, 255, .9); text-shadow: 0 1px 2px #000, 0 0 4px rgba(0, 0, 0, .6); white-space: nowrap; }
-/* coverage */
+/* 覆盖率 */
 .iw-cover__names b { font-variant-numeric: tabular-nums; }
 .iw-cover__crown { opacity: 0; scale: .3; }
 .iw-res__cover.is-landed .iw-cover__crown { animation: iw-crown-in .6s var(--spring2) forwards; }
@@ -1090,7 +1073,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-cover__shine { position: absolute; inset: 0; background: linear-gradient(100deg, rgba(255, 255, 255, 0) 30%, rgba(255, 255, 255, .5) 45%, rgba(255, 255, 255, 0) 60%); transform: translateX(-110%); }
 .iw-res__cover.is-landed .iw-cover__shine { animation: iw-cover-shine 1.1s var(--out) .1s; }
 @keyframes iw-cover-shine { to { transform: translateX(110%); } }
-/* tables */
+/* 表格 */
 .iw-ttable__win { display: inline-flex; align-items: center; gap: .3em; margin-left: .6em; padding: .22em .5em .2em .35em; border-radius: .4em; background: #ffd54a; color: var(--k); font: 900 .92em / 1 'Rubik', sans-serif; font-style: normal; letter-spacing: .08em; rotate: -3deg; box-shadow: 0 0 0 2px var(--k); }
 .iw-ttable__win i { display: block; width: 1.25em; height: 1.25em; }
 .iw-ttable__win i svg { width: 100%; height: 100%; }
@@ -1110,7 +1093,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-prow.is-counted .iw-prow__turf b { animation: iw-count-pop .35s var(--spring2); }
 @keyframes iw-count-pop { 0% { scale: 1.35; } }
 .iw-prow__turfbar { transition: none; }
-/* xp breakdown */
+/* 经验值明细 */
 .iw-xp.has-bd { padding-top: calc(var(--u) * .7); padding-bottom: calc(var(--u) * .7); }
 .iw-xp__bd { display: flex; flex-wrap: wrap; gap: calc(var(--u) * .5) calc(var(--u) * 1.1); margin-top: calc(var(--u) * .55); }
 .iw-xpb { display: inline-flex; align-items: baseline; gap: .4em; opacity: 0; translate: 0 calc(var(--u) * .4); transition: opacity .25s, translate .35s var(--spring); }
@@ -1119,17 +1102,17 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-xpb b { font: 400 calc(var(--u) * 1) / 1 'Titan One', sans-serif; color: var(--ta-light); }
 
 
-/* ------------------------------------------------------------------ reduced motion (light touch) */
+/* ------------------------------------------------------------------ 减弱动态（轻量处理） */
 @media (prefers-reduced-motion: reduce) {
-  .iw-logo__l, .iw-drip path, .iw-drip__drop, .iw-bgblob, .iw-cursor__ring, .iw-btn--primary::before, .iw-res__splat svg, .iw-cred__endsplat, .iw-title__presstext { animation: none !important; }
+  .iw-logo__l, .iw-drip path, .iw-drip__drop, .iw-bgblob, .iw-cursor__ring, .iw-btn--primary::before, .iw-res__splat svg, .iw-title__presstext { animation: none !important; }
   .iw-in, .iw-rowin { animation-duration: .2s !important; animation-delay: 0s !important; }
   .iw-wipe__mark { display: none; }
 }
 
-/* lab/debug: freeze or slow every animation (set by tools/ui-lab.js) */
+/* lab/调试：冻结或放慢所有动画（由 tools/ui-lab.js 设置） */
 .iw-lab-freeze *, .iw-lab-freeze *::before, .iw-lab-freeze *::after { animation-play-state: paused !important; }
 
-/* ------------------------------------------------------------------ settings previews: aim assist, vibration */
+/* ------------------------------------------------------------------ 设置预览：瞄准辅助、振动 */
 .iw-pv-aim__trail { stroke: rgba(var(--a-rgb), .9); stroke-width: 3; stroke-dasharray: 2 6; stroke-linecap: round; }
 .iw-pv-aimm__row { display: flex; gap: calc(var(--u) * 1.4); }
 .iw-pv-aimm__dev { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .5); padding: calc(var(--u) * .9) calc(var(--u) * 1.2); border-radius: calc(var(--u) * 1); background: rgba(255, 255, 255, .06); font-size: calc(var(--u) * 1.3); transition: opacity .25s, background .25s, box-shadow .25s; }
@@ -1148,10 +1131,10 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-pv--rumble.is-buzz .iw-pv-rumble__pad i { animation: iw-rumble-wave .5s var(--out); }
 @keyframes iw-rumble-wave { 0% { opacity: 1; scale: .6; } 100% { opacity: 0; scale: 1.5; } }
 .iw-pv--rumble.is-off .iw-pv-rumble__pad { opacity: .4; }
-/* loadout opened on top of a paused match: keep the right side (3D squidkid) crisp and bright */
+/* 在暂停的对局之上打开配装：保持右侧（3D 鱿鱼崽）清晰明亮 */
 .iw-loadout .iw-dimbg { backdrop-filter: none; background: linear-gradient(90deg, rgba(8, 6, 14, .72) 0%, rgba(8, 6, 14, .45) 45%, rgba(8, 6, 14, 0) 62%); }
 
-/* ------------------------------------------------------------------ results: podium moment first, then the scoreboard slides up */
+/* ------------------------------------------------------------------ 结算：先呈现领奖台时刻，然后计分板滑入 */
 .iw-results .iw-res__body { top: 46%; bottom: calc(var(--u) * 5.6); transition: translate .75s var(--spring), opacity .35s var(--out); }
 .iw-results.is-intro .iw-res__body { translate: 0 calc(var(--u) * 34); opacity: 0; pointer-events: none; transition: none; }
 .iw-results.is-intro .iw-res__medals { opacity: 0; }
@@ -1163,14 +1146,14 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-results.is-intro .iw-res__scrim { opacity: .35; }
 
 /* =====================================================================================
-   STAGE SELECT (setup) — Splatoon-style stage tickets, big hero render with a DAY / DUSK switch
+   地图选择（对局设置）— 斯普拉遁风格的地图票券，大幅主视觉渲染带 DAY / DUSK 切换
    ===================================================================================== */
 .iw-ui { --sal: env(safe-area-inset-left, 0px); --sar: env(safe-area-inset-right, 0px); --sat: env(safe-area-inset-top, 0px); --sab: env(safe-area-inset-bottom, 0px); }
 .iw-head { left: calc(var(--u) * 3.4 + var(--sal)); top: calc(var(--u) * 2.2 + var(--sat)); }
 .iw-prompts { right: calc(var(--u) * 2.6 + var(--sar)); bottom: calc(var(--u) * 1.9 + var(--sab)); }
 .iw-corner--bl { left: calc(var(--u) * 3.4 + var(--sal)); } .iw-corner--br { right: calc(var(--u) * 3.4 + var(--sar)); }
 
-/* background: the selected stage, blurred + graded, over the live arena */
+/* 背景：所选地图，模糊 + 调色后叠在实时场地上 */
 .iw-ss__bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .iw-ss__bgimg { position: absolute; left: -8%; top: -8%; width: 116%; height: 116%; object-fit: cover; opacity: 0;
   filter: blur(calc(var(--u) * 2.4)) saturate(1.45) brightness(.62); transition: opacity .8s var(--out); animation: iw-ss-drift 26s ease-in-out infinite alternate; }
@@ -1189,7 +1172,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
     linear-gradient(90deg, rgba(18, 8, 26, .84) 0%, rgba(22, 8, 30, .52) 30%, rgba(40, 10, 40, .2) 60%, rgba(30, 8, 34, .34) 100%),
     linear-gradient(0deg, rgba(14, 6, 22, .72), rgba(14, 6, 22, 0) 26%); }
 
-/* ---- left column: stage tickets + match options */
+/* ---- 左栏：地图票券 + 对局选项 */
 .iw-ss__left { position: absolute; left: calc(var(--u) * 3.6 + var(--sal)); top: calc(var(--u) * 10.4); width: calc(var(--u) * 25.5); display: flex; flex-direction: column; gap: calc(var(--u) * .9); }
 .iw-ss__list { display: flex; flex-direction: column; gap: calc(var(--u) * 1.15); max-height: calc(var(--u) * 26); padding: calc(var(--u) * .4) calc(var(--u) * .9) calc(var(--u) * .6) 0; margin-right: calc(var(--u) * -.9); overflow: visible; }
 .iw-ticket { position: relative; display: block; flex: none; width: 100%; height: calc(var(--u) * 7.1); padding: 0; border: 0; border-radius: calc(var(--u) * 1.3);
@@ -1252,7 +1235,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-setrow--stack .iw-seg__opt { padding: calc(var(--u) * .55) calc(var(--u) * .3); font-size: var(--fs-xs); }
 .iw-ss__match .iw-setup__desc { padding: 0 calc(var(--u) * .6) calc(var(--u) * .2); margin-top: calc(var(--u) * -.15); font-size: var(--fs-xs); min-height: 2.6em; }
 
-/* ---- hero */
+/* ---- 主视觉 */
 .iw-ss__hero { position: absolute; left: calc(var(--u) * 32); right: calc(var(--u) * 3.4 + var(--sar)); top: calc(var(--u) * 10.6); height: calc(var(--u) * 30.4); }
 .iw-ss__splat { position: absolute; z-index: 0; left: calc(var(--u) * -4.2); top: calc(var(--u) * -4.4); width: calc(var(--u) * 15); pointer-events: none; animation: iw-ss-splat 30s linear infinite; }
 .iw-ss__splat.is-b { left: auto; top: auto; right: calc(var(--u) * -3.6); bottom: calc(var(--u) * -5.4); width: calc(var(--u) * 12); animation-direction: reverse; animation-duration: 38s; }
@@ -1280,7 +1263,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-ss__ink.is-b { background: radial-gradient(circle at 30% 25%, rgba(255, 255, 255, .4), transparent 32%), var(--b); }
 .iw-ss__ink.is-time.is-dusk { background: linear-gradient(160deg, #ffd29a 0%, #ff8c5a 30%, #c84a9a 62%, #4a2a8a 100%); }
 .iw-ss__ink.is-time.is-day { background: linear-gradient(160deg, #fffbe0 0%, #9fe6ff 38%, #3aa4ec 75%, #2468c8 100%); }
-/* atmosphere over the render */
+/* 渲染图上的氛围效果 */
 .iw-ss__sun { position: absolute; right: -8%; top: -30%; width: 55%; aspect-ratio: 1; border-radius: 50%; pointer-events: none; mix-blend-mode: screen; opacity: .55; transition: opacity .8s, background .8s;
   background: radial-gradient(circle, rgba(255, 244, 214, .75) 0%, rgba(255, 226, 160, .25) 32%, transparent 62%); animation: iw-ss-sun 7s ease-in-out infinite alternate; }
 .iw-ss__hero[data-time="dusk"] .iw-ss__sun { opacity: .5; left: -12%; right: auto; top: 18%; background: radial-gradient(circle, rgba(255, 150, 110, .6) 0%, rgba(255, 110, 150, .2) 34%, transparent 62%); }
@@ -1312,7 +1295,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
   background: var(--k); color: #fff; font: 900 calc(var(--u) * .62) / 1 'Rubik', sans-serif; letter-spacing: .14em; }
 .iw-ss__layoutlbl i { display: block; width: 1.3em; height: 1.3em; color: var(--a); }
 .iw-ss__layoutlbl i svg { width: 100%; height: 100%; }
-/* caption: stage name on black tape + blurb */
+/* 说明文字：黑色胶带上的地图名 + 简介 */
 .iw-ss__caption { position: absolute; z-index: 2; left: calc(var(--u) * 1.6); bottom: calc(var(--u) * 1.5); right: calc(var(--u) * 17); display: flex; flex-direction: column; align-items: flex-start; gap: calc(var(--u) * .7); pointer-events: none; }
 .iw-ss__tape { position: relative; padding: calc(var(--u) * .55) calc(var(--u) * 1.3) calc(var(--u) * .7); background: var(--k); transform: rotate(-2.2deg); border-radius: calc(var(--u) * .35);
   box-shadow: calc(var(--u) * .35) calc(var(--u) * .35) 0 var(--a); clip-path: polygon(1.2% 6%, 99% 0, 100% 90%, 0 100%); }
@@ -1325,12 +1308,12 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 @keyframes iw-ss-tape { 0% { clip-path: polygon(1.2% 6%, 1.2% 0, 0 100%, 0 100%); } }
 .iw-ss__blurb { max-width: calc(var(--u) * 38); padding: 0 calc(var(--u) * .3); font: 600 var(--fs-m) / 1.3 'Rubik', sans-serif; color: #f2eefb; text-shadow: 0 2px 0 rgba(0, 0, 0, .55), 0 0 12px rgba(0, 0, 0, .5); }
 .iw-ss__caption.is-in .iw-ss__blurb { animation: iw-tip-in .5s var(--spring) .12s backwards; }
-/* drips off the frame's bottom edge */
+/* 从画框下边缘滴落 */
 .iw-ss__drips { position: absolute; z-index: 0; left: 6%; right: 34%; bottom: calc(var(--u) * -2.6); height: calc(var(--u) * 2.9); pointer-events: none; }
 .iw-ss__drips svg { width: 100%; height: 100%; overflow: visible; }
 .iw-ss__drip path { transform-box: fill-box; transform-origin: 50% 0; animation: iw-drip 4.6s cubic-bezier(.5, 0, .7, 1) infinite; animation-delay: calc(var(--d) * -.77s); }
 
-/* DAY / DUSK switch */
+/* DAY / DUSK 切换 */
 .iw-ss__time { position: absolute; z-index: 2; right: calc(var(--u) * 1.3); top: calc(var(--u) * 1.2); display: flex; flex-direction: column; align-items: stretch; gap: calc(var(--u) * .55);
   padding: calc(var(--u) * .7) calc(var(--u) * .8) calc(var(--u) * .75); border-radius: calc(var(--u) * 1.2); background: rgba(14, 11, 24, .74); backdrop-filter: blur(10px) saturate(1.2);
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .12), 0 calc(var(--u) * .35) 0 rgba(0, 0, 0, .35); transform: rotate(1.2deg); pointer-events: auto; }
@@ -1374,7 +1357,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-daytgl__opt.is-on { color: var(--k); -webkit-text-stroke: 0 transparent; }
 .iw-daytgl.is-edge-l, .iw-daytgl.is-edge-r { animation: iw-shake .3s; }
 
-/* ---- footer: weapon · look · start */
+/* ---- 页脚：武器 · 外观 · 开始 */
 .iw-ss__foot { position: absolute; left: calc(var(--u) * 32); right: calc(var(--u) * 3.4 + var(--sar)); top: calc(var(--u) * 44); display: flex; align-items: center; gap: calc(var(--u) * 1.1); }
 .iw-ss__foot .iw-wchip { flex: 1 1 0; min-width: 0; height: calc(var(--u) * 5.8); }
 .iw-ss__foot .iw-wchip__text b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1391,7 +1374,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-lchip.is-focus .iw-portrait { animation: iw-ss-bob 1.2s ease-in-out infinite; }
 @keyframes iw-ss-bob { 50% { translate: 0 calc(var(--u) * -.25); rotate: -3deg; } }
 
-/* launch */
+/* 启动 */
 .iw-ss.is-launch .iw-ss__frame { animation: iw-ss-launch .7s var(--spring) forwards; }
 @keyframes iw-ss-launch { 30% { scale: 1.035; filter: brightness(1.15); } 100% { scale: 1.02; } }
 .iw-ss.is-launch .iw-ticket.is-sel { animation: iw-ticket-pick .5s var(--spring); }
@@ -1402,7 +1385,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 }
 
 /* =====================================================================================
-   LOCKER — choose + customise your squidkid (live 3D kid on the pedestal to the right)
+   LOCKER — 选择并定制你的鱿鱼崽（右侧基座上的实时 3D 角色）
    ===================================================================================== */
 .iw-locker__body { position: absolute; left: calc(var(--u) * 3.6 + var(--sal)); top: calc(var(--u) * 10.4); width: min(calc(var(--u) * 57), 58vw); display: flex; flex-direction: column; gap: calc(var(--u) * .9); }
 .iw-ltabs { margin-bottom: 0; }
@@ -1480,7 +1463,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-lsaved.is-on { animation: iw-lsaved .9s var(--out); }
 @keyframes iw-lsaved { 15% { color: #fff; scale: 1.08; } }
 
-/* name tag + current look, top right above the kid */
+/* 名称标签 + 当前外观，位于角色上方的右上角 */
 .iw-ltag { position: absolute; right: calc(var(--u) * 3.4 + var(--sar)); top: calc(var(--u) * 2.4 + var(--sat)); width: min(calc(var(--u) * 29), 34vw); display: flex; flex-direction: column; gap: calc(var(--u) * .6); isolation: isolate; }
 .iw-ltag__blob { position: absolute; z-index: -1; left: calc(var(--u) * -2.6); top: calc(var(--u) * -1.6); width: calc(var(--u) * 7.5); pointer-events: none; animation: iw-ss-splat 40s linear infinite; }
 .iw-ltag__blob svg { width: 100%; height: 100%; }
@@ -1501,7 +1484,7 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 @media (prefers-reduced-motion: reduce) { .iw-ltag__blob, .iw-lspin > i { animation: none !important; } }
 
 /* =====================================================================================
-   LOADOUT v2 — grid scales to 9+ weapons; stats with icons + deltas; sub/special with cost; squidkid chip
+   配装 v2 — 网格可扩展至 9+ 把武器；带图标的属性 + 差值；带消耗的副武器/特殊武器；鱿鱼崽标签
    ===================================================================================== */
 .iw-loadout__body { left: calc(var(--u) * 3.6 + var(--sal)); width: min(calc(var(--u) * 54), 56vw); gap: calc(var(--u) * .95); }
 .iw-seclabel__count { margin-left: auto; padding: .3em .65em; border-radius: 999px; background: rgba(255, 255, 255, .1); font: 800 var(--fs-xs) / 1 'Rubik', sans-serif; letter-spacing: .1em; opacity: .8; }
@@ -1548,10 +1531,10 @@ circle.iw-ico-cut { fill: var(--cut, #fff); }
 .iw-loadout__look { position: absolute; right: calc(var(--u) * 3.4 + var(--sar)); top: calc(var(--u) * 2.6 + var(--sat)); width: min(calc(var(--u) * 26), 30vw); display: flex; }
 .iw-loadout__look .iw-wchip { width: 100%; transform: rotate(1.2deg); }
 .iw-loadout__look .iw-wchip.is-focus { transform: rotate(0deg) translateY(calc(var(--u) * .2)); }
-/* main menu: six entries (LOCKER joined) — slightly slimmer rows, description below the stack */
+/* 主菜单：六个条目（新增 LOCKER）— 行略窄，描述位于列表下方 */
 .iw-main__menu { gap: calc(var(--u) * .95); }
 .iw-main__menu .iw-btn--menu:not(.iw-btn--xl) { height: calc(var(--u) * 4.15); font-size: calc(var(--u) * 1.95); }
 .iw-main__desc { top: calc(52% + var(--u) * 17.6); }
-/* stage select: keep the header subtitle clear of the hero's corner splat; tickets never touch the hero */
+/* 地图选择：让页眉副标题避开主视觉角落的墨斑；票券绝不遮挡主视觉 */
 .iw-ss__splat:not(.is-b) { left: auto; right: calc(var(--u) * 16); top: calc(var(--u) * -3.2); width: calc(var(--u) * 9); }
 .iw-ss__left { width: calc(var(--u) * 24.6); }

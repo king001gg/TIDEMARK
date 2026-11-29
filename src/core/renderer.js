@@ -1,4 +1,4 @@
-// Renderer + post stack (MSAA HDR target → optional GTAO → bloom → grade/vignette → output).
+// 渲染器 + 后处理栈（MSAA HDR 目标 → 可选 GTAO → 泛光 → 调色/暗角 → 输出）。
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -13,8 +13,8 @@ const GradeShader = {
   uniforms: {
     tDiffuse: { value: null },
     uSat: { value: 1.08 },
-    uVib: { value: 0.12 },                               // extra saturation for muted colours only (ink never clips)
-    uContrast: { value: 1.07 },                          // log-space contrast around mid grey
+    uVib: { value: 0.12 },                               // 仅对低饱和颜色额外提升饱和度（墨水永不溢出）
+    uContrast: { value: 1.07 },                          // 围绕中灰的对数空间对比度
     uShadowTint: { value: new THREE.Vector3(0.975, 0.99, 1.035) },
     uHighTint: { value: new THREE.Vector3(1.025, 1.0, 0.972) },
     uLift: { value: 0.0 },
@@ -32,20 +32,20 @@ const GradeShader = {
     void main(){
       vec4 c = texture2D(tDiffuse, vUv);
       float l = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-      // vibrance: muted colours gain saturation, already-saturated ones (team ink) barely move
+      // 鲜艳度：低饱和颜色会增加饱和度，已饱和的（队伍墨水）几乎不变
       float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
       float chroma = (mx - mn) / max(mx, 1e-4);
       c.rgb = max(mix(vec3(l), c.rgb, uSat + uVib * (1.0 - smoothstep(0.1, 0.7, chroma))), 0.0);
-      // contrast in log space around mid grey (keeps HDR highlights ordered), then a cool-shadow / warm-light split tone
+      // 在中灰附近的对数空间做对比度（保持 HDR 高光有序），然后是冷阴影 / 暖高光分离色调
       c.rgb = 0.18 * pow(max(c.rgb, vec3(1e-6)) / 0.18, vec3(uContrast)) + uLift;
-      // split tone is for the world's neutrals: strongly saturated colours (team ink) keep their exact hue
+      // 分离色调针对世界的中性色：高饱和颜色（队伍墨水）保持其精确色相
       float lt = smoothstep(0.015, 0.55, l);
       c.rgb *= mix(vec3(1.0), mix(uShadowTint, uHighTint, lt), 1.0 - 0.85 * smoothstep(0.35, 0.8, chroma));
       vec2 q = (vUv - 0.5) * vec2(uAspect, 1.0);
       float r = length(q);
       float v = smoothstep(0.55, 1.25, r);
       c.rgb *= 1.0 - uVignette * v;
-      // low health: the HUD draws the coloured edge; here we only drain saturation + darken the rim slightly
+      // 低生命值：彩色边缘由 HUD 绘制；这里只抽掉饱和度并略微压暗边缘
       float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
       c.rgb = mix(c.rgb, vec3(lum), uHurt * 0.45);
       c.rgb *= 1.0 - uHurt * 0.25 * smoothstep(0.4, 1.2, r);
@@ -54,8 +54,8 @@ const GradeShader = {
     }`,
 };
 
-// r186's PCF filter uses a 5-tap rotated Vogel disk with per-pixel noise, which reads as grainy stipple on every soft
-// shadow edge. Swap it for a noise-free 3×3 grid of hardware-compared (bilinear) taps: smooth and temporally stable.
+// r186 的 PCF 过滤器使用带逐像素噪声的 5 采样旋转 Vogel 圆盘，在每条柔和
+// 阴影边缘上看起来像颗粒状点画。改为无噪声的 3×3 硬件比较（双线性）采样网格：平滑且时域稳定。
 (function patchShadowFilter() {
   const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
   const re = /shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( 0, 5, phi \) \* radius, shadowCoord\.z \) \)[\s\S]*?\) \* 0\.2;/;
@@ -119,7 +119,7 @@ export class Renderer {
     this.grade = new ShaderPass(GradeShader);
     this._gradeSrc = null;
     comp.addPass(this.grade);
-    // optional screen-FX pass (src/fx/screenfx.js) — runs in HDR linear space before tone mapping/output
+    // 可选屏幕特效通道（src/fx/screenfx.js）——在色调映射/输出之前以 HDR 线性空间运行
     if (this.extraPass) comp.addPass(this.extraPass);
     comp.addPass(new OutputPass());
     r.shadowMap.enabled = this.settings.shadows !== false;
@@ -127,7 +127,7 @@ export class Renderer {
     this.grade.uniforms.uAspect.value = w / h;
   }
 
-  // Install (or replace) the screen-FX post pass; kept across quality/setting rebuilds.
+  // 安装（或替换）屏幕特效后处理通道；在画质/设置重建时保留。
   setExtraPass(pass) {
     this.extraPass = pass;
     if (this.scene) this._buildComposer();
@@ -146,7 +146,7 @@ export class Renderer {
     if (this.bloom) this.bloom.enabled = !!(this.q.bloom && settings.bloom);
   }
 
-  // Dynamic resolution (never on ultra): scale the render density between 0.75 and 1 of the quality preset.
+  // 动态分辨率（极致画质下不使用）：在画质预设的 0.75 到 1 之间缩放渲染密度。
   setDynamicScale(s) {
     s = Math.max(0.75, Math.min(1, s));
     if (Math.abs(s - this.dynScale) < 0.01) return;
@@ -170,7 +170,7 @@ export class Renderer {
 
   render() {
     this.resize();
-    // colour grade recommended by the environment theme (day / dusk)
+    // 由环境主题（白天 / 黄昏）推荐的调色
     const gr = G.env && G.env.grade;
     if (gr && gr !== this._gradeSrc && this.grade) {
       this._gradeSrc = gr;

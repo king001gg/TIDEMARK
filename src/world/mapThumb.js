@@ -1,6 +1,6 @@
-// Top-down stage thumbnail (SVG markup) generated from the real layout data, for the setup-screen map cards.
-// Pure data → string (no three.js): boxes and ramp footprints, mirrored like the level, drawn with a height-shaded
-// drop shadow so structure reads at a glance. Long axis (z) runs left → right; team Alpha's base is on the left.
+// 由真实布局数据生成的俯视地图缩略图（SVG 标记），用于地图选择界面的地图卡片。
+// 纯数据 → 字符串（不依赖 three.js）：盒体与斜坡轮廓，像关卡一样镜像，使用高度明暗
+// 投影绘制，让结构一目了然。长轴（z）从左 → 右；Alpha 队的基地在左侧。
 
 const W = 344, H = 160;
 
@@ -16,15 +16,15 @@ export function layoutThumbSVG(layout, theme = 'day', teams = ['#18c7e8', '#ff4a
   const pad = 10;
   const s = Math.min((W - pad * 2) / (B.maxZ - B.minZ), (H - pad * 2) / (B.maxX - B.minX));
   const ox = (W - (B.maxZ - B.minZ) * s) / 2, oy = (H - (B.maxX - B.minX) * s) / 2;
-  const X = (z) => ox + (z - B.minZ) * s;          // world z → svg x
-  const Y = (x) => oy + (B.maxX - x) * s;          // world x → svg y (Alpha's right = up)
+  const X = (z) => ox + (z - B.minZ) * s;          // 世界 z → svg x
+  const Y = (x) => oy + (B.maxX - x) * s;          // 世界 x → svg y（Alpha 的右侧 = 上方）
   const sunset = theme === 'sunset', golden = theme === 'golden';
   const sea = sunset ? ['#ffb36b', '#e0607e', '#5b3b9a'] : golden ? ['#ffd49a', '#3aa9b6', '#185f86'] : ['#7fe3f5', '#2fb1e6', '#1e76cf'];
   const defs = `<defs><linearGradient id="tsea${layout.id}${theme}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sea[0]}"/><stop offset=".55" stop-color="${sea[1]}"/><stop offset="1" stop-color="${sea[2]}"/></linearGradient>
     <pattern id="tgr${layout.id}" width="2.4" height="2.4" patternUnits="userSpaceOnUse"><rect width="2.4" height="2.4" fill="#8fa0b3"/><rect width="1.2" height="1.2" fill="#dfe6ee"/></pattern>
     <pattern id="tst${layout.id}" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#f4ecdc"/><rect width="2" height="4" fill="#ffd66b"/></pattern></defs>`;
   const parts = [`<rect width="${W}" height="${H}" fill="url(#tsea${layout.id}${theme})"/>`];
-  // soft wave marks
+  // 柔和波纹
   for (let i = 0; i < 6; i++) { const y = 14 + i * 26, x = (i * 53) % 300; parts.push(`<path d="M${x} ${y} q8 -5 16 0 t16 0" stroke="#fff" stroke-opacity=".35" stroke-width="2.4" fill="none" stroke-linecap="round"/>`); }
   const blocks = expand(layout).map((d) => {
     if (d.kind === 'box') return { x0: d.min[0], x1: d.max[0], z0: d.min[2], z1: d.max[2], top: d.max[1], d };
@@ -44,10 +44,10 @@ export function layoutThumbSVG(layout, theme = 'day', teams = ['#18c7e8', '#ff4a
     else if (b.ramp) fill = `url(#tst${layout.id})`;
     else if (top <= 0.05) fill = sunset ? '#f1cfae' : golden ? '#f4e6cf' : '#f3ecdd';
     else { const k = Math.min(1, top / 5); fill = mix(sunset ? '#e8bf99' : golden ? '#ead6b6' : '#e7dcc6', sunset ? '#fbe6d0' : golden ? '#fff8ec' : '#ffffff', k); }
-    const tint = b.d.pattern === 5 && b.d.color ? b.d.color : null; // containers keep their colour
+    const tint = b.d.pattern === 5 && b.d.color ? b.d.color : null; // 集装箱保留自身颜色
     parts.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${top > 0.05 ? 1.4 : 2.5}" fill="${tint || fill}" stroke="#2a3552" stroke-opacity="${top > 0.05 ? 0.35 : 0.15}" stroke-width="1"/>`);
   }
-  // team splats + spawn rings
+  // 队伍墨斑 + 出生点圆环
   layout.spawnPads.forEach(([px, , pz], t) => {
     const cx = X(pz), cy = Y(px), c = teams[t];
     for (let i = 0; i < 5; i++) {

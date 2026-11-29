@@ -1,12 +1,12 @@
-// Map diorama overlay. While the map is held, the camera rig swoops the RENDERED view up into a tilted overhead shot of
-// the real stage (the live scene with its live ink — nothing is rebuilt; see CameraRig.mapK / _diorama). This layer
-// pins the people and places onto that view, Splatoon-style:
-//   · you (arrow = facing), your three teammates (weapon badge, name, [1]–[3]; greyed with a countdown while splatted),
-//     your base ([4]) — enemies are not shown
-//   · a virtual map cursor (pointer stays locked: mouse deltas / right stick) that snaps to pins and tilts the diorama a
-//     touch toward itself; click / A on a pin, or the number keys, to Super Jump — an ink arc previews the jump
-//   · a miniature finish: tilt-shift blur bands, a soft vignette, the stage name
-// Per frame it only projects a handful of points and writes transforms / CSS vars when they change.
+// 地图立体视图叠加层。按住地图时，相机装置将渲染视图拉升为倾斜的俯视镜头，
+// 对准真实地图（带实时墨水的实时场景——不会重建；见 CameraRig.mapK / _diorama）。该层
+// 将人物和地点以 Splatoon 风格钉在该视图上：
+//   · 你（箭头 = 朝向）、你的三名队友（武器徽章、名字、[1]–[3]；被击倒时变灰并显示倒计时）、
+//     你的基地（[4]）——不显示敌人
+//   · 一个虚拟地图光标（指针保持锁定：鼠标位移 / 右摇杆），可吸附到图钉，并让立体视图
+//     略微向自身倾斜；点击图钉 / 按 A，或按数字键，即可超级跳跃——墨水弧线会预览跳跃
+//   · 微缩模型质感：移轴模糊带、柔和暗角、地图名称
+// 每帧只投影少量点，且仅在变化时写入 transform / CSS 变量。
 import { h, clamp } from './ui-util.js';
 import { keycap, weaponIcon, richText } from './ui-icons.js';
 import { G } from '../core/ctx.js';
@@ -20,7 +20,7 @@ const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t
 
 export class DioramaOverlay {
   constructor(root) {
-    this.pins = [0, 1, 2, 3, 4].map((i) => this._pin(i));        // 0–2 allies, 3 base, 4 you
+    this.pins = [0, 1, 2, 3, 4].map((i) => this._pin(i));        // 0–2 队友，3 基地，4 你
     this.arc = h('svg', { class: 'iw-dio__arc', 'aria-hidden': 'true' });
     this.arc.innerHTML = '<path class="o"/><path class="i"/>';
     this.cursor = h('div', { class: 'iw-dio__cur' }, h('i'));
@@ -33,7 +33,7 @@ export class DioramaOverlay {
       this.arc,
       h('div', { class: 'iw-dio__pins' }, this.pins.map((p) => p.el)),
       this.cursor,
-      h('div', { class: 'iw-dio__head' }, h('small', { class: 'iw-dio__kicker' }, 'STAGE MAP'), this.title, this.when),
+      h('div', { class: 'iw-dio__head' }, h('small', { class: 'iw-dio__kicker' }, '地图'), this.title, this.when),
       this.foot);
     root.prepend(this.el);
     this.k = 0; this.on = false;
@@ -44,7 +44,7 @@ export class DioramaOverlay {
   _pin(i) {
     const self = i === 4, home = i === 3;
     const icon = h('span', { class: 'iw-pin__icon', html: self ? ARROW : home ? HOME_ICON : '' });
-    const name = h('span', { class: 'iw-pin__name' }, self ? 'YOU' : home ? 'BASE' : '');
+    const name = h('span', { class: 'iw-pin__name' }, self ? '你' : home ? '基地' : '');
     const state = h('span', { class: 'iw-pin__state' });
     const el = h('div', { class: 'iw-pin' + (self ? ' iw-pin--self' : '') + (home ? ' iw-pin--home' : '') },
       h('span', { class: 'iw-pin__ground' }), h('span', { class: 'iw-pin__stem' }),
@@ -74,7 +74,7 @@ export class DioramaOverlay {
     const col = G.teamHex?.[me.team] || '#ff8a14';
     if (col !== this._last.col) { this._last.col = col; this.el.style.setProperty('--c', col); }
     const canJump = !!(me.alive && me.canSuperJump && me.canSuperJump());
-    // ---- pins
+    // ---- 图钉
     for (let i = 0; i < 5; i++) {
       const p = this.pins[i];
       let tgt = null, ok = false, label = '', st = '', dead = false, weapon = null;
@@ -97,11 +97,11 @@ export class DioramaOverlay {
       if (!p.vis) { p.vis = true; p.el.style.display = ''; }
       p.el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
       if (i === 4) {
-        // facing arrow: screen-space direction of the player's forward
+        // 朝向箭头：玩家前方的屏幕空间方向
         const f = me.yaw || 0;
         _v2.set(tgt.x + Math.sin(f) * 3, tgt.y + 0.1, tgt.z + Math.cos(f) * 3).project(cam);
-        const sx = (_v2.x - _v.x) * W, sy = -(_v2.y - _v.y) * H;   // screen space, y down
-        p.icon.style.transform = `rotate(${Math.atan2(sx, -sy).toFixed(3)}rad)`;   // the arrow art points up
+        const sx = (_v2.x - _v.x) * W, sy = -(_v2.y - _v.y) * H;   // 屏幕空间，y 向下
+        p.icon.style.transform = `rotate(${Math.atan2(sx, -sy).toFixed(3)}rad)`;   // 箭头图形朝上
       }
       const key = `${label}|${st}|${dead ? 1 : 0}|${p.ok ? 1 : 0}|${this.hover === i ? 1 : 0}|${weapon}`;
       if (key !== p.key) {
@@ -116,7 +116,7 @@ export class DioramaOverlay {
         p.el.classList.toggle('is-hover', this.hover === i);
       }
     }
-    // ---- map cursor (pointer stays locked in play: steer with mouse deltas / right stick; snaps to pins)
+    // ---- 地图光标（游戏中指针保持锁定：用鼠标位移 / 右摇杆操控；吸附到图钉）
     const inp = G.input;
     let moved = false;
     if (inp) {
@@ -129,7 +129,7 @@ export class DioramaOverlay {
         moved = true; this.hasCursor = true;
       }
     }
-    // snap: nearest jumpable pin within reach
+    // 吸附：范围内最近的可跳跃图钉
     let best = -1, bd = 72;
     for (let i = 0; i < 4; i++) {
       const p = this.pins[i];
@@ -145,15 +145,15 @@ export class DioramaOverlay {
     if (this.hasCursor !== this._last.hc) { this._last.hc = this.hasCursor; this.cursor.classList.toggle('is-on', this.hasCursor); }
     this.cursor.style.transform = `translate3d(${cxp.toFixed(1)}px,${cyp.toFixed(1)}px,0)`;
     this.cursor.classList.toggle('is-snap', this.hover >= 0);
-    // parallax: the diorama leans a touch toward where you point
+    // 视差：立体视图会略微朝你指向的位置倾斜
     if (G.rig) { G.rig.dioLook.x = (this.cx - 0.5) * 2; G.rig.dioLook.y = (this.cy - 0.55) * 2; }
-    // click / A on a pin → super jump (number keys are handled by the player controller; flash their pin)
+    // 点击图钉 / 按 A → 超级跳跃（数字键由玩家控制器处理；闪烁对应图钉）
     if (inp && this.k > 0.7) {
       const click = (inp.locked && inp.mouse.leftPressed) || inp.padPressed?.has?.(0);
       if (click && this.hover >= 0) this._jump(this.hover, me);
       for (let i = 0; i < 4; i++) if (inp.wasPressed?.('Digit' + (i + 1))) this._flash(i);
     }
-    // ---- jump arc preview
+    // ---- 跳跃弧线预览
     const sp = this.pins[4], hp = this.hover >= 0 ? this.pins[this.hover] : null;
     const showArc = !!(hp && hp.vis && sp.vis && canJump && (this.hover === 3 || hp.ok));
     if (showArc !== this._last.arc) { this._last.arc = showArc; this.arc.classList.toggle('is-on', showArc); }
@@ -183,11 +183,11 @@ export class DioramaOverlay {
 
   _head() {
     const m = G.game?.mapDef;
-    this.title.textContent = (m?.name || 'Stage').toUpperCase();
-    this.when.textContent = G.game?.time === 'dusk' ? 'DUSK' : 'DAY';
+    this.title.textContent = (m?.name || '地图').toUpperCase();
+    this.when.textContent = G.game?.time === 'dusk' ? '黄昏' : '白天';
     const pad = G.input?.lastDevice === 'pad';
     this.foot.innerHTML = pad
-      ? richText('Right stick to point · A or D-pad to Super Jump · release VIEW to close')
-      : `${keycap('1')}${keycap('2')}${keycap('3')} <span>Super Jump to a teammate</span> ${keycap('4')} <span>Base</span> <em>·</em> <span>Point + click a pin</span> <em>·</em> <span>release</span> ${keycap('TAB')}`;
+      ? richText('右摇杆指向 · A 或十字键超级跳跃 · 松开 VIEW 关闭')
+      : `${keycap('1')}${keycap('2')}${keycap('3')} <span>超级跳跃到队友</span> ${keycap('4')} <span>基地</span> <em>·</em> <span>移动光标并点击标记</span> <em>·</em> <span>松开</span> ${keycap('TAB')}`;
   }
 }

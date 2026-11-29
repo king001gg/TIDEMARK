@@ -1,10 +1,10 @@
-// Deterministic handling / camera / aim measurements.
-// usage: node tools/measure-handling.mjs [--map tidewater|kelpline] [--only a,b,c] [--raw out.json]
-// Drives the live game with __inkwave.debug.freeze() and manual 60 Hz frames (rendering skipped), records per-frame
-// actor + camera state for scripted scenarios and prints metrics:
-//   accel/stop/reverse/turn times, facing turn rates, pos.y micro-bounce (2nd difference + high-pass residual),
-//   grounded flicker, camera angular jitter (high-pass residual of yaw/pitch), camera position jitter,
-//   jump arcs, jump buffer / coyote, swim + climb profiles, projectile-vs-crosshair error.
+// 确定性的操控 / 相机 / 瞄准测量。
+// 用法：node tools/measure-handling.mjs [--map tidewater|kelpline] [--only a,b,c] [--raw out.json]
+// 通过 __inkwave.debug.freeze() 和手动 60 Hz 帧（跳过渲染）驱动实时游戏，记录每帧
+// 角色与相机状态用于脚本化场景，并打印指标：
+//   加速/停止/反向/转向时间、朝向转动速率、pos.y 微小弹跳（二阶差分 + 高通残差）、
+//   着地状态抖动、相机角度抖动（yaw/pitch 高通残差）、相机位置抖动、
+//   跳跃弧线、跳跃缓冲 / 土狼时间、游泳 + 攀爬曲线、弹道与准星误差。
 import puppeteer from 'puppeteer-core';
 import { writeFileSync, mkdirSync } from 'node:fs';
 
@@ -16,12 +16,12 @@ const RAW = opt('raw', '');
 const BASE = opt('base', 'http://localhost:8490/');
 const URL = `${BASE}?autostart=600&map=${MAP}`;
 
-// ------------------------------------------------------------------------------------------ in-page library
+// ------------------------------------------------------------------------------------------ 页面内库
 const LIB = `(() => {
   const g = __inkwave, G = __G, a = g.match.local;
   const V = a.pos.constructor;
   g.debug.freeze(); g.debug.freezeBots();
-  // park everyone else far from the test lanes
+  // 将其他所有单位安置在远离测试通道处
   let k = 0; for (const o of g.match.actors) if (o !== a) { const pad = G.level.spawnPads[o.team]; o.pos.set(pad.x + (k++ % 4) * 1.2 - 1.8, pad.y + 0.02, pad.z); o.vel.set(0, 0, 0); }
   const S = {};
   const KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'ShiftLeft', 'KeyE'];
@@ -59,7 +59,7 @@ const LIB = `(() => {
   return 'ok';
 })()`;
 
-// ------------------------------------------------------------------------------------------ scenarios (in-page)
+// ------------------------------------------------------------------------------------------ 场景（页面内）
 const SC = {};
 SC.accel = `(() => { const S = __S, out = {};
   S.place(-3, 0.02, -26, 0);
@@ -75,7 +75,7 @@ SC.turn = `(() => { const S = __S, out = {};
   const r2 = []; S.keys(['KeyW', 'KeyD']); S.run(40, r2); out.t45 = r2;
   S.place(-3, 0.02, -28, 0); S.keys(['KeyW']); S.run(45);
   const r3 = []; S.keys(['KeyS']); S.run(50, r3); out.t180 = r3;
-  // circle strafe: W + mouse turning (camera yaw) — measures facing lag and camera smoothness under a steady mouse turn
+  // 绕圈平移：W + 鼠标转向（相机偏航）——测量稳定鼠标转动下的朝向延迟和相机平滑度
   S.place(-3, 0.02, -24, 0); S.keys(['KeyW']); S.run(30);
   const r4 = []; S.run(90, r4, () => { __inkwave.input.mouse.dx += 14; }); out.mouseTurn = r4;
   S.keys([]); return out; })()`;
@@ -96,13 +96,13 @@ SC.jump = `(() => { const S = __S, out = {};
   S.place(-3, 0.02, -30, 0); S.keys(['KeyW']); S.run(40); const r2 = []; S.keys(['KeyW', 'Space']); S.run(1, r2); S.keys(['KeyW']); S.run(60, r2); out.run = r2;
   S.keys([]); return out; })()`;
 SC.buffer = `(() => { const S = __S, out = {};
-  // jump buffer: press jump 6 frames (0.1 s) before touching down from a 1.2 m drop
+  // 跳跃缓冲：从 1.2 m 高处下落触地前 6 帧（0.1 s）按下跳跃
   const res = [];
   for (const early of [2, 4, 6, 8, 10]) {
     S.place(-3, 0.02, -26, 0); __inkwave.match.local.pos.y = 1.6; __inkwave.match.local.vel.y = 0;
     const r = []; let landF = -1;
     for (let i = 0; i < 80; i++) { S.frame(); r.push(S.sample(i / 60)); if (landF < 0 && r[i].gr) landF = i; }
-    // replay knowing the landing frame
+    // 已知落地帧后重放
     S.place(-3, 0.02, -26, 0); __inkwave.match.local.pos.y = 1.6; __inkwave.match.local.vel.y = 0;
     const r2 = []; let jumped = false;
     for (let i = 0; i < 80; i++) {
@@ -113,7 +113,7 @@ SC.buffer = `(() => { const S = __S, out = {};
     res.push({ early, landF, jumped });
   }
   out.buffer = res;
-  // coyote: walk off the spawn deck edge, press jump N frames after leaving the ground
+  // 郊狼时间：走出出生点甲板边缘，离开地面后第 N 帧按下跳跃
   const co = [];
   for (const late of [1, 3, 5, 7, 9]) {
     S.place(0, 2.22, -36.2, 0); S.keys(['KeyW']);
@@ -132,16 +132,16 @@ SC.swim = `(() => { const S = __S, out = {};
   S.paintStrip(-3, -33, -3, -14, 0.3, 1.6); S.paintStrip(-3, -21, 3.2, -21, 0.3, 1.6);
   S.place(-3, 0.02, -32, 0); S.keys(['ShiftLeft']); S.run(20);
   const r = []; S.keys(['ShiftLeft', 'KeyW']); S.run(55, r); out.go = r;
-  // turn left (A) at swim speed onto the cross strip → turn radius
+  // 以游泳速度向左（A）转入横向条带 → 转弯半径
   S.place(-3, 0.02, -31, 0); S.keys(['ShiftLeft', 'KeyW']); S.run(46);
   const r2 = []; S.keys(['ShiftLeft', 'KeyA']); S.run(40, r2); out.turn = r2;
-  // swim off the end of the strip onto dry ground
+  // 从条带末端游上干燥地面
   S.place(-3, 0.02, -24, 0); S.keys(['ShiftLeft', 'KeyW']); const r3 = []; S.run(70, r3); out.exit = r3;
-  // swim jump
+  // 游泳跳跃
   S.place(-3, 0.02, -30, 0); S.keys(['ShiftLeft', 'KeyW']); S.run(40); const r4 = []; S.keys(['ShiftLeft', 'KeyW', 'Space']); S.run(1, r4); S.keys(['ShiftLeft', 'KeyW']); S.run(60, r4); out.jump = r4;
   S.keys([]); return out; })()`;
 SC.climb = `(() => { const S = __S, out = {}, V = __G.camera.position.constructor, G = __G;
-  // central tower south face (z = -5, top 2.8): ink a column, swim in from the south, climb, pop onto the top
+  // 中央塔南面（z = -5，顶部 2.8）：涂出一条墨柱，从南侧游入，攀爬，跃上顶部
   for (let y = 0.3; y < 2.8; y += 0.5) for (let x = -4.4; x <= -1.6; x += 0.7) G.paint.splat(new V(x, y, -5.25), 0.8, 0, { seed: y + x });
   S.paintStrip(-3, -10, -3, -5.4, 0.3, 1.3);
   S.place(-3, 0.02, -10, 0, 0.05); S.keys(['ShiftLeft']); S.run(15);
@@ -150,11 +150,11 @@ SC.climb = `(() => { const S = __S, out = {}, V = __G.camera.position.constructo
   S.run(30, r); out.r = r; S.keys([]);
   return out; })()`;
 SC.stepLip = `(() => { const S = __S, out = {}, G = __G;
-  // list low obstacles (lips) in the level for reference
+  // 列出关卡中的低矮障碍（边缘）以供参考
   out.lips = G.level.blocks.filter((b) => b.solid && b.aabbMax.y - b.aabbMin.y < 0.45 && b.aabbMax.y > 0.02 && b.aabbMax.y < 0.5).map((b) => [b.id, +b.aabbMin.x.toFixed(2), +b.aabbMax.x.toFixed(2), +b.aabbMin.y.toFixed(2), +b.aabbMax.y.toFixed(2), +b.aabbMin.z.toFixed(2), +b.aabbMax.z.toFixed(2), b.hidden ? 1 : 0]).slice(0, 30);
   return out; })()`;
 SC.bots = `(() => { const g = __inkwave, G = __G, a = g.match.local, S = __S;
-  // un-freeze every bot (freezeBots shadowed the prototype update on each instance), park the local player
+  // 解冻每个机器人（freezeBots 在各实例上遮蔽了原型 update），安置本地玩家
   for (const o of g.match.actors) if (o.bot && !o.isLocal) delete o.bot.update;
   const N = 1800, per = new Map();
   const hits = new Map(), kills = new Map();
@@ -193,35 +193,35 @@ SC.bots = `(() => { const g = __inkwave, G = __G, a = g.match.local, S = __S;
     idleFrac: +(idle / n).toFixed(3), fireFrac: +(fire / n).toFixed(3), turf7: Math.round(turf), hits: H, splats: K };
 })()`;
 SC.lip = `(() => { const S = __S, out = {};
-  // 0.12 m pallet collider at x -23.99..-22.61, z -38.81..-37.59 (tidewater): walk over it
+  // x -23.99..-22.61、z -38.81..-37.59（tidewater）处 0.12 m 高的托盘碰撞体：走过它
   S.place(-23.3, 0.02, -36.9, Math.PI); const r = []; S.keys(['KeyW']); S.run(50, r); out.r = r; S.keys([]); return out; })()`;
 SC.grate = `(() => { const S = __S, out = {};
-  // kelpline grate bridge x 12..16, z -3..3 over the 2 m trench: kid walks across; squid drops through
+  // kelpline 格栅桥 x 12..16，z -3..3，横跨 2 m 沟槽：人形走过；鱿鱼形坠落穿过
   S.place(14, 0.02, -6, 0); const r = []; S.keys(['KeyW']); S.run(110, r); out.kid = r;
   S.place(14, 0.02, -5, 0); S.keys(['ShiftLeft']); S.run(10); const r2 = []; S.keys(['ShiftLeft', 'KeyW']); S.run(60, r2); out.squid = r2;
   S.keys([]); return out; })()`;
 SC.cam = `(() => { const S = __S, out = {};
-  // camera behaviour: back into a wall (collision pull-in), then walk out; strafe past a pillar
+  // 相机行为：后退撞墙（碰撞拉近），然后走出；平移经过柱子
   S.place(-3, 0.02, -8.2, Math.PI, -0.12); const r = []; S.keys(['KeyS']); S.run(40, r); S.keys(['KeyW']); S.run(60, r); out.wall = r;
-  // strafe along the tower's south face with the camera looking north (tower between?) and a pillar passing behind
+  // 沿塔南面平移，相机朝北（塔在中间？），一根柱子从后方经过
   S.place(-8, 0.02, -8, Math.PI / 2, -0.12); const r2 = []; S.keys(['KeyD']); S.run(120, r2); out.strafe = r2;
   S.keys([]); return out; })()`;
 SC.aim = `(async () => { const S = __S, out = {}, G = __G, g = __inkwave, a = g.match.local;
   const cfg = await import('/src/config.js');
   const V = a.pos.constructor;
   const res = [];
-  // stand facing the tower's south face (z = -5) from various distances; aim at a point on the wall at y=1.4
+  // 在多个距离上正对塔南面（z = -5）站立；瞄准墙上 y=1.4 处的一点
   const shoot = (weapon, d, yOff, spread0) => {
     a.setWeapon(weapon);
     S.place(-2.0, 0.02, -5 - d, 0, 0);
-    // aim so the crosshair is on (x=-2+lat, y=target, z=-5)
+    // 瞄准使准星落在 (x=-2+lat, y=target, z=-5)
     const target = new V(-2.0, 1.4 + yOff, -5);
     let hitPt = null, fireAim = null;
     const P = G.projectiles;
     const oImpact = P._impact.bind(P);
     P._impact = (p, hit) => { if (!hitPt) hitPt = hit.point.clone(); return oImpact(p, hit); };
     const w = cfg.WEAPONS[weapon]; const sg = w.spreadGround, sa = w.spreadAir, s1 = w.spread; if (spread0) { w.spreadGround = 0; w.spreadAir = 0; w.spread = 0; }
-    // solve camera yaw/pitch toward the target iteratively (camera origin depends on pitch)
+    // 迭代求解朝向目标的相机偏航／俯仰（相机原点取决于俯仰）
     for (let it = 0; it < 30; it++) {
       S.frame();
       const c = G.camera.position; const dx = target.x - c.x, dy = target.y - c.y, dz = target.z - c.z;
@@ -244,12 +244,12 @@ SC.aim = `(async () => { const S = __S, out = {}, G = __G, g = __inkwave, a = g.
   a.setWeapon('shooter');
   out.res = res; return out; })()`;
 
-// ------------------------------------------------------------------------------------------ metrics
+// ------------------------------------------------------------------------------------------ 指标
 const hyp = (x, z) => Math.hypot(x, z);
 const r3 = (v) => Math.round(v * 1000) / 1000;
 function speedSeries(r) { return r.map((s) => hyp(s.vx, s.vz)); }
 function firstIdx(arr, fn) { for (let i = 0; i < arr.length; i++) if (fn(arr[i], i)) return i; return -1; }
-function hp(arr, win = 2) { // high-pass residual: value - centered moving average (window 2*win+1)
+function hp(arr, win = 2) { // 高通残差：值 - 居中滑动平均（窗口 2*win+1）
   const out = [];
   for (let i = win; i < arr.length - win; i++) { let s = 0; for (let k = -win; k <= win; k++) s += arr[i + k]; out.push(arr[i] - s / (2 * win + 1)); }
   return out;
@@ -258,7 +258,7 @@ function d2(arr) { const o = []; for (let i = 2; i < arr.length; i++) o.push(arr
 const rms = (a) => (a.length ? Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length) : 0);
 const maxAbs = (a) => a.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
 function unwrap(a) { const o = [a[0]]; for (let i = 1; i < a.length; i++) { let d = a[i] - a[i - 1]; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; o.push(o[i - 1] + d); } return o; }
-// oscillation count: sign flips of the frame-to-frame velocity where both neighbours move > thr (a bounce, not a kink)
+// 振荡计数：帧间速度符号翻转，且两侧邻居移动均 > thr（是弹跳而非拐折）
 function reversals(arr, thr = 0.0015) {
   let n = 0, last = 0;
   for (let i = 1; i < arr.length; i++) {
@@ -299,7 +299,7 @@ function accelMetrics(o) {
   const stopDist = o.stop[o.stop.length - 1].z - z0;
   const rv = o.rev.map((s) => s.vz);
   const tRev0 = firstIdx(rv, (v) => v <= 0), tRev90 = firstIdx(rv, (v) => v <= -0.9 * top);
-  // jerk: max change of acceleration (m/s^3) at start
+  // 急动度：起步时加速度的最大变化（m/s^3）
   const acc = []; for (let i = 1; i < sp.length; i++) acc.push((sp[i] - sp[i - 1]) * 60);
   return {
     t90: t90 / 60, t99: t99 / 60, tStop: tStop / 60, stopDist: r3(stopDist), tReverseZero: tRev0 / 60, tReverse90: tRev90 / 60,
@@ -323,7 +323,7 @@ function arc(r, label) {
   return { label, apexH: r3(apex - y0), tApex: r3(apexI / 60), tAir: land > 0 ? r3(land / 60) : null, dist: land > 0 ? r3(hyp(r[land].x - r[0].x, r[land].z - r[0].z)) : null, landVy: land > 0 ? r3(r[land - 1].vy) : null };
 }
 
-// ------------------------------------------------------------------------------------------ run
+// ------------------------------------------------------------------------------------------ 运行
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: 'new',
   args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--window-size=1280,720'],

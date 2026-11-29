@@ -1,4 +1,4 @@
-// Minimal stand-ins used only if a real module fails to load (keeps the game bootable during development).
+// 仅在真实模块加载失败时使用的最小替身（使游戏在开发期间仍可启动）。
 import * as THREE from 'three';
 
 export class Character {

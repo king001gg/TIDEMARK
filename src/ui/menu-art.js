@@ -1,9 +1,9 @@
-// INKWAVE UI — menu art + helpers (menus stream).
+// TIDEMARK UI — 菜单美术 + 辅助函数（菜单流）。
 //   computeAwards(players, { win, percents }) → { byPlayer: [[award…]…], match: [tag…] }
 //   awardIcon(id) · medalMarkup(award) · awardBadge(award) · rankEmblem(tier) · RANK_TIERS
-//   inkBurst(parent, { x, y, color, count, dist, size, splat, ring })     — DOM ink splash (auto-removes)
+//   inkBurst(parent, { x, y, color, count, dist, size, splat, ring })     — DOM 墨水飞溅（自动移除）
 //   InkWipe(host, { isFrozen })  .run({ a, b, mode:'full'|'light'|'fade', dir, onMid, onDone })
-//   createPreview(key, ctx) → { el, set(value, settings), tick(dt) }       — settings live previews
+//   createPreview(key, ctx) → { el, set(value, settings), tick(dt) }       — 设置实时预览
 import {
   h, clamp, lerp, easeInOutCubic, easeOutBack, easeOutCubic, rng, splatShape, splatSVG, shade, fmtInt, safeCall,
 } from './ui-util.js';
@@ -14,8 +14,8 @@ const TAU = Math.PI * 2;
 const svg = (body, vb = '0 0 64 64', cls = '') => `<svg class="iw-ico ${cls}" viewBox="${vb}" aria-hidden="true">${body}</svg>`;
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 
-// ================================================================================== award icons (silhouettes)
-// currentColor = the glyph; `.iw-ico-cut` strokes/fills take the medal's light metal colour (set in CSS).
+// ================================================================================== 奖项图标（剪影）
+// currentColor = 字形；`.iw-ico-cut` 的描边/填充使用奖牌的浅金属色（在 CSS 中设置）。
 const splatCore = (() => { const s = splatShape(32, 32, 17, { seed: 11, arms: 8, drops: 4, armLen: 0.5 }); return `<path d="${s.core}"/>${s.drops.map((d) => `<circle cx="${d.x}" cy="${d.y}" r="${Math.max(2.4, d.r)}"/>`).join('')}`; })();
 export const AWARD_ICONS = {
   star: svg(`<path d="M32 5 L39.6 22.9 L58.6 24.6 L44.2 37.3 L48.4 56.2 L32 46.4 L15.6 56.2 L19.8 37.3 L5.4 24.6 L24.4 22.9 Z" fill="currentColor" stroke="currentColor" stroke-width="4.5" stroke-linejoin="round"/>
@@ -45,25 +45,25 @@ export const AWARD_ICONS = {
 };
 export const awardIcon = (id) => AWARD_ICONS[id] || AWARD_ICONS.star;
 
-// ================================================================================== awards
+// ================================================================================== 奖项
 export const AWARDS = {
-  mvp: { label: 'MVP', metal: 'gold', icon: 'star', desc: 'Best all-round score on the winning team' },
-  turf: { label: 'TURF KING', metal: 'gold', icon: 'crown', desc: 'Most turf inked in the match' },
-  splats: { label: 'TOP SPLATTER', metal: 'silver', icon: 'splat', desc: 'Most splats in the match' },
-  inker: { label: 'TOP INKER', metal: 'silver', icon: 'roller', desc: 'Most turf inked on their team' },
-  untouchable: { label: 'UNTOUCHABLE', metal: 'bronze', icon: 'shield', desc: 'Never got splatted' },
-  survivor: { label: 'SURVIVOR', metal: 'bronze', icon: 'buoy', desc: 'Splatted the fewest times' },
-  pure: { label: 'PURE PAINTER', metal: 'bronze', icon: 'brush', desc: 'Top-3 turf without splatting anyone' },
+  mvp: { label: '最有价值玩家', metal: 'gold', icon: 'star', desc: '获胜队伍中综合表现最佳' },
+  turf: { label: '涂地之王', metal: 'gold', icon: 'crown', desc: '本场涂地面积最多' },
+  splats: { label: '击倒王', metal: 'silver', icon: 'splat', desc: '本场击倒数最多' },
+  inker: { label: '涂墨大师', metal: 'silver', icon: 'roller', desc: '队内涂地面积最多' },
+  untouchable: { label: '金身不破', metal: 'bronze', icon: 'shield', desc: '整场未被击倒' },
+  survivor: { label: '幸存者', metal: 'bronze', icon: 'buoy', desc: '被击倒次数最少' },
+  pure: { label: '纯粹画家', metal: 'bronze', icon: 'brush', desc: '涂地面积前三且未击倒任何对手' },
 };
 const AWARD_ORDER = ['mvp', 'turf', 'splats', 'inker', 'untouchable', 'survivor', 'pure'];
 export const MATCH_TAGS = {
-  close: { id: 'close', label: 'PHOTO FINISH', icon: 'stopwatch' },
-  landslide: { id: 'landslide', label: 'LANDSLIDE', icon: 'wave' },
+  close: { id: 'close', label: '险胜', icon: 'stopwatch' },
+  landslide: { id: 'landslide', label: '碾压', icon: 'wave' },
 };
 
 /**
- * Derives awards honestly from the final stats only (no timeline data exists, so no "comeback" style awards).
- * players: [{ name, team, weapon, turf, splats, deaths, isSelf }] (ResultsData order). percents: 0..100 or 0..1.
+ * 仅依据最终统计数据如实推导奖项（没有时间线数据，因此没有“翻盘”类奖项）。
+ * players: [{ name, team, weapon, turf, splats, deaths, isSelf }]（ResultsData 顺序）。percents: 0..100 或 0..1。
  */
 export function computeAwards(players = [], { win = true, percents = [50, 50] } = {}) {
   const P = players.map((p, i) => ({ i, team: p.team | 0, turf: Math.max(0, +p.turf || 0), splats: Math.max(0, +p.splats || 0), deaths: Math.max(0, +p.deaths || 0), isSelf: !!p.isSelf }));
@@ -71,32 +71,32 @@ export function computeAwards(players = [], { win = true, percents = [50, 50] } 
   const give = (p, id, value) => { if (!by[p.i].some((a) => a.id === id)) by[p.i].push({ id, ...AWARDS[id], value }); };
   const maxOf = (k, arr = P) => (arr.length ? Math.max(...arr.map((p) => p[k])) : 0);
   if (P.length) {
-    // Turf King — most turf in the lobby (ties share the crown)
+    // 涂地之王——本局涂地最多（并列共享王冠）
     const mt = maxOf('turf');
     const kings = mt > 0 ? P.filter((p) => p.turf === mt) : [];
-    kings.forEach((p) => give(p, 'turf', `${fmtInt(p.turf)}p inked`));
-    // Top Inker — best painter on each team that doesn't already hold the crown
+    kings.forEach((p) => give(p, 'turf', `涂地 ${fmtInt(p.turf)}p`));
+    // 最佳涂墨手——每队中尚未获得王冠的最佳涂地者
     for (const t of [0, 1]) {
       const team = P.filter((p) => p.team === t);
       if (!team.length || team.some((p) => kings.includes(p))) continue;
       const m = maxOf('turf', team);
-      if (m > 0) team.filter((p) => p.turf === m).forEach((p) => give(p, 'inker', `${fmtInt(p.turf)}p inked`));
+      if (m > 0) team.filter((p) => p.turf === m).forEach((p) => give(p, 'inker', `涂地 ${fmtInt(p.turf)}p`));
     }
-    // Top Splatter
+    // 最佳击倒手
     const ms = maxOf('splats');
-    if (ms > 0) P.filter((p) => p.splats === ms).forEach((p) => give(p, 'splats', `${ms} splat${ms === 1 ? '' : 's'}`));
-    // Untouchable (never splatted — only special when few managed it) / Survivor (unique fewest)
+    if (ms > 0) P.filter((p) => p.splats === ms).forEach((p) => give(p, 'splats', `${ms} 次击倒`));
+    // 不灭者（从未被击倒——少数人做到时才特殊颁发）/ 生存者（唯一最少被击倒）
     const active = P.filter((p) => p.turf >= 30 || p.splats > 0);
     const zero = active.filter((p) => p.deaths === 0);
-    if (zero.length && zero.length <= 3) zero.forEach((p) => give(p, 'untouchable', 'Never splatted'));
+    if (zero.length && zero.length <= 3) zero.forEach((p) => give(p, 'untouchable', '整场未被击倒'));
     else if (!zero.length && active.length) {
       const md = Math.min(...active.map((p) => p.deaths));
       const s = active.filter((p) => p.deaths === md);
-      if (s.length === 1) give(s[0], 'survivor', `Splatted ${md}×`);
+      if (s.length === 1) give(s[0], 'survivor', `被击倒 ${md} 次`);
     }
-    // Pure Painter — top-3 turf with zero splats
-    [...P].sort((a, b) => b.turf - a.turf).slice(0, 3).filter((p) => p.splats === 0 && p.turf > 0).forEach((p) => give(p, 'pure', `${fmtInt(p.turf)}p · 0 splats`));
-    // MVP — best normalised all-round score on the winning team
+    // 纯粹涂地者——涂地前三且零击倒
+    [...P].sort((a, b) => b.turf - a.turf).slice(0, 3).filter((p) => p.splats === 0 && p.turf > 0).forEach((p) => give(p, 'pure', `涂地 ${fmtInt(p.turf)}p · 0 击倒`));
+    // MVP——获胜队伍中归一化综合评分最高者
     const self = P.find((p) => p.isSelf);
     const selfTeam = self ? self.team : 0;
     const wt = win ? selfTeam : 1 - selfTeam;
@@ -105,21 +105,21 @@ export function computeAwards(players = [], { win = true, percents = [50, 50] } 
     const winners = P.filter((p) => p.team === wt && (p.turf > 0 || p.splats > 0));
     if (winners.length) {
       const best = winners.reduce((b, p) => (score(p) > score(b) + 1e-9 || (Math.abs(score(p) - score(b)) < 1e-9 && p.turf > b.turf) ? p : b));
-      give(best, 'mvp', 'Top all-round score');
+      give(best, 'mvp', '综合表现最佳');
     }
     for (const list of by) list.sort((x, y) => AWARD_ORDER.indexOf(x.id) - AWARD_ORDER.indexOf(y.id));
   }
-  // match tags from the final coverage margin (percentage points)
+  // 由最终涂地覆盖率差距（百分点）生成的对局标签
   let [pa, pb] = (percents || [50, 50]).map((v) => +v || 0);
   if (pa <= 1.0001 && pb <= 1.0001) { pa *= 100; pb *= 100; }
   const margin = Math.abs(pa - pb);
   const match = [];
-  if (margin < 3) match.push({ ...MATCH_TAGS.close, value: `${margin.toFixed(1)}% margin` });
+  if (margin < 3) match.push({ ...MATCH_TAGS.close, value: `差距 ${margin.toFixed(1)}%` });
   else if (margin >= 20) match.push({ ...MATCH_TAGS.landslide, value: `+${margin.toFixed(1)}%` });
   return { byPlayer: by, match };
 }
 
-/** Big stamped medal for the local player's awards. */
+/** 用于本地玩家奖项的大号盖章奖牌。 */
 export function medalMarkup(aw, seed = 1) {
   return `<div class="iw-medal is-${aw.metal}" data-aw="${aw.id}" title="${aw.label} — ${aw.desc}">
     <span class="iw-medal__burst">${splatSVG({ seed: 60 + seed * 7, cls: 'iw-fself', r: 54, arms: 9, drops: 5 })}</span>
@@ -129,21 +129,21 @@ export function medalMarkup(aw, seed = 1) {
     <span class="iw-medal__val">${aw.value || ''}</span>
   </div>`;
 }
-/** Small award chip for the team tables. */
+/** 用于队伍表格的小号奖项徽章。 */
 export function awardBadge(aw) {
   return h('span', { class: `iw-aw is-${aw.metal}`, 'data-aw': aw.id, title: `${aw.label} — ${aw.desc}`, html: awardIcon(aw.icon) });
 }
 
-// ================================================================================== ranks
+// ================================================================================== 段位
 export const RANK_TIERS = [
-  { lv: 1, name: 'Fresh Recruit', cls: 'is-t0' },
-  { lv: 5, name: 'Turf Scrapper', cls: 'is-t1' },
-  { lv: 10, name: 'Ink Slinger', cls: 'is-t2' },
-  { lv: 20, name: 'Splat Veteran', cls: 'is-t3' },
-  { lv: 30, name: 'Tide Legend', cls: 'is-t4' },
+  { lv: 1, name: '新鱿鱼', cls: 'is-t0' },
+  { lv: 5, name: '涂地新星', cls: 'is-t1' },
+  { lv: 10, name: '泼墨好手', cls: 'is-t2' },
+  { lv: 20, name: '对战老手', cls: 'is-t3' },
+  { lv: 30, name: '潮汐传说', cls: 'is-t4' },
 ];
 export const rankTier = (level) => RANK_TIERS.reduce((acc, r, i) => (level >= r.lv ? i : acc), 0);
-/** Shield emblem with one pip per tier (tier 0..4). Colour via CSS (--rk). */
+/** 盾徽，每个段位一颗点（段位 0..4）。颜色由 CSS 控制（--rk）。 */
 export function rankEmblem(tier = 0) {
   const n = clamp(tier | 0, 0, 4) + 1;
   const pips = Array.from({ length: n }, (_, i) => {
@@ -155,9 +155,9 @@ export function rankEmblem(tier = 0) {
     <path d="M18 26 L46 26" stroke="${K}" stroke-width="3" stroke-linecap="round" opacity=".25"/>${pips}`, '0 0 64 64', 'iw-rank');
 }
 
-// ================================================================================== DOM ink burst
+// ================================================================================== DOM 墨水飞溅
 let burstSeed = 7;
-/** Spawns a short-lived ink splash (splat + flying droplets) at client coords inside `parent` (absolute, top-left at 0,0). */
+/** 在 `parent` 内的客户端坐标处生成短暂的墨水飞溅（墨斑 + 飞散液滴）（绝对定位，左上角为 0,0）。 */
 export function inkBurst(parent, { x = 0, y = 0, color = 'var(--a)', count = 12, dist = 6, size = 1, splat = true, ring = false, life = 1100 } = {}) {
   if (!parent || !parent.isConnected) return null;
   const R = rng((burstSeed += 7919));
@@ -177,8 +177,8 @@ export function inkBurst(parent, { x = 0, y = 0, color = 'var(--a)', count = 12,
   return w;
 }
 
-// ================================================================================== ink wipe (canvas)
-/** Tongue hanging DOWN from an edge point (x, y): half-width w at the base, length L, round bulb radius b. Clockwise. */
+// ================================================================================== 墨水擦除（canvas）
+/** 从边缘点 (x, y) 向下垂落的舌状墨迹：底部半宽 w，长度 L，圆球半径 b。顺时针。 */
 function tongueDown(ctx, x, y, w, L, b) {
   const tip = y + L;
   ctx.moveTo(x + w, y - 3);
@@ -187,7 +187,7 @@ function tongueDown(ctx, x, y, w, L, b) {
   ctx.bezierCurveTo(x - b * 0.85, tip - L * 0.55, x - w * 0.32, y + L * 0.14, x - w, y - 3);
   ctx.closePath();
 }
-/** Streak reaching UP from an edge point (x, y). Clockwise. */
+/** 从边缘点 (x, y) 向上延伸的墨条。顺时针。 */
 function tongueUp(ctx, x, y, w, L, c) {
   const tip = y - L;
   ctx.moveTo(x - w, y + 3);
@@ -196,7 +196,7 @@ function tongueUp(ctx, x, y, w, L, c) {
   ctx.bezierCurveTo(x + c, tip + L * 0.42, x + w * 0.3, y - L * 0.16, x + w, y + 3);
   ctx.closePath();
 }
-/** Tongue reaching sideways (dir = +1 right / -1 left) from an edge point, for the light sweep. */
+/** 从边缘点向侧面延伸的舌状墨迹（dir = +1 向右 / -1 向左），用于光扫效果。 */
 function tongueSide(ctx, x, y, w, L, c, dir) {
   const tip = x + L * dir;
   ctx.moveTo(x - 3 * dir, y - w);
@@ -234,7 +234,7 @@ export class InkWipe {
   }
 
   run({ a = '#ff8a14', b = '#2f5bff', mode = 'full', dir = 1, onMid = null, onDone = null } = {}) {
-    if (this.r) this._finish();                      // never lose a pending screen swap
+    if (this.r) this._finish();                      // 绝不丢失待处理的界面切换
     const W = Math.max(1, innerWidth), H = Math.max(1, innerHeight);
     const dpr = Math.min(1.5, devicePixelRatio || 1);
     const cw = Math.round(W * dpr), ch = Math.round(H * dpr);
@@ -256,7 +256,7 @@ export class InkWipe {
     cancelAnimationFrame(this._raf);
     this._raf = requestAnimationFrame(this._frame);
     clearTimeout(this._safety);
-    this._safety = setTimeout(() => { if (this.r === r) this._finish(); }, r.dur + 2600); // rAF starved (hidden tab)
+    this._safety = setTimeout(() => { if (this.r === r) this._finish(); }, r.dur + 2600); // rAF 被饿死（标签页隐藏）
     if (!r.midDone && r.midAt <= 0) { r.midDone = true; safeCall(r.onMid); }
   }
 
@@ -295,7 +295,7 @@ export class InkWipe {
     r.t += dt * this.timeScale;
     if (!r.midDone && r.t >= r.midAt) { r.midDone = true; safeCall(r.onMid); }
     if (r.t >= r.dur) { this._finish(); return; }
-    if (this.r !== r) return; // onMid started another wipe
+    if (this.r !== r) return; // onMid 启动了另一次擦除
     try {
       if (r.mode === 'full') this._drawFull(r);
       else if (r.mode === 'light') this._drawLight(r);
@@ -322,7 +322,7 @@ export class InkWipe {
     return base + H * (0.021 * Math.sin(k * 6.3 + ph[0] + t * 0.0058) + 0.013 * Math.sin(k * 14.1 + ph[1] - t * 0.0087) + 0.006 * Math.sin(k * 29.7 + ph[2] + t * 0.0125));
   }
 
-  /** Sheet whose visible edge is its bottom (covering phase). */
+  /** 可见边缘为底边的墨片（覆盖阶段）。 */
   _sheetDown(r, base, ph, drips, lenAt, fill, dark, pattern) {
     const ctx = this.ctx, W = r.W, step = Math.max(10, W / 120);
     const p = new Path2D();
@@ -340,7 +340,7 @@ export class InkWipe {
     return p;
   }
 
-  /** Sheet whose visible edge is its top (revealing phase). */
+  /** 可见边缘为顶边的墨片（揭幕阶段）。 */
   _sheetUp(r, base, ph, streaks, lenAt, fill, dark, pattern) {
     const ctx = this.ctx, W = r.W, H = r.H, step = Math.max(10, W / 120);
     const p = new Path2D();
@@ -359,7 +359,7 @@ export class InkWipe {
   }
 
   _gloss(r, base, ph, up) {
-    // wet highlight running just inside the leading edge
+    // 沿前缘内侧延伸的湿润高光
     const ctx = this.ctx, W = r.W, H = r.H, step = Math.max(12, W / 100), off = (up ? 1 : -1) * H * 0.016;
     ctx.beginPath();
     for (let x = -20; x < W + 20 + step; x += step) { const y = this._edge(r, x, base, ph) + off; if (x <= -20) ctx.moveTo(x, y); else ctx.lineTo(x, y); }
@@ -374,7 +374,7 @@ export class InkWipe {
       const p = clamp(t / COVER), e = easeInOutCubic(p);
       const baseA = lerp(-0.3 * H, 1.12 * H, e);
       const baseB = baseA + H * (0.03 + 0.06 * Math.sin(p * Math.PI));
-      // splats landing just ahead of the pour
+      // 落在倾倒前缘稍前方的墨斑
       for (const s of r.splats) {
         if (s.on < 0 && baseA + H * 0.34 >= s.y) s.on = t;
         if (s.on < 0) continue;
@@ -385,7 +385,7 @@ export class InkWipe {
         ctx.beginPath(); for (const d of s.drops) { ctx.moveTo(d.x + d.r, d.y); ctx.arc(d.x, d.y, d.r, 0, TAU); } ctx.fill();
         ctx.restore();
       }
-      // droplets flung ahead of the edge
+      // 甩到边缘前方的墨滴
       for (const d of r.drops) {
         const t0 = d.p0 * COVER;
         if (t < t0) continue;
@@ -412,7 +412,7 @@ export class InkWipe {
       this._sheetUp(r, topB, r.ph[1], r.streaksB, len, r.b, r.bDark, false);
       this._sheetUp(r, topA, r.ph[0], r.streaksA, len, r.a, r.aDark, true);
       this._gloss(r, topA, r.ph[0], true);
-      // residue droplets left behind as the sheet slides off
+      // 墨片滑离后留下的残余墨滴
       ctx.fillStyle = r.a;
       for (const d of r.residue) {
         if (d.on < 0 && topA > d.y + H * 0.05) d.on = t;
@@ -425,7 +425,7 @@ export class InkWipe {
   }
 
   _drawLight(r) {
-    // a quick diagonal ink swipe for sub-screen pushes (decorative; the swap is immediate)
+    // 子界面推入时的快速斜向墨水滑扫（装饰性；切换是即时的）
     const ctx = this.ctx, { W, H, t, dir } = r;
     ctx.clearRect(0, 0, W + 2, H + 2);
     const p = clamp(t / (r.dur - 30)), e = easeInOutCubic(p);
@@ -436,7 +436,7 @@ export class InkWipe {
     const band = (lead, trail, ph, fill, dark, tLead, tTail) => {
       const step = Math.max(10, H / 60);
       const pth = new Path2D();
-      // leading side top→bottom, trailing side bottom→top (clockwise for dir>0; mirrored path keeps nonzero fill safe)
+      // 前导侧自上而下，尾随侧自下而上（dir>0 时为顺时针；镜像路径保证非零填充安全）
       pth.moveTo(edge(-40, lead, ph), -40);
       for (let y = -40; y < H + 40 + step; y += step) pth.lineTo(edge(y, lead, ph), y);
       for (let y = H + 40; y > -40 - step; y -= step) pth.lineTo(edge(y, trail, ph), y);
@@ -469,10 +469,10 @@ export class InkWipe {
   }
 }
 
-// ================================================================================== settings previews
-// Every preview returns { el, set(value, settings), tick(dt) } and lives inside .iw-prev__stage (16:9 box).
-const MOUSE_RAD_PER_PX = 0.0021;   // src/game/player.js look scale
-const PAD_YAW_RATE = 3.4;          // rad/s at full stick × padSensitivity
+// ================================================================================== 设置预览
+// 每个预览都返回 { el, set(value, settings), tick(dt) }，并位于 .iw-prev__stage（16:9 容器）内。
+const MOUSE_RAD_PER_PX = 0.0021;   // src/game/player.js 视角缩放
+const PAD_YAW_RATE = 3.4;          // 摇杆满推时的 rad/s × padSensitivity
 
 function frameSVG(inner, cls = '') {
   return `<svg class="iw-pvsvg ${cls}" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
@@ -508,8 +508,8 @@ function previewLook(ctx, pad) {
   let v = +ctx.value || 1, ph = 0, shown = v;
   const set = (nv) => {
     v = +nv || 1;
-    if (pad) stat.innerHTML = `Full-stick 360° turn in <b>${(TAU / (PAD_YAW_RATE * v)).toFixed(2)} s</b>`;
-    else stat.innerHTML = `<b>${fmtInt(TAU / (MOUSE_RAD_PER_PX * v))} px</b> of mouse travel per 360° turn`;
+    if (pad) stat.innerHTML = `摇杆推满时 360° 转身需 <b>${(TAU / (PAD_YAW_RATE * v)).toFixed(2)} 秒</b>`;
+    else stat.innerHTML = `每 360° 转身需鼠标移动 <b>${fmtInt(TAU / (MOUSE_RAD_PER_PX * v))} px</b>`;
   };
   set(v);
   return {
@@ -519,7 +519,7 @@ function previewLook(ctx, pad) {
       shown += (v - shown) * (1 - Math.exp(-dt * 10));
       const s = Math.sin(ph * TAU / 2.2);
       inputEl.style.transform = `translateX(${(s * 16).toFixed(1)}px)`;
-      // same hand motion → view pans proportionally to sensitivity (≈ 16 % of the strip per 1.0×)
+      // 相同手部动作 → 视角按灵敏度成比例平移（每 1.0× 约条带的 16%）
       panoEl.style.transform = `translateX(${(-33.333 - s * 5.2 * shown).toFixed(2)}%)`;
     },
   };
@@ -534,7 +534,7 @@ function previewInvert(ctx) {
       <g transform="translate(160 90)"><circle r="11" fill="none" stroke="#fff" stroke-width="4"/><circle r="11" fill="none" stroke="${K}" stroke-width="1.5"/><circle r="2.6" fill="#fff" stroke="${K}" stroke-width="1.2"/></g>`, 'iw-pv-inv__screen')}
     <div class="iw-pv-cap"></div>` });
   const cap = el.querySelector('.iw-pv-cap');
-  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? 'Push up <b>→ look DOWN</b>' : 'Push up <b>→ look UP</b>'; };
+  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? '向上推 <b>→ 视角下移</b>' : '向上推 <b>→ 视角上移</b>'; };
   set(ctx.value);
   return { el, set };
 }
@@ -568,7 +568,7 @@ function previewFov(ctx) {
     wedgeEl.setAttribute('d', wedge(cur));
     let n = 0;
     tEls.forEach((g, i) => { const inside = Math.abs(T[i][0]) <= cur / 2 && T[i][1] <= R; g.classList.toggle('is-in', inside); if (inside) n++; });
-    if (n !== lastN) { lastN = n; cap.innerHTML = `<b>${n} of ${T.length}</b> squidkids in view`; }
+    if (n !== lastN) { lastN = n; cap.innerHTML = `视野内 <b>${n} / ${T.length}</b> 个鱿鱼崽`; }
   };
   apply();
   return {
@@ -579,7 +579,7 @@ function previewFov(ctx) {
 }
 
 function previewQuality(ctx) {
-  const tiers = [['low', 'LOW'], ['medium', 'MED'], ['high', 'HIGH'], ['ultra', 'ULTRA']];
+  const tiers = [['low', '低'], ['medium', '中'], ['high', '高'], ['ultra', '极致']];
   const ladder = h('div', { class: 'iw-pv-ladder' }, tiers.map(([id, lab], i) => h('span', { class: 'iw-pv-ladder__col', 'data-q': id, style: { '--h': (0.3 + i * 0.233).toFixed(3) } }, h('i'), h('b', null, lab))));
   const chips = h('div', { class: 'iw-pv-chips' });
   const el = h('div', { class: 'iw-pv iw-pv--quality' }, ladder, chips);
@@ -588,15 +588,15 @@ function previewQuality(ctx) {
     const q = Q[v] || Q.high || {};
     ladder.querySelectorAll('.iw-pv-ladder__col').forEach((c) => c.classList.toggle('is-on', c.dataset.q === v));
     const rows = [
-      ['Pixel density', `up to ${(+q.pixelRatio || 1).toFixed(q.pixelRatio % 1 ? 2 : 1).replace(/0$/, '')}×`],
-      ['Shadow map', `${q.shadowSize || 0}px`],
-      ['Anti-aliasing', q.msaa ? `${q.msaa}× MSAA` : 'Off'],
-      ['Ink detail', `${Math.round((q.paintAtlas || 2048) / 1024)}K atlas`],
-      ['Ambient occlusion', q.ao ? 'On' : 'Off'],
-      ['Particles', `${Math.round((q.particles ?? 1) * 100)}%`],
+      ['像素密度', `最高 ${(+q.pixelRatio || 1).toFixed(q.pixelRatio % 1 ? 2 : 1).replace(/0$/, '')}×`],
+      ['阴影贴图', `${q.shadowSize || 0}px`],
+      ['抗锯齿', q.msaa ? `${q.msaa}× MSAA` : '关闭'],
+      ['墨水细节', `${Math.round((q.paintAtlas || 2048) / 1024)}K 图集`],
+      ['环境光遮蔽', q.ao ? '开启' : '关闭'],
+      ['粒子', `${Math.round((q.particles ?? 1) * 100)}%`],
     ];
     chips.innerHTML = '';
-    rows.forEach(([k, val], i) => chips.appendChild(h('span', { class: 'iw-pv-chip' + (/Off|0%/.test(val) ? ' is-off' : ''), style: { '--i': i } }, h('small', null, k), h('b', null, val))));
+    rows.forEach(([k, val], i) => chips.appendChild(h('span', { class: 'iw-pv-chip' + (/关闭|0%/.test(val) ? ' is-off' : ''), style: { '--i': i } }, h('small', null, k), h('b', null, val))));
   };
   set(ctx.value);
   return { el, set };
@@ -611,7 +611,7 @@ function previewShadows(ctx) {
     <g transform="translate(160 74) scale(.5)" style="color:var(--a)">${SQUID.replace('class="iw-ico iw-squid"', 'x="0" y="0" width="64" height="64"')}</g>
     <path class="iw-fa" d="M60 150 q20 -9 40 0 q10 6 -6 12 q-20 7 -34 -2 q-8 -6 0 -10z"/>`) + '<div class="iw-pv-cap"></div>' });
   const cap = el.querySelector('.iw-pv-cap');
-  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? 'Soft sun shadows <b>ON</b>' : 'Shadows <b>OFF</b> — faster on older machines'; };
+  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? '柔和阳光阴影 <b>开启</b>' : '阴影 <b>关闭</b>，旧设备运行更流畅'; };
   set(ctx.value);
   return { el, set };
 }
@@ -627,7 +627,7 @@ function previewBloom(ctx) {
       <g transform="translate(136 66) scale(.75)" style="color:#fff">${SPECIAL_ICONS.slam.replace('class="iw-ico "', 'x="0" y="0" width="64" height="64"')}</g>
       <rect x="1" y="1" width="318" height="178" rx="14" fill="none" stroke="${K}" stroke-width="3"/></svg><div class="iw-pv-cap"></div>` });
   const cap = el.querySelector('.iw-pv-cap');
-  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? 'Bright ink and specials <b>glow</b>' : 'Glow <b>OFF</b>'; };
+  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? '明亮墨水与特殊武器 <b>发光</b>' : '发光 <b>关闭</b>'; };
   set(ctx.value);
   return { el, set };
 }
@@ -642,7 +642,7 @@ function hudFrame(inner) {
 function previewFps(ctx) {
   const el = h('div', { class: 'iw-pv iw-pv--fps', html: hudFrame(`<g class="iw-pv-pop"><rect x="12" y="10" width="58" height="18" rx="6" fill="${K}"/><text x="41" y="23" text-anchor="middle" font-family="Rubik, sans-serif" font-weight="800" font-size="10.5" fill="#7dffa8">60 FPS</text></g>`) + '<div class="iw-pv-cap"></div>' });
   const cap = el.querySelector('.iw-pv-cap');
-  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? 'Frame counter <b>shown</b> in matches' : 'Frame counter <b>hidden</b>'; };
+  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? '比赛中 <b>显示</b>帧数计数器' : '帧数计数器 <b>隐藏</b>'; };
   set(ctx.value);
   return { el, set };
 }
@@ -651,18 +651,18 @@ function previewMinimap(ctx) {
       <path class="iw-fa" d="M238 118 q10 -6 20 0 q6 5 -4 10 q-10 4 -16 -2z M244 140 q9 -5 16 2 q4 6 -6 8 q-9 1 -10 -10z"/><path class="iw-fb" d="M280 112 q9 -4 16 2 q4 6 -6 9 q-9 2 -10 -11z M276 140 q10 -6 20 1 q5 6 -6 10 q-11 2 -14 -11z"/>
       <circle cx="252" cy="132" r="4" fill="#fff" stroke="${K}" stroke-width="2"/></g>`) + '<div class="iw-pv-cap"></div>' });
   const cap = el.querySelector('.iw-pv-cap');
-  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? 'Turf minimap <b>in the corner</b>' : 'Minimap <b>hidden</b> — hold TAB for the big map'; };
+  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? '角落 <b>显示</b>涂地小地图' : '小地图 <b>隐藏</b>，按住 TAB 查看大地图'; };
   set(ctx.value);
   return { el, set };
 }
 
 function previewShake(ctx) {
-  const el = h('div', { class: 'iw-pv iw-pv--shake', html: `<div class="iw-pv-shake__frame">${hudFrame(`<g transform="translate(212 112)"><g class="iw-pv-boom"><path class="iw-fb" d="${splatShape(0, 0, 22, { seed: 9, arms: 9, drops: 0 }).core}"/><text y="5" text-anchor="middle" font-family="Titan One, sans-serif" font-size="13" fill="#fff" stroke="${K}" stroke-width="3" paint-order="stroke">BOOM</text></g></g>`)}</div><div class="iw-pv-cap"></div>` });
+  const el = h('div', { class: 'iw-pv iw-pv--shake', html: `<div class="iw-pv-shake__frame">${hudFrame(`<g transform="translate(212 112)"><g class="iw-pv-boom"><path class="iw-fb" d="${splatShape(0, 0, 22, { seed: 9, arms: 9, drops: 0 }).core}"/><text y="5" text-anchor="middle" font-family="Titan One, sans-serif" font-size="13" fill="#fff" stroke="${K}" stroke-width="3" paint-order="stroke">轰</text></g></g>`)}</div><div class="iw-pv-cap"></div>` });
   const frame = el.querySelector('.iw-pv-shake__frame');
   const boom = el.querySelector('.iw-pv-boom');
   const cap = el.querySelector('.iw-pv-cap');
   let v = +ctx.value, t = 0.6;
-  const set = (nv) => { v = clamp(+nv || 0); cap.innerHTML = v <= 0 ? 'Screen shake <b>OFF</b>' : `Shake strength <b>${Math.round(v * 100)}%</b>`; };
+  const set = (nv) => { v = clamp(+nv || 0); cap.innerHTML = v <= 0 ? '屏幕震动 <b>关闭</b>' : `震动强度 <b>${Math.round(v * 100)}%</b>`; };
   set(v);
   return {
     el, set,
@@ -694,7 +694,7 @@ function previewAudio(ctx, key) {
   const set = (nv, ss) => {
     v = clamp(+nv || 0); if (ss) s = ss;
     const e = eff();
-    cap.innerHTML = key === 'master' ? `Overall output <b>${Math.round(v * 100)}%</b>` : `Heard at <b>${Math.round(e * 100)}%</b> after master volume`;
+    cap.innerHTML = key === 'master' ? `总输出 <b>${Math.round(v * 100)}%</b>` : `经主音量后实际听感 <b>${Math.round(e * 100)}%</b>`;
     el.classList.toggle('is-mute', e <= 0.001);
   };
   set(v);
@@ -716,7 +716,7 @@ function previewAudio(ctx, key) {
 }
 
 function previewAimAssist(ctx) {
-  // a crosshair sweeps past a rival; the assist bends its path onto the target (strength = the slider)
+  // 准星扫过对手；辅助会将其路径弯向目标（强度 = 滑块值）
   const el = h('div', { class: 'iw-pv iw-pv--aim', html: frameSVG(`
     <g transform="translate(160 104)"><ellipse cx="0" cy="34" rx="30" ry="7" fill="#000" opacity=".16"/>
       <g transform="translate(-22 -26) scale(.7)" style="color:var(--b)">${SQUID.replace('class="iw-ico iw-squid"', 'x="0" y="0" width="64" height="64"')}</g></g>
@@ -725,13 +725,13 @@ function previewAimAssist(ctx) {
       <path d="M0 -21 V-15 M0 21 V15 M-21 0 H-15 M21 0 H15" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></g>`) + '<div class="iw-pv-cap"></div>' });
   const xEl = el.querySelector('.iw-pv-aim__x'), trail = el.querySelector('.iw-pv-aim__trail'), cap = el.querySelector('.iw-pv-cap');
   let v = clamp(+ctx.value || 0), t = 0;
-  const set = (nv) => { v = clamp(+nv || 0); cap.innerHTML = v <= 0.001 ? 'Aim assist <b>OFF</b>' : `Pull strength <b>${Math.round(v * 100)}%</b>`; };
+  const set = (nv) => { v = clamp(+nv || 0); cap.innerHTML = v <= 0.001 ? '瞄准辅助 <b>关闭</b>' : `吸附强度 <b>${Math.round(v * 100)}%</b>`; };
   set(v);
   return {
     el, set,
     tick: (dt) => {
       t = (t + dt / 2.6) % 1;
-      // raw sweep left → right; assisted path eases toward the target centre (160, 100) as it passes
+      // 原始扫掠从左 → 右；辅助路径经过时缓动趋向目标中心 (160, 100)
       const x0 = 30 + t * 260, near = Math.exp(-Math.pow((x0 - 160) / 60, 2));
       const x = x0 + (160 - x0) * near * v * 0.55, y = 64 + (100 - 64) * near * v;
       xEl.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
@@ -742,9 +742,9 @@ function previewAimAssist(ctx) {
 }
 
 function previewAimMouse(ctx) {
-  const el = h('div', { class: 'iw-pv iw-pv--aimm', html: `<div class="iw-pv-aimm__row"><span class="iw-pv-aimm__dev is-pad">${GLYPHS.gamepad}<b>ASSIST</b></span><span class="iw-pv-aimm__dev is-mouse">${mouseGlyph('M')}<b>ASSIST</b></span></div><div class="iw-pv-cap"></div>` });
+  const el = h('div', { class: 'iw-pv iw-pv--aimm', html: `<div class="iw-pv-aimm__row"><span class="iw-pv-aimm__dev is-pad">${GLYPHS.gamepad}<b>辅助</b></span><span class="iw-pv-aimm__dev is-mouse">${mouseGlyph('M')}<b>辅助</b></span></div><div class="iw-pv-cap"></div>` });
   const cap = el.querySelector('.iw-pv-cap');
-  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? 'Assist on <b>controller and mouse</b> (lighter on mouse)' : 'Assist on <b>controller only</b>'; };
+  const set = (v) => { el.classList.toggle('is-on', !!v); cap.innerHTML = v ? '辅助开启：<b>手柄与鼠标</b>（鼠标较轻）' : '辅助仅限 <b>手柄</b>'; };
   set(ctx.value);
   return { el, set };
 }
@@ -753,7 +753,7 @@ function previewRumble(ctx) {
   const el = h('div', { class: 'iw-pv iw-pv--rumble', html: `<div class="iw-pv-rumble__pad">${GLYPHS.gamepad}<i class="l"></i><i class="r"></i></div><div class="iw-pv-cap"></div>` });
   const pad = el.querySelector('.iw-pv-rumble__pad'), cap = el.querySelector('.iw-pv-cap');
   let v = clamp(+ctx.value || 0), t = 0.4;
-  const set = (nv) => { v = clamp(+nv || 0); cap.innerHTML = v <= 0 ? 'Vibration <b>OFF</b>' : `Rumble strength <b>${Math.round(v * 100)}%</b>`; el.classList.toggle('is-off', v <= 0); };
+  const set = (nv) => { v = clamp(+nv || 0); cap.innerHTML = v <= 0 ? '震动 <b>关闭</b>' : `震动力度 <b>${Math.round(v * 100)}%</b>`; el.classList.toggle('is-off', v <= 0); };
   set(v);
   return {
     el, set,
@@ -776,8 +776,8 @@ function previewColorblind(ctx) {
   const cb = ctx.cbPalette || { a: '#ffd21a', b: '#2a52ff' };
   const pair = (a, b) => `<span class="iw-pv-pair"><i style="background:${a}"></i><i style="background:${b}"></i></span>`;
   const el = h('div', { class: 'iw-pv iw-pv--cb', html: `
-    <div class="iw-pv-pal iw-pv-pal--std"><small>STANDARD INKS · rotate each match</small><div class="iw-pv-pal__row">${pals.map((p) => pair(p.a, p.b)).join('')}</div><i class="iw-pv-pal__check">${GLYPHS.check}</i></div>
-    <div class="iw-pv-pal iw-pv-pal--cb"><small>COLORBLIND-SAFE · always</small><div class="iw-pv-pal__row">${pair(cb.a, cb.b)}<span class="iw-pv-pal__name">${(cb.names || ['Sun', 'Sea']).join(' vs ')}</span></div><i class="iw-pv-pal__check">${GLYPHS.check}</i></div>` });
+    <div class="iw-pv-pal iw-pv-pal--std"><small>标准墨水 · 每场轮换</small><div class="iw-pv-pal__row">${pals.map((p) => pair(p.a, p.b)).join('')}</div><i class="iw-pv-pal__check">${GLYPHS.check}</i></div>
+    <div class="iw-pv-pal iw-pv-pal--cb"><small>色盲友好 · 始终启用</small><div class="iw-pv-pal__row">${pair(cb.a, cb.b)}<span class="iw-pv-pal__name">${(cb.names || ['太阳', '海洋']).join(' 对 ')}</span></div><i class="iw-pv-pal__check">${GLYPHS.check}</i></div>` });
   const set = (v) => el.classList.toggle('is-on', !!v);
   set(ctx.value);
   return { el, set };
@@ -808,7 +808,7 @@ function previewLength(ctx) {
     v = +v || 180;
     num.textContent = `${Math.floor(v / 60)}:${String(v % 60).padStart(2, '0')}`;
     arc.setAttribute('stroke-dasharray', `${((v / max) * 100).toFixed(1)} 100`);
-    cap.innerHTML = v < 120 ? 'A quick <b>sprint</b> — every second counts' : 'The full <b>turf war</b> — room for comebacks';
+    cap.innerHTML = v < 120 ? '快速 <b>冲刺</b>，每秒都至关重要' : '完整 <b>涂地战</b>，留有翻盘空间';
     num.classList.remove('is-pop'); void num.offsetWidth; num.classList.add('is-pop'); // eslint-disable-line no-void
   };
   set(ctx.value);
@@ -818,7 +818,7 @@ function previewLength(ctx) {
 function previewLink() {
   const el = h('div', { class: 'iw-pv iw-pv--link', html: `<div class="iw-pv-link__art"><i>${GLYPHS.keyboard}</i><i>${GLYPHS.gamepad}</i></div>
     <div class="iw-pv-link__keys">${keycap('W')}${keycap('A')}${keycap('S')}${keycap('D')}<em>+</em>${mouseGlyph('L')}<em>·</em>${padGlyph('LS')}${padGlyph('RT')}</div>
-    <div class="iw-pv-cap">Every binding for <b>keyboard, mouse and controller</b></div>` });
+    <div class="iw-pv-cap">涵盖<b>键盘、鼠标与手柄</b>的全部按键绑定</div>` });
   return { el, set() {} };
 }
 
@@ -830,11 +830,11 @@ function previewTab(ctx) {
 }
 function previewReset() {
   const el = h('div', { class: 'iw-pv iw-pv--tab', html: `<div class="iw-pv-tab__icon iw-pv-tab__icon--reset">${GLYPHS.reset}</div>
-    <div class="iw-pv-cap">Press twice to restore <b>every setting</b> on every tab</div>` });
+    <div class="iw-pv-cap">按两次可恢复所有标签页的<b>全部设置</b></div>` });
   return { el, set() {} };
 }
 
-/** ctx: { value, settings, qualityTable, palettes, cbPalette, diffs, diffInfo, durations, tab } */
+/** ctx：{ value, settings, qualityTable, palettes, cbPalette, diffs, diffInfo, durations, tab } */
 export function createPreview(key, ctx = {}) {
   switch (key) {
     case 'sensitivity': return previewLook(ctx, false);
@@ -860,9 +860,9 @@ export function createPreview(key, ctx = {}) {
   }
 }
 
-// ================================================================================== JS-driven ink reveals (clip-path)
-// Both generators return a `path('…')`-ready string in the element's own px space. The command structure only depends
-// on the seed, so successive frames differ only in coordinates (cheap to rebuild every frame; no layout reads).
+// ================================================================================== JS 驱动的墨水揭幕（clip-path）
+// 两个生成器都返回元素自身 px 空间下可直接用于 `path('…')` 的字符串。命令结构仅取决于
+// 种子，因此相邻帧只在坐标上不同（每帧重建开销低；不读取布局）。
 const f1 = (v) => Math.round(v * 10) / 10;
 function curveThrough(pts) {
   let d = `L${f1(pts[0][0])} ${f1(pts[0][1])}`;
@@ -872,7 +872,7 @@ function curveThrough(pts) {
   }
   return d;
 }
-/** Seeded wavy, drippy leading edge: [[dx (fraction of W), y (0..1)]…] with a few ink tongues pushing ahead. */
+/** 由种子生成波浪状、滴淌的前缘：[[dx（W 的比例）, y (0..1)]…]，并有几条墨舌向前探出。 */
 export function sweepEdge(seed = 1, rows = 26) {
   const R = rng(seed * 7919 + 13);
   const ph = [R() * TAU, R() * TAU, R() * TAU];
@@ -886,7 +886,7 @@ export function sweepEdge(seed = 1, rows = 26) {
   }
   return pts;
 }
-/** clip-path for a sweep that covers fraction f (0 = nothing, 1 = all) of a W×H box, travelling right (dir 1) or left (-1). */
+/** 扫掠的 clip-path，覆盖 W×H 容器的比例 f（0 = 无，1 = 全部），向右（dir 1）或向左（-1）行进。 */
 export function sweepClip(edge, W, H, f, dir = 1) {
   const reach = 0.22 * W, far = W * 0.5 + 40;
   const base = -reach + f * (W + reach * 2);
@@ -894,17 +894,17 @@ export function sweepClip(edge, W, H, f, dir = 1) {
   const bx = dir > 0 ? -far : W + far;
   return `path('M${f1(bx)} ${f1(-0.04 * H - 20)}${curveThrough(pts)}L${f1(bx)} ${f1(1.04 * H + 20)}Z')`;
 }
-/** clip-path for an ink splat of radius r centred on (x, y) (arms reach ≈ 1.5 r, valleys ≈ 0.8 r). */
+/** 以 (x, y) 为中心、半径 r 的墨斑 clip-path（触须约达 1.5 r，凹陷处约 0.8 r）。 */
 export function splatClip(x, y, r, seed = 3) {
   return `path('${splatShape(x, y, Math.max(0.01, r), { seed, arms: 9, armLen: 0.5, drops: 0 }).core}')`;
 }
-/** Radius a splat centred on (x, y) needs before its valleys clear every corner of a W×H box. */
+/** 以 (x, y) 为中心的墨斑需要多大半径，其凹陷处才能越过 W×H 容器的每个角。 */
 export function splatCover(x, y, W, H) {
   return Math.max(Math.hypot(x, y), Math.hypot(W - x, y), Math.hypot(x, H - y), Math.hypot(W - x, H - y)) / 0.74;
 }
 
-// ================================================================================== locker swatches / fallback art
-/** Skin tone swatch: a glossy round cheek-blob with soft shading. */
+// ================================================================================== 更衣室色块 / 兜底美术
+/** 肤色色块：带柔和明暗的光泽圆形脸颊墨团。 */
 export function skinSwatch(hex) {
   const id = 'sk' + ((burstSeed += 31) % 1e6);
   return `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="${id}" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="${shade(hex, 0.28)}"/><stop offset=".55" stop-color="${hex}"/><stop offset="1" stop-color="${shade(hex, -0.34)}"/></radialGradient></defs>
@@ -912,7 +912,7 @@ export function skinSwatch(hex) {
     <ellipse cx="22" cy="40" rx="6" ry="3.4" fill="#ff7a8a" opacity=".32"/><ellipse cx="42" cy="40" rx="6" ry="3.4" fill="#ff7a8a" opacity=".32"/>
     <ellipse cx="24" cy="22" rx="7" ry="4.2" fill="#fff" opacity=".45" transform="rotate(-24 24 22)"/></svg>`;
 }
-/** Eye colour swatch: almond eye with a two-tone iris (matches the in-game iris gradient). */
+/** 瞳色色块：杏眼配双色虹膜（与游戏内虹膜渐变一致）。 */
 export function irisSwatch(pair) {
   const [a, b] = Array.isArray(pair) ? pair : [pair, pair];
   const id = 'ir' + ((burstSeed += 31) % 1e6);
@@ -921,7 +921,7 @@ export function irisSwatch(pair) {
     <circle cx="32" cy="32" r="13.5" fill="url(#${id})" stroke="${K}" stroke-width="2.5"/>
     <circle cx="32" cy="32" r="5.2" fill="${K}"/><circle cx="36.5" cy="27" r="3.4" fill="#fff"/><circle cx="27.5" cy="36.5" r="1.6" fill="#fff" opacity=".8"/></svg>`;
 }
-/** Outfit icon (fallback when no 3D portrait): tee + shorts + sneakers in the outfit's colours; team trims use --a. */
+/** 服装图标（无 3D 立绘时的兜底）：T 恤 + 短裤 + 运动鞋，采用该服装的配色；队伍饰边使用 --a。 */
 export function outfitIcon(o = {}) {
   const shirt = o.shirt || '#f4f2ec', shorts = o.shorts || '#27304a', shoe = o.shoe || '#272b34', sole = o.sole || '#f4f2ec', sock = o.sock || '#f7f7f4';
   const p = o.pattern | 0;
@@ -941,5 +941,5 @@ export function outfitIcon(o = {}) {
     <path d="M11.5 59 L25.5 59 M30.5 59 L44.5 59" stroke="${sole}" stroke-width="3" stroke-linecap="round"/></svg>`;
 }
 
-// small re-exports used by menus.js
+// 供 menus.js 使用的小型再导出
 export { WEAPON_ICONS, SPLAT_ICON };

@@ -1,15 +1,15 @@
-// INKWAVE — ink particle FX. Pooled, allocation-free per frame, 7 draw calls total.
+// TIDEMARK — 墨水粒子特效。对象池化，每帧零分配，总计 7 次绘制调用。
 //
-// const fx = new FX(scene, { quality: 'high' });      // quality: QUALITY key | QUALITY preset | particles multiplier
+// const fx = new FX(scene, { quality: 'high' });      // quality：QUALITY 键 | QUALITY 预设 | 粒子倍率
 // fx.setCollider((from, to) => ({ point, normal }) | null)
-// fx.onDropletLand = (point, normal, color, size) => {} // point/normal/color are scratch objects — copy if kept
-// fx.onSpeck = (point, normal, color, size) => {}      // optional: ink speck where a non-painting droplet lands
-// fx.onRipple = (pos, amp, wavelength, speed, life) => {} // optional: ripple in the ink surface (else a ring decal)
+// fx.onDropletLand = (point, normal, color, size) => {} // point/normal/color 是临时对象——若需保留请复制
+// fx.onSpeck = (point, normal, color, size) => {}      // 可选：非涂地墨滴落点处的墨点
+// fx.onRipple = (pos, amp, wavelength, speed, life) => {} // 可选：墨水表面涟漪（否则使用环形贴花）
 // fx.update(dt, camera) · fx.clear() · fx.setLighting(env.getSkyColors()) · fx.stats()
 //
-// Contract API (docs/CONTRACTS.md §4): burst · drop · ring · explosion · splatted · wake · muzzle · spawnFlash · rain
-// Effect recipes (all colours: THREE.Color | hex | css string; vectors are read, never kept):
-//   footstep(pos, color, surface 0 dry|1 own ink|2 enemy ink, dir, speed)   land(pos, color, surface, speed)
+// 契约 API（docs/CONTRACTS.md §4）：burst · drop · ring · explosion · splatted · wake · muzzle · spawnFlash · rain
+// 特效配方（所有颜色：THREE.Color | hex | css 字符串；向量只读取，不保留）：
+//   footstep(pos, color, surface 0 干燥|1 己方墨水|2 敌方墨水, dir, speed)   land(pos, color, surface, speed)
 //   jumpOff(pos, color, surface, swim)   formPop(pos, color, toSquid, inInk)   dive(pos, color, speed)   emerge(pos, color, speed)
 //   bubbles(pos, color, n)   climbDrip(pos, wallNormal, color)   climbPop(pos, dir, color)   hurtDrip(pos, color, size)
 //   hitSplash(pos, dir, color, amount, killed)   mist(pos, vel, color, size, alpha)   shotTrail(pos, vel, color, big)
@@ -24,15 +24,15 @@
 //   spinUp(pos, dir, color, k, streaming)   spinFull(pos, dir, color)   dodgeSplash(pos, dir, color)   dodgeSkid(pos, dir, color, k)
 //   dodgePlant(pos, dir, color)   sloshTrail(pos, vel, color, head)   sloshImpact(pos, normal, dir, color)
 //   specialSparkle(pos, color, height)   enemyInkSizzle(pos, color)   seaSpray(pos, outward, strength)   feather(pos)   glint(pos, color, size)
-// Immediate-mode (call every frame while visible; drawn next frame, never aged): dangerRing, jumpMarker, laserDot, mark(), pillar().
-// Ambient: a GPU dust-mote field around the camera (no CPU cost) — fx.motes.visible to toggle.
+// 立即模式（可见时每帧调用；下一帧绘制，永不过期）：dangerRing、jumpMarker、laserDot、mark()、pillar()。
+// 环境：相机周围的 GPU 尘埃粒子场（无 CPU 开销）——用 fx.motes.visible 开关。
 //
-// Pools: glossy droplets (sphere impostors stretched along velocity, 2 tris; matte mode for dust grains), soft puffs
-// (billboards, alpha: mist / storm cloud / feather / squid ghost / dust), glows (billboards, additive HDR → bloom above the
-// engine's 2.4 threshold: soft glow / star glint / bubble / halo ring), rings (normal-aligned decal quads: ink shockwave,
-// ripple, splash disc, bomb danger ring, super-jump target, dust ring, splat blot, thin shockwave), shells (displaced ink
-// spheres), beams (geysers + immediate light pillars), motes. Peak geometry ≈ 2 tris per sprite/droplet + 320/shell +
-// 336/beam — a heavy moment (bomb + slam + 8 players fighting) stays ≈ 10–16k triangles.
+// 对象池：光泽墨滴（沿速度拉伸的球体冒充体，2 个三角形；尘埃颗粒用哑光模式）、柔和烟团
+// （公告板，alpha：薄雾 / 风暴云 / 羽毛 / 鱿鱼幽灵 / 尘埃）、辉光（公告板，加法 HDR → 超过
+// 引擎 2.4 阈值时泛光：柔光 / 星芒 / 气泡 / 光晕环）、环（法线对齐的贴花四边形：墨水冲击波、
+// 涟漪、溅射圆盘、炸弹危险环、超级跳跃目标、尘环、墨斑、细冲击波）、壳层（位移墨水
+// 球体）、光束（喷泉 + 立即模式光柱）、尘埃。峰值几何 ≈ 每个精灵/墨滴 2 个三角形 + 每壳层 320 个 +
+// 每光束 336 个——高负载时刻（炸弹 + 砸地 + 8 名玩家交战）仍约为 1 万–1.6 万三角形。
 import * as THREE from 'three';
 import { QUALITY, PLAYER } from '../config.js';
 
@@ -43,17 +43,17 @@ const EMPTY = Object.freeze({});
 const easeOut = (t) => 1 - (1 - t) * (1 - t) * (1 - t);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-// droplet flags
+// 墨滴标志
 const F_PAINT = 1, F_RING = 2, F_NOCOL = 4, F_QUIET = 8, F_MATTE = 16;
-// glow kinds (encoded as kind * 10 + core in the shader)
+// 辉光类型（在着色器中编码为 kind * 10 + core）
 const G_SOFT = 0, G_STAR = 10, G_BUBBLE = 20, G_HALO = 30;
-// puff kinds
+// 烟团类型
 const P_MIST = 0, P_CLOUD = 1, P_FEATHER = 2, P_GHOST = 3, P_DUST = 4;
-// ring styles
+// 环样式
 const R_WAVE = 0, R_RIPPLE = 1, R_DISC = 2, R_DANGER = 3, R_TARGET = 4, R_DUST = 5, R_BLOT = 6, R_THIN = 7;
 
 // ---------------------------------------------------------------------------------------------------------------
-// shared GLSL
+// 共享 GLSL
 // ---------------------------------------------------------------------------------------------------------------
 const GLSL_HASH = /* glsl */`
 float fxHash(vec2 p){ vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -65,13 +65,13 @@ const OUT_CHUNKS = /* glsl */`
   #include <colorspace_fragment>
 `;
 
-// ---- droplets: velocity-stretched liquid impostors (aColA.a = gloss). Slow drops are spheres; fast ones become
-// teardrops (round head leading, tapered tail) — shaded as glossy translucent ink: dark lens rim, light transmitted
-// through the body glowing on the side away from the sun, sky reflection at grazing angles and a crisp sun glint.
+// ---- 墨滴：沿速度拉伸的液体冒充体（aColA.a = 光泽度）。慢速滴为球体；快速滴变为
+// 泪滴状（圆头在前，尾部收细）——按光泽半透明墨水着色：深色透镜边缘、光线透射
+// 穿过主体，在背阳侧发光，掠射角有天空反射，以及清晰的太阳高光。
 const DROP_VERT = /* glsl */`
-attribute vec4 aPosR;   // xyz, radius
-attribute vec4 aVelS;   // velocity, stretch
-attribute vec4 aColA;   // rgb, gloss
+attribute vec4 aPosR;   // xyz、半径
+attribute vec4 aVelS;   // 速度、拉伸
+attribute vec4 aColA;   // rgb、光泽
 varying vec2 vUv;
 varying vec3 vCol;
 varying vec2 vAx;
@@ -83,7 +83,7 @@ void main() {
   float s3 = length(vv), s2 = length(vv.xy);
   vec2 ax = s2 > 1e-4 ? vv.xy / s2 : vec2(0.0, 1.0);
   float st = 1.0 + (aVelS.w - 1.0) * (s3 > 1e-4 ? s2 / s3 : 0.0);
-  vec2 bx = vec2(ax.y, -ax.x);   // right-handed with ax so the quad stays front-facing
+  vec2 bx = vec2(ax.y, -ax.x);   // 与 ax 构成右手系，使四边形保持正面朝向
   float r = aPosR.w;
   c.xy += ax * position.y * r * st + bx * position.x * r / sqrt(st);
   c.xyz += normalize(-c.xyz) * r * 0.6;
@@ -107,9 +107,9 @@ varying vec2 vAx;
 varying float vGloss;
 varying float vTail;
 void main() {
-  // silhouette: a sphere, pulled into a teardrop as the drop speeds up (head at +y = the direction of travel)
+  // 轮廓：一个球体，随着水滴加速被拉成泪滴形（头部在 +y = 运动方向）
   float yc = 0.42 * vTail, rh = 1.0 - yc, rt = mix(rh, 0.1, vTail);
-  vec2 A = vec2(0.0, yc), Bp = vec2(0.0, -1.0 + rt);      // the tail's end cap stays inside the quad
+  vec2 A = vec2(0.0, yc), Bp = vec2(0.0, -1.0 + rt);      // 尾部的端盖保持在四边形内部
   vec2 pa = vUv - A, ba = Bp - A;
   float h = vTail > 0.0 ? clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0) : 0.0;
   vec2 o = pa - ba * h;
@@ -128,11 +128,11 @@ void main() {
   vec3 amb = mix(uGroundCol, uSkyCol, up);
   vec3 base = vCol * (amb * 0.55 + uSunCol * clamp(ndl * 0.6 + 0.4, 0.0, 1.0) * 0.8 + 0.14);
   float edge = 1.0 - z;
-  // light passes through the ink and exits on the far side: a saturated glow opposite the sun, strongest near the rim
+  // 光线穿过墨水并从远端射出：太阳对侧的饱和辉光，靠近边缘处最强
   vec2 sxy = normalize(vec2(dot(uSunDirV.xy, bx), dot(uSunDirV.xy, vAx)) + 1e-4);
   float trans = pow(clamp(-dot(q, sxy), 0.0, 1.0), 1.5) * (0.35 + 0.65 * edge);
   base += vCol * (vCol + 0.25) * trans * 0.7 * g;
-  // lens rim: the curved edge of the liquid reads darker and richer
+  // 透镜边缘：液体的弯曲边缘显得更暗更浓郁
   base *= mix(1.0, 0.6, pow(edge, 2.2) * g);
   vec3 R = reflect(vec3(0.0, 0.0, -1.0), n);
   float rup = dot(R, uUpV);
@@ -147,11 +147,11 @@ void main() {
 }
 `;
 
-// ---- billboards (puffs + glows) ----
+// ---- 公告板（烟团 + 辉光）----
 const SPRITE_VERT = /* glsl */`
 attribute vec4 aPosSize;
 attribute vec4 aColA;
-attribute vec4 aMisc;   // x rotation, y seed, z t (0..1), w kind
+attribute vec4 aMisc;   // x 旋转、y 种子、z t（0..1）、w 类型
 varying vec2 vUv;
 varying vec4 vCol;
 varying vec4 vMisc;
@@ -181,13 +181,13 @@ void main() {
   vec3 col = vCol.rgb;
   float kind = vMisc.w;
   if (kind > 3.5) {
-    // dust: grainy, soft-edged, lit from the top
+    // 尘埃：颗粒感、边缘柔和、顶部受光
     float n2 = fxNoise(vUv * 4.0 + seed + vMisc.z * 2.0);
     float edge = 0.55 + (n - 0.5) * 0.6;
     a = smoothstep(1.0, edge * 0.4, r + (n2 - 0.5) * 0.35) * (0.72 + 0.28 * n2);
     col = vCol.rgb * (0.86 + 0.24 * clamp(vUv.y * 0.8 + 0.2, -1.0, 1.0)) * (0.92 + 0.12 * n2);
   } else if (kind > 2.5) {
-    // squid ghost: pointed mantle with fins, round head, two dark eyes, four wavy tentacles
+    // 鱿鱼幽灵：带鳍的尖外套膜、圆头、两只黑眼睛、四条波状触手
     vec2 q = vUv * vec2(1.0, 1.05);
     float t = clamp((q.y - 0.05) / 0.9, 0.0, 1.0);
     float mw = mix(0.46, 0.0, pow(t, 0.9));
@@ -208,7 +208,7 @@ void main() {
     col = mix(col, vec3(0.06, 0.06, 0.1), eyes * 0.9);
     col = mix(col, vec3(1.0), clamp(shine, 0.0, 1.0));
   } else if (kind > 1.5) {
-    // feather: tapered curved vane with barbs, a notch and a quill
+    // 羽毛：带羽枝的锥形弯曲羽片、一个缺口和一根羽轴
     vec2 q = vUv;
     float y = q.y;
     float xv = q.x - 0.07 * (1.0 - y * y);
@@ -221,14 +221,14 @@ void main() {
     col = vCol.rgb * barbs * (0.88 + 0.14 * y);
     col = mix(col, vCol.rgb * 0.78, shaft);
   } else if (kind > 0.5) {
-    // storm cloud puff: crisp billowy edge, bright top, dark inky belly
+    // 风暴云团：清晰的翻涌边缘、明亮的顶部、深墨色的底部
     float rr = r + (n - 0.5) * 0.16;
     a = smoothstep(1.0, 0.84, rr);
     float top = smoothstep(-0.85, 0.75, vUv.y + (n - 0.5) * 0.2);
     col = mix(vCol.rgb * 0.45, mix(vCol.rgb, vec3(1.0), 0.32), top);
     col += vec3(0.18) * smoothstep(0.6, 0.95, rr) * smoothstep(0.0, 0.6, vUv.y);
   } else {
-    // soft ink mist, cartoon-lit from the top
+    // 柔和墨雾，卡通式顶部打光
     float edge = 0.62 + (n - 0.5) * 0.5;
     a = smoothstep(1.0, edge * 0.55, r + (n - 0.5) * 0.25);
     float lit = 0.78 + 0.32 * clamp(vUv.y * 0.8 + 0.25, -1.0, 1.0) + (n - 0.5) * 0.18;
@@ -253,7 +253,7 @@ void main() {
     float c = pow(max(1.0 - r * 1.8, 0.0), 3.0);
     col = vCol.rgb * g + vec3(1.0, 0.97, 0.92) * c * core;
   } else if (kind < 1.5) {
-    // star glint: 4-point cross flare + faint diagonals + tight hot core
+    // 星芒：4 点十字光晕 + 微弱对角线 + 紧致炽热核心
     vec2 q = vUv;
     float cr = max(exp(-abs(q.x) * 22.0) * exp(-abs(q.y) * 2.6), exp(-abs(q.y) * 22.0) * exp(-abs(q.x) * 2.6));
     vec2 d = vec2(q.x + q.y, q.x - q.y) * 0.7071;
@@ -262,12 +262,12 @@ void main() {
     float hot = pow(max(1.0 - r * 3.2, 0.0), 2.0);
     col = vCol.rgb * (cr + dg + halo) + vec3(1.0, 0.98, 0.95) * hot * core;
   } else if (kind < 2.5) {
-    // bubble: thin bright rim + specular dot
+    // 气泡：纤细明亮的边缘 + 高光点
     float rim = smoothstep(0.16, 0.0, abs(r - 0.8)) * 0.8 + smoothstep(0.5, 0.95, r) * step(r, 0.9) * 0.25;
     float hl = smoothstep(0.24, 0.0, length(vUv - vec2(-0.3, 0.34)));
     col = vCol.rgb * rim + vec3(1.0) * hl * (0.6 + core * 0.2);
   } else {
-    // halo ring flash
+    // 光环闪光
     float ring = exp(-pow((r - 0.78) * 7.0, 2.0));
     col = vCol.rgb * ring + vec3(1.0) * ring * ring * core * 0.3;
   }
@@ -276,12 +276,12 @@ void main() {
 }
 `;
 
-// ---- rings (decal quads aligned to a surface normal) ----
+// ---- 环（对齐到表面法线的贴花四边形）----
 const RING_VERT = /* glsl */`
-attribute vec4 aPosR;   // xyz, radius (current)
-attribute vec4 aNrmT;   // normal, t (0..1)
+attribute vec4 aPosR;   // xyz、半径（当前）
+attribute vec4 aNrmT;   // 法线、t（0..1）
 attribute vec4 aColA;
-attribute vec4 aMisc;   // x seed, y style, z thickness
+attribute vec4 aMisc;   // x 种子、y 样式、z 厚度
 varying vec2 vUv;
 varying vec4 vCol;
 varying vec4 vMisc;
@@ -314,7 +314,7 @@ void main() {
   vec3 col = vCol.rgb;
   float st = vMisc.y;
   if (st < 0.5) {
-    // ink shockwave: thick wobbly band that thins as it expands, plus droplet beads on the rim
+    // 墨水冲击波：粗厚摇晃的环带在扩张时变细，边缘带有液滴珠子
     float outer = 0.93 + wob * 0.1;
     float w = mix(0.34, 0.07, vT) * vMisc.z;
     float band = smoothstep(outer + 0.02, outer - 0.02, r) * smoothstep(outer - w - 0.03, outer - w + 0.02, r);
@@ -324,15 +324,15 @@ void main() {
     col *= 0.9 + 0.35 * smoothstep(outer - w, outer, r);
     a *= pow(1.0 - vT, 1.3);
   } else if (st < 1.5) {
-    // water / swim ripple: thin soft outline
+    // 水 / 游泳涟漪：纤细柔和的轮廓
     float outer = 0.9 + wob * 0.06;
     a = smoothstep(outer + 0.06, outer, r) * smoothstep(outer - 0.16, outer - 0.03, r) * (1.0 - vT) * (1.0 - vT);
     col = mix(col, vec3(1.0), 0.35);
   } else if (st < 2.5) {
-    // splash disc: quick filled blot
+    // 溅射圆盘：快速填充的墨块
     a = smoothstep(0.95 + wob * 0.2, 0.7 + wob * 0.2, r) * pow(1.0 - vT, 2.0);
   } else if (st < 3.5) {
-    // bomb danger zone: bold rim, rotating dashes, pulses that quicken with the fuse (vT), tinted fill, dark outline
+    // 炸弹危险区：粗轮廓、旋转虚线、随引信（vT）加快的脉冲、着色填充、深色描边
     float spin = uTime * (0.5 + vT * 1.8);
     float rim = smoothstep(0.045, 0.012, abs(r - 0.955));
     float dashes = step(0.45, fract(ang / 6.2831853 * 16.0 - spin)) * smoothstep(0.04, 0.012, abs(r - 0.87));
@@ -344,7 +344,7 @@ void main() {
     col = mix(col, vec3(1.0), rim * 0.3 + wave * 0.25);
     col = mix(col, vec3(0.04), dark * 0.7); a = max(a, dark * 0.5);
   } else if (st < 4.5) {
-    // super-jump target: rim, inner ring, four rotating inward chevrons, contracting pulse, blinking core
+    // 超级跳跃目标：外圈、内环、四个旋转向内的 V 形箭头、收缩脉冲、闪烁核心
     float spin = uTime * 1.2;
     float outer = smoothstep(0.045, 0.012, abs(r - 0.94));
     float dark = smoothstep(0.035, 0.0, abs(r - 0.99));
@@ -361,21 +361,21 @@ void main() {
     col = mix(col, vec3(1.0), outer * 0.25 + core * 0.45 + chev * 0.25);
     col = mix(col, vec3(0.04), dark * 0.7); a = max(a, dark * 0.55);
   } else if (st < 5.5) {
-    // dust ring: soft noisy band
+    // 尘埃环：柔和的噪声环带
     float nn = fxNoise(vUv * 5.0 + seed);
     float outer = 0.86 + wob * 0.16;
     float band = smoothstep(outer, outer - 0.3, r) * smoothstep(outer - 0.78, outer - 0.25, r);
     a = band * (0.55 + 0.45 * nn) * pow(1.0 - vT, 1.6);
     col *= 0.9 + 0.2 * nn;
   } else if (st < 6.5) {
-    // glossy splat blot with spiky rim + highlight
+    // 带尖锐边缘和高光的亮泽墨斑
     float spikes = fxNoise(vec2(ang * 2.6 + seed, seed));
     float edge = 0.55 + 0.38 * spikes + wob * 0.2;
     a = smoothstep(edge, edge - 0.14, r) * pow(1.0 - vT, 1.5);
     float hl = smoothstep(0.35, 0.0, length(vUv - vec2(-0.22, 0.26)));
     col = col * (0.82 + 0.3 * (1.0 - r)) + vec3(0.3) * hl;
   } else {
-    // thin shockwave (air bursts / pulses)
+    // 细冲击波（空气爆发 / 脉冲）
     float w = mix(0.14, 0.035, vT) * max(vMisc.z, 0.3);
     float d = (r - 0.93) / w;
     a = exp(-d * d) * pow(1.0 - vT, 1.1);
@@ -387,7 +387,7 @@ void main() {
 }
 `;
 
-// ---- ink shells (translucent wobbly spheres: explosion shell, splat pop) ----
+// ---- 墨水壳层（半透明晃动球体：爆炸壳、墨斑爆开）----
 const SHELL_VERT = /* glsl */`
 ${GLSL_HASH}
 float fxH3v(vec3 p) { return fxHash(p.xy + p.z * vec2(37.13, 17.31)); }
@@ -399,8 +399,8 @@ float fxN3v(vec3 p) {
 }
 attribute vec4 aPosR;
 attribute vec4 aColA;
-attribute vec4 aMisc;   // x t, y seed, z -, w wobble amount
-attribute vec4 aAxis;   // crown axis (the surface normal), crown amount (0 = free burst, 1 = crown splash)
+attribute vec4 aMisc;   // x t、y 种子、z -、w 抖动幅度
+attribute vec4 aAxis;   // 皇冠轴（表面法线）、皇冠强度（0 = 自由迸发，1 = 皇冠水花）
 uniform float uTime;
 varying vec3 vN;
 varying vec3 vW;
@@ -414,12 +414,12 @@ void main() {
   float s = aMisc.y * 17.0;
   float w = sin(n.x * 5.1 + s + uTime * 7.0) * sin(n.y * 4.3 + s * 1.7 + uTime * 5.3) * sin(n.z * 4.7 + s * 0.6 - uTime * 6.1);
   w += 0.5 * sin(n.x * 11.0 - n.z * 9.0 + s * 2.1 + uTime * 9.0);
-  // jets: the sheet is pushed out into a few blunt spikes where the ink was thrown hardest
+  // 喷射：在墨水抛射最猛烈处，液面被推出几根钝尖刺
   float jet = max(fxN3v(n * 3.3 + s) - 0.52, 0.0) * 2.1;
   float rad = aPosR.w * (1.0 + w * aMisc.w + jet * jet * 0.55 * (1.0 - aAxis.w));
   vec3 ax = aAxis.xyz; float cr = aAxis.w;
   float up = dot(n, ax);
-  // crown splash: a squat bowl whose wall flares out toward the (torn-open) rim
+  // 皇冠状飞溅：矮胖的碗形，其壁向（被撕开的）边缘外翻
   vec3 off = mix(n, (n - ax * up) * (1.0 + 0.4 * smoothstep(0.0, 0.9, up)) + ax * up * 0.62, cr) * rad;
   vec3 wp = aPosR.xyz + off;
   vN = n;
@@ -428,9 +428,9 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
 }
 `;
-// A burst of ink: an opaque glossy sheet that balloons out and tears open into holes and ribbons (3-D noise over the
-// sphere vs a threshold rising with age), with rolled, brighter rims at the tears. Drawn double-sided so the inside of
-// the sheet shows through the holes (darker — it is in its own shadow). Alpha = coverage for alpha-to-coverage AA.
+// 一次墨水迸发：不透明的光泽薄片鼓出并撕裂成孔洞与带状（在
+// 球面上叠加 3D 噪声与随年龄升高的阈值），撕裂处有卷起的更亮边缘。双面绘制，使
+// 薄片内侧透过孔洞显现（更暗——它处于自身阴影中）。alpha = 覆盖率，用于 alpha-to-coverage 抗锯齿。
 const SHELL_FRAG = /* glsl */`
 ${GLSL_HASH}
 uniform vec3 uSunDir;
@@ -455,8 +455,8 @@ void main() {
   float s = vMisc.y * 17.0;
   float nz = fxN3(N * 2.4 + s) * 0.6 + fxN3(N * 6.1 + s * 1.9) * 0.4;
   float thr = mix(0.3, 1.04, smoothstep(0.0, 0.78, t)) + (1.0 - vCol.a) * 0.6;
-  thr += vAxis.w * 1.3 * smoothstep(0.3, 0.78, dot(N, vAxis.xyz));      // a crown is open at the top from the start
-  thr += vNear * (0.35 + 0.5 * t);                                        // right in front of the camera: mostly holes
+  thr += vAxis.w * 1.3 * smoothstep(0.3, 0.78, dot(N, vAxis.xyz));      // 皇冠从一开始顶部就是敞开的
+  thr += vNear * (0.35 + 0.5 * t);                                        // 正对相机处：大多是空洞
   float m = nz - thr;
   float fw = max(fwidth(m), 1e-4);
   float cov = smoothstep(-fw, fw, m);
@@ -479,11 +479,11 @@ void main() {
 }
 `;
 
-// ---- beams (geyser columns + light pillars) ----
+// ---- 光束（喷泉柱 + 光柱）----
 const BEAM_VERT = /* glsl */`
-attribute vec4 aPosR;   // base pos, radius
+attribute vec4 aPosR;   // 底部位置、半径
 attribute vec4 aColA;
-attribute vec4 aMisc;   // x t, y height, z seed, w mode (0 geyser, 1 pillar)
+attribute vec4 aMisc;   // x t、y 高度、z 种子、w 模式（0 间歇泉，1 水柱）
 varying vec3 vN;
 varying vec3 vW;
 varying float vH;
@@ -528,7 +528,7 @@ void main() {
 }
 `;
 
-// ---- motes: sunlit dust / sea-salt specks drifting around the camera (fully GPU-animated) ----
+// ---- 尘埃：阳光中的灰尘 / 海盐微粒在相机周围飘浮（完全由 GPU 动画）----
 const MOTE_VERT = /* glsl */`
 attribute vec4 aSeed;
 uniform float uTime;
@@ -572,7 +572,7 @@ void main() {
 `;
 
 // ---------------------------------------------------------------------------------------------------------------
-// helpers
+// 辅助函数
 // ---------------------------------------------------------------------------------------------------------------
 const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const _v5 = new THREE.Vector3(), _v6 = new THREE.Vector3();
@@ -588,7 +588,7 @@ const FOAM = new THREE.Color('#eef9ff');
 const WATER = new THREE.Color('#bfe9ff');
 const FEATHER = new THREE.Color('#f3f0e8');
 
-// Random unit vector in a cone of half-angle maxAngle around axis n (n must be normalised).
+// 绕轴 n 半角为 maxAngle 的锥体内的随机单位向量（n 必须已归一化）。
 function coneDir(n, maxAngle, out) {
   const cosMax = Math.cos(maxAngle);
   const z = 1 - rand() * (1 - cosMax);
@@ -603,7 +603,7 @@ function randSphere(out) {
   const z = rand() * 2 - 1, r = Math.sqrt(1 - z * z), p = rand() * TAU;
   return out.set(r * Math.cos(p), z, r * Math.sin(p));
 }
-// two unit vectors perpendicular to n
+// 垂直于 n 的两个单位向量
 function basis(n, outT, outB) {
   if (Math.abs(n.y) < 0.95) outT.set(0, 1, 0); else outT.set(1, 0, 0);
   outT.cross(n).normalize();
@@ -641,7 +641,7 @@ function withInstanceAttrs(base, cap, attrs) {
   g.userData.dyn = list;
   return g;
 }
-// Upload only the live part of every dynamic attribute. Reuses one range object per attribute (no per-frame garbage).
+// 仅上传每个动态属性的存活部分。每个属性复用一个区间对象（无每帧垃圾）。
 function markUpdated(geo, count) {
   const list = geo.userData.dyn;
   for (let i = 0; i < list.length; i++) {
@@ -654,7 +654,7 @@ function markUpdated(geo, count) {
   }
 }
 
-// scheduler ops (delayed parts of multi-stage effects)
+// 调度器操作（多阶段特效的延迟部分）
 const OP_RING = 1, OP_CROWN = 2, OP_DUSTRING = 3;
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -670,9 +670,9 @@ export class FX {
     this.gravity = opts.gravity ?? 17;
     this.collider = null;
     this.onDropletLand = null;
-    this.onSpeck = null;       // (point, normal, color, size): cosmetic ink speck where a non-painting droplet lands
-    this.onRipple = null;      // (pos, amp, wavelength, speed, life): ripple through the ink surface (paint.ripple)
-    this.paintEffects = true;  // explosion / splatted / flick droplets may leave cosmetic paint via onDropletLand
+    this.onSpeck = null;       // (point, normal, color, size)：非涂地墨滴落点处的装饰性墨点
+    this.onRipple = null;      // (pos, amp, wavelength, speed, life)：穿过墨水表面的涟漪（paint.ripple）
+    this.paintEffects = true;  // explosion / splatted / flick 的墨滴可通过 onDropletLand 留下装饰性墨水
     this.maxChecks = Math.round(1100 * this.q);
     this._checks = 0;
     this._dt = 1 / 60;
@@ -683,7 +683,7 @@ export class FX {
     this._colB = new THREE.Color();
     this._camPos = new THREE.Vector3(0, 10, 0);
     this._camDir = new THREE.Vector3(0, 0, -1);
-    // lighting used by the droplet impostors + shells (defaults ≈ 'day'; call setLighting(env.getSkyColors()) on theme change)
+    // 墨滴冒充体 + 壳层使用的光照（默认 ≈ 'day'；主题切换时调用 setLighting(env.getSkyColors())）
     this._light = {
       sunDir: new THREE.Vector3(-0.41, 0.83, -0.38).normalize(),
       sunCol: new THREE.Color(1.0, 0.93, 0.84),
@@ -702,13 +702,13 @@ export class FX {
     this._initShells(32);
     this._initBeams(10);
     this._initMotes(Math.round(300 * this.q));
-    // scheduler: [t, op, px, py, pz, nx, ny, nz, r, g, b, a0, a1, a2]
+    // 调度器： [t, op, px, py, pz, nx, ny, nz, r, g, b, a0, a1, a2]
     this._sq = new Float32Array(96 * 14); this._sqN = 0;
   }
 
   setCollider(fn) { this.collider = fn; }
 
-  // ------------------------------------------------------------------ colour input → linear THREE.Color (no alloc after first use of a string)
+  // ------------------------------------------------------------------ 颜色输入 → 线性 THREE.Color（字符串首次使用后不再分配）
   _color(c, out) {
     if (c && c.isColor) return out.copy(c);
     if (typeof c === 'number') return out.setHex(c);
@@ -722,17 +722,17 @@ export class FX {
   }
   _near(pos, d) { return this._camPos.distanceToSquared(pos) < d * d; }
 
-  // ------------------------------------------------------------------ droplets (velocity-stretched glossy sphere impostors, 2 tris each)
+  // ------------------------------------------------------------------ 墨滴（沿速度拉伸的光泽球体冒充体，每个 2 个三角形）
   _initDrops(cap) {
     this.dCap = cap;
     this.dN = 0;
-    this.dP = new Float32Array(cap * 3);   // position
-    this.dV = new Float32Array(cap * 3);   // velocity
-    this.dC = new Float32Array(cap * 3);   // colour
-    this.dK = new Float32Array(cap * 3);   // last collision-checked point
+    this.dP = new Float32Array(cap * 3);   // 位置
+    this.dV = new Float32Array(cap * 3);   // 速度
+    this.dC = new Float32Array(cap * 3);   // 颜色
+    this.dK = new Float32Array(cap * 3);   // 最后一次碰撞检测的点
     this.dA = new Float32Array(cap * 8);   // size, age, life, grav, stretch, seed, -, flags
     const geo = makeQuadGeo(cap, [['aPosR', 4], ['aVelS', 4], ['aColA', 4]]);
-    geo.attributes.position.array.forEach((v, i, a) => { a[i] = v * 2; }); // quad −1..1
+    geo.attributes.position.array.forEach((v, i, a) => { a[i] = v * 2; }); // 四边形 −1..1
     const L = this._light;
     this._dropU = { uSunDirV: { value: new THREE.Vector3(0, 1, 0) }, uUpV: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: L.sunCol }, uSkyCol: { value: L.sky }, uGroundCol: { value: L.ground } };
     const mat = new THREE.ShaderMaterial({ uniforms: this._dropU, vertexShader: DROP_VERT, fragmentShader: DROP_FRAG, alphaToCoverage: true, fog: false });
@@ -743,7 +743,7 @@ export class FX {
     this.root.add(mesh);
   }
 
-  // flags: 1 paint, 2 ripple ring on land, 4 no-collide, 8 quiet landing (no blot / beads), 16 matte (dust grain)
+  // 标志：1 涂地、2 落地涟漪环、4 不参与碰撞、8 安静落地（无墨斑 / 墨珠）、16 哑光（尘埃颗粒）
   _spawnDrop(px, py, pz, vx, vy, vz, col, size, life, grav, stretch, flags) {
     let i;
     if (this.dN < this.dCap) i = this.dN++;
@@ -767,14 +767,14 @@ export class FX {
       this.dA.copyWithin(i * 8, last * 8, last * 8 + 8);
     }
   }
-  // Ripple through the ink surface (the level shader draws it — fxHooks wires onRipple to paint.ripple); without a
-  // paint system (labs) a soft ring decal stands in.
+  // 穿过墨水表面的涟漪（由关卡着色器绘制——fxHooks 将 onRipple 接到 paint.ripple）；没有
+  // 墨水系统（实验室）时用柔和环形贴花代替。
   _ripple(pos, amp, wavelength, speed, life, normal = UP, col = null) {
     if (this.onRipple) { this.onRipple(pos, amp, wavelength, speed, life); return; }
     if (col) this._ringRaw(pos, normal, col, speed * life * 0.8 + 0.1, life * 0.7, R_RIPPLE, 0.45, 1);
   }
-  // Droplet hit something. Ink stays where it lands: paint droplets become real splats (onDropletLand), the rest
-  // leave a speck of ink (onSpeck, GPU-only micro splat) and a ripple; heavy drops kick up a couple of beads.
+  // 墨滴撞到东西。墨水留在落点：涂地墨滴变成真实墨斑（onDropletLand），其余
+  // 留下一个墨点（onSpeck，纯 GPU 微型墨斑）和涟漪；重滴会溅起几颗墨珠。
   _landDrop(i, px, py, pz, nx, ny, nz, water) {
     const i3 = i * 3, i8 = i * 8, A = this.dA;
     const size = A[i8], flags = A[i8 + 7];
@@ -842,7 +842,7 @@ export class FX {
         this._killDrop(i); i--; continue;
       }
     }
-    // --- write instance attributes ---
+    // --- 写入实例属性 ---
     const aP = this.dGeo.attributes.aPosR.array, aV = this.dGeo.attributes.aVelS.array, aC = this.dGeo.attributes.aColA.array;
     for (let i = 0; i < this.dN; i++) {
       const i3 = i * 3, i4 = i * 4, i8 = i * 8;
@@ -862,7 +862,7 @@ export class FX {
     markUpdated(this.dGeo, this.dN);
   }
 
-  // ------------------------------------------------------------------ sprites (puffs = alpha, glows = additive)
+  // ------------------------------------------------------------------ 精灵（烟团 = alpha，辉光 = 加法）
   _initSprites(capPuff, capGlow) {
     const attrs = [['aPosSize', 4], ['aColA', 4], ['aMisc', 4]];
     const mkPool = (cap, frag, blending, order, name) => {
@@ -910,7 +910,7 @@ export class FX {
       Vv[i3] *= drag; Vv[i3 + 1] = Vv[i3 + 1] * drag + X[x + 8] * dt; Vv[i3 + 2] *= drag;
       const w = X[x + 12];
       if (w > 0) {
-        // sway (feathers / ghosts / drifting mist): a slow lissajous push
+        // 摆动（羽毛 / 幽灵 / 飘动薄雾）：缓慢的利萨如推挤
         const ph = X[x + 2] * 2.1 + X[x + 11] * 40;
         Vv[i3] += Math.cos(ph) * w * dt * 2.4; Vv[i3 + 2] += Math.sin(ph * 0.83) * w * dt * 2.4;
       }
@@ -933,11 +933,11 @@ export class FX {
     markUpdated(pool.geo, pool.n);
   }
 
-  // ------------------------------------------------------------------ rings (+ immediate-mode marks appended each frame)
+  // ------------------------------------------------------------------ 环（+ 每帧追加的立即模式标记）
   _initRings(cap) {
     const mCap = 48;
     const geo = makeQuadGeo(cap + mCap, [['aPosR', 4], ['aNrmT', 4], ['aColA', 4], ['aMisc', 4]]);
-    geo.attributes.position.array.forEach((v, i, a) => { a[i] = v * 2; }); // quad −1..1
+    geo.attributes.position.array.forEach((v, i, a) => { a[i] = v * 2; }); // 四边形 −1..1
     this._ringU = { uTime: { value: 0 } };
     const mat = new THREE.ShaderMaterial({ uniforms: this._ringU, vertexShader: RING_VERT, fragmentShader: RING_FRAG, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     const mesh = new THREE.Mesh(geo, mat);
@@ -945,7 +945,7 @@ export class FX {
     this.root.add(mesh);
     // P pos, V velocity, N normal, C colour, X: radius, age, life, alpha, style, thick, seed, grow0
     this.rings = { cap, n: 0, geo, mesh, P: new Float32Array(cap * 3), V: new Float32Array(cap * 3), N: new Float32Array(cap * 3), C: new Float32Array(cap * 3), X: new Float32Array(cap * 8) };
-    // immediate marks: P, N, C, X: radius, t, alpha, style, thick, seed
+    // 即时标记： P, N, C, X: radius, t, alpha, style, thick, seed
     this.marks = { cap: mCap, n: 0, P: new Float32Array(mCap * 3), N: new Float32Array(mCap * 3), C: new Float32Array(mCap * 3), X: new Float32Array(mCap * 6) };
   }
   _ringRaw(pos, normal, col, radius, life, style, alpha, thick, vx = 0, vy = 0, vz = 0) {
@@ -962,7 +962,7 @@ export class FX {
     R.X[x + 7] = style === R_DISC || style === R_BLOT ? 0.55 : style === R_DUST ? 0.35 : 0.22;
     return i;
   }
-  // Immediate-mode decal for this frame only (drawn next frame, then discarded).
+  // 仅本帧的立即模式贴花（下一帧绘制，随后丢弃）。
   mark(pos, normal, color, radius, style = R_TARGET, alpha = 1, t = 0, thick = 1, seed = 0.5) {
     const M = this.marks;
     if (M.n >= M.cap) return;
@@ -1001,7 +1001,7 @@ export class FX {
       aC[i4] = R.C[i3]; aC[i4 + 1] = R.C[i3 + 1]; aC[i4 + 2] = R.C[i3 + 2]; aC[i4 + 3] = X[x + 3];
       aM[i4] = X[x + 6]; aM[i4 + 1] = X[x + 4]; aM[i4 + 2] = X[x + 5]; aM[i4 + 3] = 0;
     }
-    // immediate marks appended after the live rings
+    // 追加在存活环之后的立即模式标记
     const M = this.marks, MX = M.X;
     let n = R.n;
     for (let j = 0; j < M.n; j++, n++) {
@@ -1016,7 +1016,7 @@ export class FX {
     markUpdated(R.geo, n);
   }
 
-  // ------------------------------------------------------------------ shells
+  // ------------------------------------------------------------------ 壳层
   _initShells(cap) {
     const base = new THREE.IcosahedronGeometry(1, 3);
     const geo = withInstanceAttrs(base, cap, [['aPosR', 4], ['aColA', 4], ['aMisc', 4], ['aAxis', 4]]);
@@ -1029,7 +1029,7 @@ export class FX {
     // P pos, V vel, C col, X: r0, r1, age, life, expand, alpha, kind, seed, wobble
     this.shells = { cap, n: 0, geo, mesh, P: new Float32Array(cap * 3), V: new Float32Array(cap * 3), C: new Float32Array(cap * 3), X: new Float32Array(cap * 9), A: new Float32Array(cap * 4) };
   }
-  // axis/crown: a crown splash opening along the surface normal (crown 1) instead of a free burst (0)
+  // 轴/冠状：沿表面法线打开的冠状飞溅（crown 1），而非自由迸发（0）
   _shell(pos, col, r0, r1, expand, life, alpha, kind, vy = 0, wobble = 0.08, axis = null, crown = 0) {
     const S = this.shells;
     let i;
@@ -1062,7 +1062,7 @@ export class FX {
       const te = Math.min(1, age / X[x + 4]);
       const r = X[x] + (X[x + 1] - X[x]) * easeOut(te);
       const t = age / life;
-      // the sheet does not fade: it tears apart (t drives the holes in the shader); alpha = how intact it starts
+      // 薄片不会淡出：它会撕裂（t 驱动着色器中的孔洞）；alpha = 初始完整程度
       aP[i4] = S.P[i3]; aP[i4 + 1] = S.P[i3 + 1]; aP[i4 + 2] = S.P[i3 + 2]; aP[i4 + 3] = r;
       aC[i4] = S.C[i3]; aC[i4 + 1] = S.C[i3 + 1]; aC[i4 + 2] = S.C[i3 + 2]; aC[i4 + 3] = X[x + 5];
       aM[i4] = t; aM[i4 + 1] = X[x + 7]; aM[i4 + 2] = X[x + 6]; aM[i4 + 3] = X[x + 8] * (1 - te * 0.6);
@@ -1072,7 +1072,7 @@ export class FX {
     markUpdated(S.geo, S.n);
   }
 
-  // ------------------------------------------------------------------ beams (+ immediate pillars)
+  // ------------------------------------------------------------------ 光束（+ 立即模式光柱）
   _initBeams(cap) {
     const pCap = 8;
     const base = new THREE.CylinderGeometry(1, 1, 1, 24, 7, true);
@@ -1094,7 +1094,7 @@ export class FX {
     B.C[i * 3] = col.r; B.C[i * 3 + 1] = col.g; B.C[i * 3 + 2] = col.b;
     B.X[i * 5] = radius; B.X[i * 5 + 1] = height; B.X[i * 5 + 2] = 0; B.X[i * 5 + 3] = life; B.X[i * 5 + 4] = rand();
   }
-  // Immediate-mode light pillar (this frame only).
+  // 立即模式光柱（仅本帧）。
   pillar(pos, color, radius = 0.5, height = 8, alpha = 0.6, seed = 0.3) {
     const Pl = this.pillars;
     if (Pl.n >= Pl.cap) return;
@@ -1138,7 +1138,7 @@ export class FX {
     markUpdated(B.geo, n);
   }
 
-  // ------------------------------------------------------------------ motes (GPU)
+  // ------------------------------------------------------------------ 尘埃（GPU）
   _initMotes(count) {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], 3));
@@ -1159,7 +1159,7 @@ export class FX {
     this.root.add(mesh);
   }
 
-  // ------------------------------------------------------------------ scheduler (delayed stages; allocation-free)
+  // ------------------------------------------------------------------ 调度器（延迟阶段；零分配）
   _after(delay, op, pos, normal, col, a0 = 0, a1 = 0, a2 = 0) {
     if (this._sqN >= 96) return;
     const o = this._sqN++ * 14, S = this._sq;
@@ -1177,7 +1177,7 @@ export class FX {
       if (S[o] > 0) continue;
       _v5.set(S[o + 2], S[o + 3], S[o + 4]); _v6.set(S[o + 5], S[o + 6], S[o + 7]); _sc2.setRGB(S[o + 8], S[o + 9], S[o + 10]);
       const op = S[o + 1], a0 = S[o + 11], a1 = S[o + 12], a2 = S[o + 13];
-      // remove first (ops may schedule more)
+      // 先移除（操作可能再调度更多）
       const last = --this._sqN;
       if (i !== last) S.copyWithin(o, last * 14, last * 14 + 14);
       i--;
@@ -1187,7 +1187,7 @@ export class FX {
     }
   }
 
-  // ------------------------------------------------------------------ ground probe (for rings under explosions)
+  // ------------------------------------------------------------------ 地面探测（用于爆炸下方的环）
   _probeDown(pos, depth, outP, outN) {
     if (this.collider) {
       _from.copy(pos); _to.copy(pos); _to.y -= depth;
@@ -1198,8 +1198,8 @@ export class FX {
     return false;
   }
 
-  // ------------------------------------------------------------------ internal building blocks
-  // radial splash crown on a surface: droplets thrown outward + upward along the normal
+  // ------------------------------------------------------------------ 内部构建块
+  // 表面上的径向飞溅冠：墨滴沿法线向外 + 向上抛出
   _crown(pos, normal, col, n, speed, size, flags = 0) {
     basis(normal, _tA, _v4);
     const count = Math.max(1, Math.round(n * this.q));
@@ -1214,7 +1214,7 @@ export class FX {
       this._spawnDrop(pos.x + normal.x * 0.04, pos.y + normal.y * 0.04, pos.z + normal.z * 0.04, dx * sp, dy * sp, dz * sp, col, sz, 1.2, 1, 1, flags);
     }
   }
-  // puffs of dust thrown radially along the ground
+  // 沿地面径向抛出的尘埃团
   _dustRing(pos, col, n, speed) {
     const count = Math.max(2, Math.round(n * this.q));
     const a0 = rand() * TAU;
@@ -1234,10 +1234,10 @@ export class FX {
   }
   _toCam(pos, out) { return out.copy(this._camPos).sub(pos).normalize(); }
 
-  // =================================================================== contract API
-  // Impact splash: a small sheet of ink pops off the surface and tears (count ≥ 5 near the camera), droplets fly out in a
-  // crown — most low along the surface, a few higher — and a ripple runs through the wet ink. Ring decal / mist are
-  // opt-in (opts.ring / opts.mist === true).
+  // =================================================================== 契约 API
+  // 撞击飞溅：一小片墨水从表面弹出并撕裂（相机附近 count ≥ 5），墨滴以
+  // 冠状飞出——多数贴地低飞，少数较高——并有涟漪穿过湿润墨水。环形贴花 / 薄雾为
+  // 可选（opts.ring / opts.mist === true）。
   burst(pos, normal, color, opts = EMPTY) {
     const col = this._color(color, this._col);
     const count = Math.max(1, Math.round((opts.count ?? 12) * this.q));
@@ -1250,7 +1250,7 @@ export class FX {
       const sp = speed * (0.5 + rand() * 0.8);
       const sz = size * (0.35 + rand() * 0.6);
       this._spawnDrop(px, py, pz, _v1.x * sp, _v1.y * sp, _v1.z * sp, col, sz, 1.6 + rand() * 0.6, grav, 1.3, paint);
-      if (rand() < 0.45) { // satellite
+      if (rand() < 0.45) { // 卫星液滴
         const s2 = sp * (0.7 + rand() * 0.5);
         this._spawnDrop(px, py, pz, _v1.x * s2 + (rand() - 0.5) * 0.8, _v1.y * s2 + (rand() - 0.5) * 0.8, _v1.z * s2 + (rand() - 0.5) * 0.8, col, sz * 0.4, 1.2, grav, 1.3, 0);
       }
@@ -1273,8 +1273,8 @@ export class FX {
     this._spawnDrop(pos.x, pos.y, pos.z, vel.x, vel.y, vel.z, col, opts.size ?? 0.1, opts.life ?? 1.2, opts.gravity ?? 1, opts.stretch ?? 1, (opts.paint ? F_PAINT : 0) | (opts.ring ? F_RING : 0) | (opts.quiet ? F_QUIET : 0) | (opts.noCollide ? F_NOCOL : 0));
   }
 
-  // A ring decal on a surface. Snapped onto the surface behind `pos` along the normal; skipped when there is none (a
-  // splash ring handed a point in mid-air — e.g. a body hit — would float).
+  // 表面上的环形贴花。沿法线吸附到 `pos` 后方的表面上；没有表面时跳过（若给
+  // 飞溅环传入空中点——例如命中身体——它会浮空）。
   ring(pos, normal, color, opts = EMPTY) {
     const col = this._color(color, this._col);
     const n = normal || UP;
@@ -1288,10 +1288,10 @@ export class FX {
     this._ringRaw(p, n, col, opts.radius ?? 1.5, opts.life ?? 0.35, opts.style ?? R_WAVE, opts.alpha ?? 0.95, opts.thickness ?? 1);
   }
 
-  // A bomb / blast / slam: a brief hot flash, then the ink itself — a glossy sheet that balloons out and tears into
-  // ribbons, ligaments flung off it, heavy gloops that paint satellite splats, fine spray, a fast ink wave over the
-  // ground and a ripple through the wet ink. Volumetric parts (flash, sheet, mist) are capped so a big blast (e.g.
-  // Tidal Slam) never swallows the camera; the ground wave + droplets still show the full radius.
+  // 炸弹 / 爆炸 / 砸地：短暂的热闪，然后是墨水本身——光泽薄片鼓出并撕裂成
+  // 带状、甩出的丝条、涂出卫星墨斑的沉重墨团、细密喷溅、掠过
+  // 地面的快速墨浪，以及穿过湿润墨水的涟漪。体积部分（闪光、薄片、薄雾）设有上限，使大爆炸（例如
+  // Tidal Slam）永远不会吞没相机；地面波 + 墨滴仍会表现完整半径。
   explosion(pos, color, radius = 3) {
     const col = this._color(color, this._col);
     const q = this.q, R = radius;
@@ -1315,7 +1315,7 @@ export class FX {
       this._sprite(this.puffs, pos.x + _v1.x * d, pos.y + _v1.y * d * 0.6, pos.z + _v1.z * d, _v1.x * 1.8, 0.5 + rand() * 0.6, _v1.z * 1.8, this._colB, Rv * (0.25 + rand() * 0.15), Rv * (0.55 + rand() * 0.25), 0.55 + rand() * 0.3, 0.12, 2.8, 0.2);
     }
   }
-  // droplets of a burst: nl ligaments (fast, streaked, some paint), ng heavy gloops (slow arcs, all paint), nf fine spray
+  // 迸发的墨滴：nl 丝条（快、带拖尾、部分涂地）、ng 沉重墨团（慢弧线、全部涂地）、nf 细喷
   _burstDrops(pos, col, Rv, spd, paint, nl, ng, nf) {
     const q = this.q;
     let n = Math.round(nl * q);
@@ -1338,7 +1338,7 @@ export class FX {
     }
   }
 
-  // A character bursting into ink: flash, a sheet of ink tearing open around the body, droplets, ground wave.
+  // 角色爆成墨水：闪光、在身体周围撕裂展开的墨水薄片、墨滴、地面波。
   splatted(pos, color) {
     const col = this._color(color, this._col);
     const q = this.q;
@@ -1355,14 +1355,14 @@ export class FX {
     if (this._probeDown(pos, 3, _v2, _v3)) this._ripple(_v2, 0.014, 0.26, 2.4, 1.1, _v3, col);
   }
 
-  // Swimming wake: called ~every 0.05 s by the actor while submerged (dir = unit horizontal heading). The ripples and
-  // the mound live in the ink surface itself (swimWake.js → level shader); this adds what leaves the surface — a thin
-  // rooster tail of glossy drops kicked up off the tail (heavier the faster you swim) and bubbles popping in the trail.
+  // 游泳尾迹：角色潜入时约每 0.05 秒调用一次（dir = 单位水平朝向）。涟漪与
+  // 隆起存在于墨水表面本身（swimWake.js → 关卡着色器）；这里添加离开表面的部分——一条细
+  // 从尾部溅起的光泽水滴公鸡尾（游得越快越重）以及尾迹中破裂的气泡。
   wake(pos, dir, color, speed = 8, normal = UP) {
     if (!this._near(pos, 45)) return;
     const col = this._color(color, this._col);
     const k = Math.min(1, speed / 11.8);
-    const rx = dir.z, rz = -dir.x;   // right vector (dir × up)
+    const rx = dir.z, rz = -dir.x;   // 右向量 (dir × up)
     let n = Math.floor((0.5 + 3.0 * k * k) * this.q + rand());
     while (n-- > 0) {
       const back = speed * (0.06 + rand() * 0.1);
@@ -1377,7 +1377,7 @@ export class FX {
     }
   }
 
-  // Carving a hard turn while submerged: a fan of ink thrown off the outside of the turn. out = unit outward vector.
+  // 潜入时急转弯切水：从弯道外侧甩出的扇形墨水。out = 单位向外向量。
   swimCarve(pos, dir, out, color, k = 1) {
     if (!this._near(pos, 32)) return;
     const col = this._color(color, this._col);
@@ -1419,7 +1419,7 @@ export class FX {
       }
       return;
     }
-    // shooter (default)
+    // shooter（默认）
     this._colB.copy(col).multiplyScalar(4);
     this._sprite(this.glows, pos.x + _v3.x * 0.05, pos.y + _v3.y * 0.05, pos.z + _v3.z * 0.05, _v3.x * 2, _v3.y * 2, _v3.z * 2, this._colB, 0.2, 0.38, 0.07, 1, 2.2, 0, G_SOFT + 4.0, 0);
     this._colB.copy(col).multiplyScalar(1.2);
@@ -1483,9 +1483,9 @@ export class FX {
     }
   }
 
-  // =================================================================== Effect recipes
-  // Foot plant. surface: 0 dry, 1 own ink, 2 enemy ink (color = the ink under the foot). dir: unit horizontal heading.
-  // In ink the foot squelches: a few droplets kicked back and a ripple through the ink surface (no decals).
+  // =================================================================== 特效配方
+  // 脚掌着地。surface：0 干燥、1 己方墨水、2 敌方墨水（color = 脚下的墨水）。dir：单位水平朝向。
+  // 在墨水中脚步会咕叽作响：向后溅起几滴墨水，并有涟漪穿过墨水表面（无贴花）。
   footstep(pos, color, surface = 0, dir = null, speed = 5) {
     const col = this._color(color, this._col);
     const dx = dir ? dir.x : 0, dz = dir ? dir.z : 0;
@@ -1510,7 +1510,7 @@ export class FX {
       this._colB.copy(col).lerp(_white, 0.2);
       this._ripple(_v2, 0.0035 + 0.002 * k, 0.1, 0.9, 0.55, UP, this._colB);
     } else {
-      // enemy ink: gloopy, sticky, sizzling — slow heavy strands and a sluggish ripple
+      // 敌方墨水：黏稠、发粘、滋滋作响——缓慢沉重的丝条与迟钝的涟漪
       const n = Math.max(1, Math.round(3 * this.q));
       for (let i = 0; i < n; i++) {
         coneDir(_v3, 0.6, _v1);
@@ -1535,7 +1535,7 @@ export class FX {
       if (k > 0.5) this._ringRaw(_v2, UP, _sc, 1.3 + k, 0.3, R_THIN, 0.55, 1);
       return;
     }
-    // landing in ink: a crown of droplets, a sheet of ink slapped up around the feet, a strong ripple
+    // 落入墨水：水滴形成的冠、脚边拍起的墨水薄片、强烈涟漪
     this._crown(pos, UP, col, 8 + 16 * k, 2.4 + 2.2 * k, 0.04 + 0.018 * k);
     if (k > 0.25) {
       _v4.set(pos.x, pos.y + 0.05, pos.z);
@@ -1567,7 +1567,7 @@ export class FX {
     }
   }
 
-  // kid ⇄ squid transform pop
+  // 小孩 ⇄ 鱿鱼形态变换的爆开
   formPop(pos, color, toSquid = true, inInk = false) {
     const col = this._color(color, this._col);
     const y = pos.y + (toSquid ? 0.35 : 0.55);
@@ -1584,7 +1584,7 @@ export class FX {
     }
   }
 
-  // squid slips into its own ink (from the air or from kid form): a crown, a slapped-up sheet, two ripples
+  // 鱿鱼滑入己方墨水（从空中或小孩形态）：一圈冠、拍起的薄片、两道涟漪
   dive(pos, color, speed = 4) {
     const col = this._color(color, this._col);
     _v2.set(pos.x, pos.y + 0.01, pos.z);
@@ -1616,7 +1616,7 @@ export class FX {
     }
   }
 
-  // squid wall-climb: a drip sliding down the wall + a ripple through the ink on the wall
+  // 鱿鱼爬墙：沿墙滑下的墨滴 + 穿过墙面墨水的涟漪
   climbDrip(pos, normal, color) {
     const col = this._color(color, this._col);
     this._spawnDrop(pos.x + normal.x * 0.06 + (rand() - 0.5) * 0.2, pos.y + (rand() - 0.5) * 0.2, pos.z + normal.z * 0.06 + (rand() - 0.5) * 0.2,
@@ -1625,7 +1625,7 @@ export class FX {
     this._colB.copy(col).lerp(_white, 0.2);
     if (rand() < 0.5) this._ripple(_v2, 0.004, 0.12, 0.9, 0.55, normal, this._colB);
   }
-  // squid pops over the top of a wall: spray flung up and forward
+  // 鱿鱼翻越墙顶：向上向前甩出的喷溅
   climbPop(pos, dir, color) {
     const col = this._color(color, this._col);
     _v3.set(dir.x * 0.5, 1, dir.z * 0.5).normalize();
@@ -1638,14 +1638,14 @@ export class FX {
     this._colB.copy(col).lerp(_white, 0.35);
     this._sprite(this.puffs, pos.x, pos.y + 0.3, pos.z, dir.x, 1.2, dir.z, this._colB, 0.15, 0.5, 0.35, 0.3, 4);
   }
-  // enemy-ink drip falling off a damaged character
+  // 受伤角色身上滴落的敌方墨水
   hurtDrip(pos, color, size = 0.035) {
     const col = this._color(color, this._col);
     this._spawnDrop(pos.x, pos.y, pos.z, (rand() - 0.5) * 0.5, -0.2 - rand() * 0.4, (rand() - 0.5) * 0.5, col, size * (0.7 + rand() * 0.6), 1.6, 1, 1.3, 0);
   }
-  // ink hitting a body: a small sheet of ink bursts off the body and tears, most of the spray carries on through with
-  // the shot's momentum and some splashes back toward the shooter; a quick flash so the hit registers at range.
-  // dir = shot direction.
+  // 墨水击中身体：一小片墨水从身体爆开并撕裂，大部分喷溅带着
+  // 弹丸的动量继续穿透，一些溅回射手方向；短暂闪光使远距离也能察觉命中。
+  // dir = 射击方向。
   hitSplash(pos, dir, color, amount = 30, killed = false) {
     const col = this._color(color, this._col);
     const k = clamp(amount / 60, 0.3, 1.5);
@@ -1668,13 +1668,13 @@ export class FX {
       this._sprite(this.puffs, _v2.x, _v2.y, _v2.z, _v3.x * 1.5, 0.3, _v3.z * 1.5, this._colB, 0.18, 0.45 + 0.15 * k, 0.28, 0.22, 4);
     }
   }
-  // one mist puff (shot trails, spray)
+  // 一团薄雾（弹道拖尾、喷溅）
   mist(pos, vel, color, size = 0.2, alpha = 0.25) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.4);
     this._sprite(this.puffs, pos.x, pos.y, pos.z, vel ? vel.x : 0, vel ? vel.y : 0, vel ? vel.z : 0, this._colB, size * 0.45, size * 1.4, 0.3 + rand() * 0.12, alpha, 4.5, 0.2);
   }
-  // shot in flight: faint mist + an occasional shed micro-droplet
+  // 飞行中的弹丸：淡淡薄雾 + 偶尔脱落微型墨滴
   shotTrail(pos, vel, color, big = false) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.42);
@@ -1682,18 +1682,18 @@ export class FX {
     this._sprite(this.puffs, pos.x, pos.y, pos.z, vel.x * 0.06, vel.y * 0.06 + 0.1, vel.z * 0.06, this._colB, s * 0.5, s * 1.5, big ? 0.4 : 0.26, big ? 0.3 : 0.2, 5, 0.1);
     if (rand() < (big ? 0.8 : 0.35)) this._spawnDrop(pos.x, pos.y, pos.z, vel.x * 0.25 + (rand() - 0.5), vel.y * 0.25, vel.z * 0.25 + (rand() - 0.5), col, big ? 0.03 + rand() * 0.02 : 0.016 + rand() * 0.012, 0.8, 1, 1.4, F_QUIET);
   }
-  // empty tank: a dry wisp from the muzzle
+  // 墨水罐空：枪口冒出的干燥细缕
   dryFire(pos, dir) {
     this._sprite(this.puffs, pos.x, pos.y, pos.z, dir.x * 0.8, dir.y * 0.8 + 0.3, dir.z * 0.8, DUST, 0.05, 0.22, 0.35, 0.35, 5, 0.3, P_DUST, 0.02, 1);
   }
 
-  // ---- charger
+  // ---- 蓄能枪
   chargeGlow(pos, color, k) {
     const col = this._color(color, this._col);
     const flick = 0.85 + 0.15 * Math.sin(this._time * 40);
     this._colB.copy(col).lerp(_white, 0.2 + 0.4 * k).multiplyScalar(1.5 + 2.5 * k);
     this._sprite(this.glows, pos.x, pos.y, pos.z, 0, 0, 0, this._colB, (0.07 + 0.2 * k) * flick, (0.07 + 0.2 * k) * flick, Math.max(0.03, this._dt * 1.6), 1, 0, 0, G_SOFT + 1 + 3 * k, 0, 0);
-    // energy gathering: sparks converge on the muzzle
+    // 能量聚集：火花向枪口汇聚
     let n = Math.floor((10 + 36 * k) * this._dt * Math.max(0.5, this.q) + rand());
     this._colB.copy(col).lerp(_white, 0.5).multiplyScalar(2.2);
     while (n-- > 0) {
@@ -1715,7 +1715,7 @@ export class FX {
       this._sprite(this.glows, pos.x, pos.y, pos.z, _v1.x * 2.2, _v1.y * 2.2, _v1.z * 2.2, this._colB, 0.12, 0.05, 0.3, 1, 3, 0, G_STAR + 1, 0, 2);
     }
   }
-  // charger laser sight hitting a surface (immediate)
+  // 蓄能枪激光瞄准点命中表面（立即模式）
   laserDot(pos, normal, color, k = 0.5) {
     const col = this._color(color, this._col);
     const pulse = 0.8 + 0.2 * Math.sin(this._time * 22);
@@ -1741,7 +1741,7 @@ export class FX {
       this._spawnDrop(_v2.x, _v2.y, _v2.z, _v1.x * sp, _v1.y * sp, _v1.z * sp, col, 0.03 + rand() * 0.04, 1.1, 1, 1, 0);
     }
   }
-  // mist + drizzle along a fired charger beam
+  // 沿已发射蓄能枪光束的薄雾 + 细雨
   beamTrail(from, to, color, charge = 1) {
     const col = this._color(color, this._col);
     _v3.copy(to).sub(from);
@@ -1758,7 +1758,7 @@ export class FX {
     }
   }
 
-  // ---- roller: wet spray flung off the drum front while rolling (call per frame; k = speed / roll speed)
+  // ---- 滚筒：滚动时从滚筒前端甩出的湿喷溅（每帧调用；k = 速度 / 滚动速度）
   rollerSpray(pos, fwd, width, color, k = 1) {
     const col = this._color(color, this._col);
     const rx = fwd.z, rz = -fwd.x;
@@ -1775,7 +1775,7 @@ export class FX {
       this._sprite(this.puffs, pos.x + rx * s * width * 0.5, pos.y + 0.15, pos.z + rz * s * width * 0.5, rx * s * 0.8 + fwd.x, 0.5, rz * s * 0.8 + fwd.z, this._colB, 0.1, 0.35, 0.3, 0.28, 4);
     }
   }
-  // roller flick: a wide curtain of spray (droplets that paint where they land)
+  // 滚筒甩墨：宽阔的喷溅幕（落地即涂地的墨滴）
   flickCurtain(pos, dir, color, spreadDeg = 50) {
     const col = this._color(color, this._col);
     const paint = this.paintEffects ? F_PAINT : 0;
@@ -1796,7 +1796,7 @@ export class FX {
     }
   }
 
-  // ---- bombs
+  // ---- 炸弹
   dangerRing(pos, normal, color, radius = 3.1, k = 0) { this.mark(pos, normal, color, radius, R_DANGER, 0.95, k, 1, 0.37); }
   beepPulse(bombPos, groundPos, normal, color, radius = 3.1, k = 0) {
     const col = this._color(color, this._col);
@@ -1816,10 +1816,10 @@ export class FX {
     this._ripple(_v2, 0.006, 0.12, 1.2, 0.6, normal, col);
   }
 
-  // ---- splatling
-  // Spin-up / stream (call every frame; k = spin 0..1): a hot glow in the barrel mouth that grows and whitens with the
-  // spin, and ink slung off the spinning barrel cluster — droplets leave tangentially (the barrels turn about the aim
-  // axis), more and faster as it winds up; while streaming they peel off steadily and carry forward with the stream.
+  // ---- 旋转枪
+  // 旋转蓄力 / 持续射击（每帧调用；k = 旋转 0..1）：枪口处随旋转增强而变大变白的热辉光，
+  // 以及从旋转枪管簇甩出的墨水——墨滴沿切线离开（枪管绕瞄准
+  // 轴旋转），蓄力越足越多越快；持续射击时它们稳定剥离并随弹流向前。
   spinUp(pos, dir, color, k = 0.5, streaming = false) {
     const col = this._color(color, this._col);
     const kk = clamp(k, 0, 1);
@@ -1832,8 +1832,8 @@ export class FX {
     basis(_v3, _v1, _v2);
     while (n-- > 0) {
       const a = rand() * TAU, c = Math.cos(a), sn = Math.sin(a);
-      const rx = _v1.x * c + _v2.x * sn, ry = _v1.y * c + _v2.y * sn, rz = _v1.z * c + _v2.z * sn;      // radial
-      const tx = -_v1.x * sn + _v2.x * c, ty = -_v1.y * sn + _v2.y * c, tz = -_v1.z * sn + _v2.z * c;   // spin direction
+      const rx = _v1.x * c + _v2.x * sn, ry = _v1.y * c + _v2.y * sn, rz = _v1.z * c + _v2.z * sn;      // 径向
+      const tx = -_v1.x * sn + _v2.x * c, ty = -_v1.y * sn + _v2.y * c, tz = -_v1.z * sn + _v2.z * c;   // 旋转方向
       const back = 0.06 + rand() * 0.16;
       const sp = (1.2 + 3.6 * kk) * (0.7 + rand() * 0.6), fw = streaming ? 2 + rand() * 2 : 0.2 + rand() * 0.5;
       this._spawnDrop(pos.x - _v3.x * back + rx * 0.065, pos.y - _v3.y * back + ry * 0.065, pos.z - _v3.z * back + rz * 0.065,
@@ -1841,8 +1841,8 @@ export class FX {
         col, 0.011 + rand() * 0.013 + 0.008 * kk, 0.75, 1, 1.5, rand() < 0.55 ? F_QUIET : 0);
     }
   }
-  // Spun up to full: one crisp cue — a hot flash, a thin ring snapping out around the barrel axis and a crown of ink
-  // flicked off the barrels all at once.
+  // 旋转至满速：一次利落的提示——热闪、沿枪管轴迅速展开的细环，以及一圈同时从
+  // 枪管甩出的墨水。
   spinFull(pos, dir, color) {
     const col = this._color(color, this._col);
     _v3.copy(dir); if (_v3.lengthSq() < 1e-6) _v3.set(0, 0, 1); _v3.normalize();
@@ -1862,9 +1862,9 @@ export class FX {
     }
   }
 
-  // ---- dualies dodge roll
-  // Push-off (once, at the start): ink slapped back against the roll and out to the sides, a low crown sheet at the
-  // feet, a ripple through the ink. The runner paints the trail stripe under the roll; this is only what flies.
+  // ---- 双枪闪避翻滚
+  // 蹬出（开始时一次）：墨水逆翻滚方向拍回并向两侧甩出，脚边一圈低矮冠状薄片，
+  // 一道穿过墨水的涟漪。奔跑者会在翻滚路径下涂出条带；这里只是飞溅部分。
   dodgeSplash(pos, dir, color) {
     const col = this._color(color, this._col);
     _v2.set(pos.x, pos.y + 0.03, pos.z);
@@ -1878,8 +1878,8 @@ export class FX {
     this._shell(_v2, col, 0.12, 0.5, 0.06, 0.2, 0.95, 0, 0, 0.2, UP, 1);
     this._ripple(_v2, 0.008, 0.15, 1.6, 0.8, UP, col);
   }
-  // Mid-roll (every frame, k = roll progress 0..1): a low skid spray fanned off the leading edge along the roll and
-  // ink flung off the tumbling body — both fading as the roll slows.
+  // 翻滚中（每帧，k = 翻滚进度 0..1）：沿翻滚方向从前缘扇开的低矮擦地喷溅，以及
+  // 从翻滚身体甩出的墨水——两者都随翻滚减慢而淡出。
   dodgeSkid(pos, dir, color, k = 0) {
     const col = this._color(color, this._col);
     const f = 1 - clamp(k, 0, 1);
@@ -1897,7 +1897,7 @@ export class FX {
       this._spawnDrop(pos.x + _v1.x * 0.25, pos.y + 0.35 + _v1.y * 0.2, pos.z + _v1.z * 0.25, _v1.x * sp + dir.x * 2.2, _v1.y * sp, _v1.z * sp + dir.z * 2.2, col, 0.015 + rand() * 0.018, 0.9, 1, 1.3, 0);
     }
   }
-  // Roll ends, the kid plants into the turret stance: a squelch — ink carried on by the momentum and a ripple.
+  // 翻滚结束，小孩稳入炮台站姿：一声咕叽——墨水随动量前冲并带起涟漪。
   dodgePlant(pos, dir, color) {
     const col = this._color(color, this._col);
     _v3.set(dir.x * 0.7, 1, dir.z * 0.7).normalize();
@@ -1911,8 +1911,8 @@ export class FX {
     this._ripple(_v2, 0.0065, 0.13, 1.3, 0.7, UP, col);
   }
 
-  // ---- slosher
-  // A wave glob in flight sheds glossy drops (no mist: it is a heavy pour, not a spray). Call every ~0.5 m.
+  // ---- 泼桶
+  // 飞行中的波团洒落光泽水滴（无薄雾：这是沉重倾倒，而非喷雾）。约每 0.5 m 调用一次。
   sloshTrail(pos, vel, color, head = false) {
     const col = this._color(color, this._col);
     let n = head ? 2 : (rand() < 0.6 ? 1 : 0);
@@ -1921,9 +1921,9 @@ export class FX {
         vel.x * 0.25 + (rand() - 0.5) * 0.8, vel.y * 0.2 - 0.5, vel.z * 0.25 + (rand() - 0.5) * 0.8, col, (head ? 0.026 : 0.018) + rand() * 0.016, 1.1, 1, 1.5, 0);
     }
   }
-  // The head of a slosh wave slapping down: a wide crown sheet thrown up and forward, a surge of ink carried on by the
-  // wave's momentum along `dir`, heavy gloops that paint satellite splats, and a deep ripple. (Layered on the burst +
-  // ring weapons.js draws there — this is the weight.)
+  // 泼浪头部拍下：宽阔冠状薄片向上向前抛起，一团墨水随
+  // 波浪动量沿 `dir` 涌出，沉重墨团涂出卫星墨斑，以及深沉涟漪。（叠加在 weapons.js 于该处
+  // 绘制的 burst + ring 之上——这里表现重量感。）
   sloshImpact(pos, normal, dir, color) {
     const col = this._color(color, this._col);
     const n0 = normal || UP;
@@ -1946,7 +1946,7 @@ export class FX {
     this._ripple(_v2, 0.014, 0.26, 2.3, 1.05, n0, col);
   }
 
-  // ---- Tidal Slam
+  // ---- 潮汐重砸
   slamLaunch(pos, color) {
     const col = this._color(color, this._col);
     _v2.set(pos.x, pos.y + 0.02, pos.z);
@@ -1962,7 +1962,7 @@ export class FX {
     this._colB.copy(col).lerp(_white, 0.35);
     for (let i = 0; i < 3; i++) this._sprite(this.puffs, pos.x, pos.y + 0.3, pos.z, (rand() - 0.5) * 2, 1.5 + rand(), (rand() - 0.5) * 2, this._colB, 0.3, 0.9, 0.5, 0.32, 3);
   }
-  // hovering at the apex: energy gathering around the body (per frame, k 0..1)
+  // 悬停于顶点：能量在身体周围聚集（每帧，k 0..1）
   slamCharge(pos, color, k = 0.5) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.25).multiplyScalar(1.6 + 2 * k);
@@ -1975,7 +1975,7 @@ export class FX {
       this._sprite(this.glows, pos.x + _v1.x * r, pos.y + _v1.y * r * 0.7, pos.z + _v1.z * r, -_v1.x * r / 0.22, -_v1.y * r * 0.7 / 0.22, -_v1.z * r / 0.22, this._colB, 0.14, 0.05, 0.22, 1, 0, 0, G_STAR + 1, 0.03, 2);
     }
   }
-  // plummeting: speed streaks trailing above the body (per frame)
+  // 俯冲：身体上方拖出的速度条纹（每帧）
   slamFall(pos, color) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.45);
@@ -1985,7 +1985,7 @@ export class FX {
       this._spawnDrop(pos.x + Math.cos(a) * r, pos.y + 0.6 + rand() * 1.2, pos.z + Math.sin(a) * r, 0, -14 - rand() * 4, 0, this._colB, 0.018 + rand() * 0.015, 0.14, 0, 3.4, F_NOCOL | F_QUIET);
     }
   }
-  // extra impact layers on top of explosion(): staggered ground waves, a dust ring, heavy painting gloops, a short geyser
+  // 在 explosion() 之上额外的冲击层：错开的地面波、尘环、沉重涂地墨团、短促喷泉
   slamWave(pos, color, radius = 5.2) {
     const col = this._color(color, this._col);
     const R = radius;
@@ -2006,7 +2006,7 @@ export class FX {
     this._beam(_v5, this._colB, 1.3, 5.5, 0.6);
   }
 
-  // ---- Ink Tempest
+  // ---- 墨雨风暴
   stormStart(pos, color, radius = 3.4) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.2);
@@ -2019,7 +2019,7 @@ export class FX {
     this._toCam(pos, _v4);
     this._ringRaw(pos, _v4, col, radius * 1.4, 0.3, R_THIN, 0.8, 1.3);
   }
-  // extra long, bright rain streaks under a storm cloud so the downpour reads from across the map (call per frame)
+  // 风暴云下额外长而亮的雨丝，使倾盆大雨在地图另一头也能看清（每帧调用）
   rainSheet(pos, radius, color, dt = this._dt) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.35);
@@ -2036,18 +2036,18 @@ export class FX {
     this._ripple(_v2, 0.004 + rand() * 0.003, 0.09, 0.8, 0.5, normal || UP, this._colB);
     if (rand() < 0.35) this._crown(_v2, normal || UP, col, 2, 1.4, 0.02, F_QUIET);
   }
-  // a flicker inside the cloud
+  // 云层内的一次闪烁
   stormFlash(pos, color, radius = 3.4) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.5).multiplyScalar(2.5);
     this._sprite(this.glows, pos.x + (rand() - 0.5) * radius, pos.y + (rand() - 0.3) * 0.8, pos.z + (rand() - 0.5) * radius, 0, 0, 0, this._colB, radius * 0.4, radius * 0.7, 0.12, 1, 0, 0, G_SOFT + 1, 0);
   }
 
-  // ---- super jump
+  // ---- 超级跳跃
   superJumpCharge(pos, color, k = 0.5) {
     const col = this._color(color, this._col);
     const q = Math.max(0.5, this.q);
-    // rising spiral of sparkles + droplets
+    // 上升的闪光 + 墨滴螺旋
     let n = Math.floor((24 + 30 * k) * this._dt * q + rand());
     this._colB.copy(col).lerp(_white, 0.5).multiplyScalar(2.2);
     while (n-- > 0) {
@@ -2093,7 +2093,7 @@ export class FX {
     this._sprite(this.glows, pos.x, pos.y, pos.z, 0, 0, 0, this._colB, 0.55, 0.3, 0.16, 0.9, 0, 0, G_SOFT + 1.5, 0);
     if (rand() < 0.5) { this._colB.copy(col).lerp(_white, 0.35); this._sprite(this.puffs, pos.x, pos.y, pos.z, 0, 0.2, 0, this._colB, 0.2, 0.55, 0.45, 0.3, 3); }
   }
-  // landing target seen by everyone (immediate): ground reticle + light pillar
+  // 所有人可见的落点标记（立即模式）：地面准星 + 光柱
   jumpMarker(pos, color, t = 0) {
     const col = this._color(color, this._col);
     _v2.set(pos.x, pos.y + 0.03, pos.z);
@@ -2116,13 +2116,13 @@ export class FX {
     this._dustRing(_v2, _sc, 8, 3);
   }
 
-  // the victim's squid ghost floating up out of the splat
+  // 受害者鱿鱼幽灵从墨斑中浮升
   ghost(pos, color) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.3);
     this._sprite(this.puffs, pos.x, pos.y + 0.35, pos.z, 0, 0.5, 0, this._colB, 0.55, 0.85, 1.5, 0.8, 1.2, 0.9, P_GHOST, 0.18, 0, 0.35, 0.6);
   }
-  // falling into the sea
+  // 落入海中
   waterSplash(pos, size = 1) {
     _v2.set(pos.x, this.waterY + 0.02, pos.z);
     this._crown(_v2, UP, WATER, 22 * size, 4 + 2 * size, 0.06);
@@ -2137,14 +2137,14 @@ export class FX {
       this._spawnDrop(pos.x + (rand() - 0.5) * 0.4, this.waterY + 0.1, pos.z + (rand() - 0.5) * 0.4, _v1.x * sp, _v1.y * sp, _v1.z * sp, FOAM, 0.05 + rand() * 0.05, 1.6, 1, 1.4, F_NOCOL);
     }
   }
-  // something small hitting the sea (shots, bombs)
+  // 小物体落入海中（弹丸、炸弹）
   waterPlop(pos, size = 0.3) {
     _v2.set(pos.x, this.waterY + 0.02, pos.z);
     this._ringRaw(_v2, UP, FOAM, 0.35 + size, 0.5, R_RIPPLE, 0.7, 1);
     this._crown(_v2, UP, WATER, 4 + size * 8, 1.8 + size * 2, 0.03, F_NOCOL);
   }
 
-  // special gauge full: glints swirling around the character (call at ~10–14 Hz per character)
+  // 特殊武器槽满：围绕角色回旋的闪光（每个角色约 10–14 Hz 调用）
   specialSparkle(pos, color, height = 1.5) {
     const col = this._color(color, this._col);
     const a = rand() * TAU, r = 0.38 + rand() * 0.18, y = 0.2 + rand() * height;
@@ -2155,7 +2155,7 @@ export class FX {
       this._sprite(this.glows, pos.x + Math.cos(a + 2) * r * 0.8, pos.y + y * 0.6, pos.z + Math.sin(a + 2) * r * 0.8, 0, 0.8, 0, this._colB, 0.07, 0.03, 0.6, 1, 0.5, 0, G_SOFT + 1, 0.05, 0);
     }
   }
-  // standing in enemy ink: sticky bubbles popping at the feet
+  // 站在敌方墨水中：脚下破裂的黏稠气泡
   enemyInkSizzle(pos, color) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.35).multiplyScalar(1.3);
@@ -2167,12 +2167,12 @@ export class FX {
     if (rand() < 0.3) this._spawnDrop(pos.x + (rand() - 0.5) * 0.3, pos.y + 0.04, pos.z + (rand() - 0.5) * 0.3, (rand() - 0.5) * 0.4, 0.8 + rand() * 0.6, (rand() - 0.5) * 0.4, col, 0.018 + rand() * 0.012, 0.4, 1, 1, F_QUIET);
   }
 
-  // ---- ambient
-  // a wave slapping the deck edge. pos: on the wall at the waterline; outward: unit horizontal normal pointing out to sea.
-  // The sheet of spray has to clear the deck edge (1.6 m) and the railing (+1.05 m) to be seen from the deck.
+  // ---- 环境
+  // 拍打甲板边缘的海浪。pos：水线处的墙上；outward：指向海面的单位水平法线。
+  // 喷溅薄片必须越过甲板边缘（1.6 m）和栏杆（+1.05 m）才能从甲板上看到。
   seaSpray(pos, outward, strength = 1) {
     const s = clamp(strength, 0.3, 1.6);
-    const ax = -outward.z, az = outward.x;   // along the edge
+    const ax = -outward.z, az = outward.x;   // 沿边缘
     const n = Math.max(6, Math.round((16 + 20 * s) * this.q));
     const along0 = (rand() - 0.5) * 0.6;
     for (let i = 0; i < n; i++) {
@@ -2180,7 +2180,7 @@ export class FX {
       this._spawnDrop(pos.x + ax * along + outward.x * 0.12, pos.y + rand() * 0.25, pos.z + az * along + outward.z * 0.12,
         outward.x * out + ax * (rand() - 0.5) * 1.4, up, outward.z * out + az * (rand() - 0.5) * 1.4, FOAM, 0.03 + rand() * 0.06, 2.2, 1, 1.25, F_NOCOL | (rand() < 0.3 ? 0 : F_QUIET));
     }
-    // foam curtain: soft white plumes that climb past the edge, hang, and drift off with the breeze
+    // 泡沫帘：越过边缘升起、悬停、再随微风飘散的柔和白色羽状雾
     const m = Math.max(3, Math.round((5 + 4 * s) * this.q));
     for (let i = 0; i < m; i++) {
       const along = along0 + (rand() - 0.5) * 2.8 * s, h = rand();
@@ -2195,14 +2195,14 @@ export class FX {
   feather(pos) {
     this._sprite(this.puffs, pos.x, pos.y, pos.z, (rand() - 0.5) * 0.4, -0.25, (rand() - 0.5) * 0.4, FEATHER, 0.24, 0.24, 11 + rand() * 4, 0.97, 1.6, -0.7, P_FEATHER, 0.5, 1.8, 0.9, 1.5);
   }
-  // sun glint on wet ink (or any glossy surface)
+  // 湿润墨水（或任何光泽表面）上的太阳高光
   glint(pos, color, size = 0.12) {
     const col = this._color(color, this._col);
     this._colB.copy(col).lerp(_white, 0.6).multiplyScalar(2.6);
     this._sprite(this.glows, pos.x, pos.y, pos.z, 0, 0, 0, this._colB, size * 0.4, size, 0.35 + rand() * 0.2, 1, 0, 0, G_STAR + 2, 0.12, 0.8);
   }
 
-  // =================================================================== frame
+  // =================================================================== 帧
   update(dt, camera) {
     dt = Math.min(dt || 0, 0.05);
     this._dt = dt > 0 ? dt : this._dt;
@@ -2235,8 +2235,8 @@ export class FX {
     this.marks.n = 0; this.pillars.n = 0; this._sqN = 0;
   }
 
-  // Sync the droplet/shell lighting with the environment: fx.setLighting(env.getSkyColors()).
-  // Accepts { sunDir, sun|sunColor, sunIntensity, zenith|sky, ground }.
+  // 使墨滴/壳层光照与环境同步：fx.setLighting(env.getSkyColors())。
+  // 接受 { sunDir, sun|sunColor, sunIntensity, zenith|sky, ground }。
   setLighting(o = EMPTY) {
     const L = this._light;
     if (o.sunDir) L.sunDir.copy(o.sunDir).normalize();
@@ -2252,7 +2252,7 @@ export class FX {
   stats() {
     return { drops: this.dN, puffs: this.puffs.n, glows: this.glows.n, rings: this.rings.n, shells: this.shells.n, beams: this.beams.n, checks: this._checks, sched: this._sqN, caps: { drops: this.dCap, puffs: this.puffs.cap, glows: this.glows.cap, rings: this.rings.cap } };
   }
-  // Triangles currently submitted by the FX meshes (for budget audits).
+  // FX 网格当前提交的三角形数量（用于预算审计）。
   triangles() {
     const per = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
     return (this.dGeo.instanceCount + this.puffs.geo.instanceCount + this.glows.geo.instanceCount + this.rings.geo.instanceCount) * 2

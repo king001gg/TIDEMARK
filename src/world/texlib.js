@@ -1,83 +1,83 @@
-// INKWAVE texture library — procedural, GPU-generated, tileable PBR surface layers.
+// TIDEMARK 纹理库 — 程序化、GPU 生成、可平铺的 PBR 表面层。
 //
 //   import { createTextureLibrary, TEXLIB_GLSL, TEXLIB_MODE } from './texlib.js';
-//   const lib = await createTextureLibrary(renderer, { size: 512 });   // 256 for low quality
-//   lib.albedo   DataArrayTexture (WebGLArrayRenderTarget texture) RGBA8 sRGB — rgb albedo, a = alpha mask (1 = solid)
-//   lib.normal   same layout, linear — tangent-space normal, +x = texture u, +y = texture v
-//   lib.orm      same layout, linear — r cavity/AO, g roughness, b metalness, a height (0 = deepest, 1 = top)
-//                (all three: RepeatWrapping, full mip chain, LinearMipmapLinear, anisotropy = renderer max ≤ 16)
+//   const lib = await createTextureLibrary(renderer, { size: 512 });   // 低画质用 256
+//   lib.albedo   DataArrayTexture（WebGLArrayRenderTarget 纹理）RGBA8 sRGB — rgb 为反照率，a = alpha 遮罩（1 = 实心）
+//   lib.normal   相同布局，线性 — 切线空间法线，+x = 纹理 u，+y = 纹理 v
+//   lib.orm      相同布局，线性 — r 空腔/AO，g 粗糙度，b 金属度，a 高度（0 = 最深，1 = 顶层）
+//                （三者均为：RepeatWrapping、完整 mip 链、LinearMipmapLinear、各向异性 = 渲染器最大值 ≤ 16）
 //   lib.layers   { concrete: 0, ..., glasstile: 11, planks: 12, ..., render: 18, treads: 19, ..., gangdeck: 22,
 //                  detail: 23, gel: 24 }
-//                name → layer index (surfaces first; always look layers up by name)
-//                ('detail' is not a surface: a neutral 0.5 m micro-surface used by texlibDetail();
-//                 'gel' is the wet-ink micro-surface: soft swells + settling ripples, normal only, 1 m repeat)
+//                名称 → 层索引（表面层在前；始终按名称查找层）
+//                （'detail' 不是表面：texlibDetail() 使用的中性 0.5 m 微观表面；
+//                 'gel' 是湿墨水微观表面：柔和起伏 + 沉淀波纹，仅法线，1 m 重复）
 //   lib.meta     { concrete: { scale, tint, mask, stair, alpha, mode, sym, detail, depth }, ... }
-//                  scale = metres per texture repeat · tint = albedo is a neutral detail layer (linear mean
-//                  luminance ≈ 0.8) meant to be MULTIPLIED by a per-block colour; tint:false = own colours
-//                  mask = albedo.a is a paint mask (1 = tinted, 0 = the layer's own colour: rust, bare timber…),
-//                  blend as mix(albedo, tint * albedo * 1.25, a) (marina set: planks, hullpaint, nonslip, gelcoat,
-//                  yard, weatherboard, render)
-//                  stair = [period along the slope (m), steps per repeat, relief kept under ink, edge kind] for
-//                  ramp/stair layers (treads, stonestep, rampboard, gangdeck): v runs downhill, sample phase-locked
-//                  alpha = layer uses the alpha mask · mode = recommended anti-tiling mode for texlibSample
-//                  (TEXLIB_MODE) · sym = allowed grid transforms (bitmask 1 mirror-u, 2 mirror-v, 4 transpose)
-//                  detail = recommended texlibDetail amount · depth = relief depth (m) that orm.a spans
-//   lib.names    layer names in index order · lib.size · lib.stats { ms, compileMs, size }
+//                  scale = 每次纹理重复的米数 · tint = 反照率是中性细节层（线性平均
+//                  亮度 ≈ 0.8），需与每个方块的颜色相乘；tint:false = 使用自身颜色
+//                  mask = albedo.a 是漆面遮罩（1 = 着色，0 = 该层自身颜色：锈、裸木……），
+//                  按 mix(albedo, tint * albedo * 1.25, a) 混合（码头系列：planks、hullpaint、nonslip、gelcoat、
+//                  yard、weatherboard、render）
+//                  stair = [沿坡面的周期（m）、每次重复的踏步数、墨水下方保留的浮雕、边缘类型]，用于
+//                  坡道/楼梯层（treads、stonestep、rampboard、gangdeck）：v 沿下坡方向，采样相位锁定
+//                  alpha = 该层使用 alpha 遮罩 · mode = texlibSample 推荐的抗平铺模式
+//                  （TEXLIB_MODE）· sym = 允许的网格变换（位掩码 1 镜像-u、2 镜像-v、4 转置）
+//                  detail = 推荐的 texlibDetail 强度 · depth = orm.a 跨越的浮雕深度（m）
+//   lib.names    按索引顺序的层名 · lib.size · lib.stats { ms, compileMs, size }
 //   lib.dispose()
 //
-// How it is made: one uber fragment shader per material group (the original layers / the marina set / stairs, compiled in
-// parallel; each group's layers sit behind a uniform switch) renders each layer straight into
-// one WebGLArrayRenderTarget with three colour attachments (MRT: albedo sRGB8_A8, normal RGBA8, orm RGBA8). Every
-// texel evaluates the surface at 2×2 sub-samples (box-filtered albedo/ORM = pre-filtered base level) and derives
-// its normal from the sub-sample height gradient (heights are in metres, so bevels/grout have physical slopes).
-// Patterns are periodic, band-limited (edge AA widths ≈ half a texel) and use integer PCG hashing, so output is
-// deterministic on any GPU. The mip chain is generated once at the end. Materials declare their noise up front
-// (prep → up to 4 fbm + 2 worley requests) and one shared loop evaluates them; loops stay rolled (uOne) and there
-// is no integer modulo — all to keep the one-time driver compile short, which dominates a cold start.
-// Start it early in loading: the compile half is async (KHR_parallel_shader_compile via compileAsync).
+// 制作方式：每个材质组一个超级片元着色器（原始层 / 码头系列 / 楼梯，并行编译；每组内的各层
+// 由一个 uniform 开关选择）把每层直接渲染进
+// 一个带三个颜色附件的 WebGLArrayRenderTarget（MRT：albedo sRGB8_A8、normal RGBA8、orm RGBA8）。每个
+// 纹素以 2×2 子采样评估表面（盒式滤波的 albedo/ORM = 预滤波的基础层级），并从
+// 子采样高度梯度推导法线（高度以米计，因此倒角和灰缝具有物理坡度）。
+// 图案是周期性、带限的（边缘 AA 宽度 ≈ 半个纹素），并使用整数 PCG 哈希，因此在任何 GPU 上输出都是
+// 确定性的。mip 链在最后一次性生成。材质会预先声明其噪声
+// （prep → 最多 4 次 fbm + 2 次 worley 请求），由一个共享循环统一评估；循环保持卷起（uOne），
+// 也没有整数取模——一切都是为了让一次性的驱动编译更短，而这决定了冷启动耗时。
+// 在加载早期就启动它：编译部分是异步的（通过 compileAsync 使用 KHR_parallel_shader_compile）。
 //
-// GLSL helpers (TEXLIB_GLSL, WebGL2 / three ShaderChunk-compatible, all names prefixed texlib):
+// GLSL 辅助函数（TEXLIB_GLSL，兼容 WebGL2 / three ShaderChunk，所有名称以 texlib 为前缀）：
 //
-//   #define TEXLIB_PLAIN 0   plain repeat
-//   #define TEXLIB_GRID  1   per-repeat random dihedral transform (mirror-u / mirror-v / transpose, masked by sym).
-//                            Every grid layer has joints/seams on its repeat borders, so the hard switch is
-//                            invisible; textureGrad with the continuous uv keeps mips/anisotropy seam-free.
-//   #define TEXLIB_HEX   2   hex-tile stochastic blend (Mikkelsen 2022): 3 taps, random rotation + offset per hex,
-//                            height-aware contrast blend — for isotropic noise layers (asphalt, rubber).
+//   #define TEXLIB_PLAIN 0   普通重复
+//   #define TEXLIB_GRID  1   每次重复随机二面体变换（镜像-u / 镜像-v / 转置，由 sym 掩码控制）。
+//                            每个网格层的重复边界上都有接缝，因此硬切换
+//                            不可见；使用连续 uv 的 textureGrad 可保持 mip/各向异性无接缝。
+//   #define TEXLIB_HEX   2   六边形瓦片随机混合（Mikkelsen 2022）：3 次采样，每个六边形随机旋转 + 偏移，
+//                            高度感知的对比度混合——用于各向同性噪声层（沥青、橡胶）。
 //
 //   struct TexlibSample { vec4 albedo; vec3 normal; vec4 orm; };
-//     albedo = linear rgb + alpha mask · normal = normalised tangent-space normal already rotated back into the
-//     caller's uv frame (+x = +u, +y = +v) · orm = cavity, roughness (Toksvig-widened where mips average bumps
-//     away → no specular sparkle at distance), metalness, height
+//     albedo = 线性 rgb + alpha 遮罩 · normal = 已旋转回
+//     调用方 uv 标架中的归一化切线空间法线（+x = +u，+y = +v）· orm = 空腔、粗糙度（在 mip 平均凸起处按 Toksvig 加宽
+//     → 远处不会出现高光闪烁）、金属度、高度
 //
 //   TexlibSample texlibSample(sampler2DArray tAlbedo, sampler2DArray tNormal, sampler2DArray tOrm,
 //                             vec2 uv, float layer, int mode, int sym)
-//       uv = surface position in metres / meta.scale (1.0 = one repeat); layer = lib.layers[name];
-//       mode/sym = meta.mode/meta.sym (pass TEXLIB_PLAIN to disable anti-tiling). Takes dFdx/dFdy of uv, so call
-//       it in uniform control flow.
+//       uv = 表面位置（米）/ meta.scale（1.0 = 一次重复）；layer = lib.layers[name]；
+//       mode/sym = meta.mode/meta.sym（传入 TEXLIB_PLAIN 可关闭抗平铺）。会对 uv 求 dFdx/dFdy，因此
+//       需在一致的控制流中调用。
 //   mat3 texlibTangentFrame(vec3 eyePos, vec3 surfNormal, vec2 uv)
-//       derivative-based TBN (columns T = ∂p/∂u, B = ∂p/∂v, N) in the space of eyePos/surfNormal, e.g. view space:
-//       texlibTangentFrame(-vViewPosition, normal, uv). Handles mirrored uvs. For double-sided back faces
-//       multiply columns 0 and 1 by three's faceDirection (as three does for its own normal maps).
+//       基于导数的 TBN（列 T = ∂p/∂u，B = ∂p/∂v，N），位于 eyePos/surfNormal 所在空间，例如视图空间：
+//       texlibTangentFrame(-vViewPosition, normal, uv)。可处理镜像 uv。对于双面材质的背面
+//       将第 0、1 列乘以 three 的 faceDirection（正如 three 对其自身法线贴图所做）。
 //   vec3 texlibPerturbNormal(vec3 nTS, mat3 tbn, float strength)
 //   vec3 texlibPerturbNormal(vec3 nTS, vec3 T, vec3 B, vec3 N, float strength)
-//       tangent-space normal → normalised normal in the TBN's space; strength scales the tilt (1 = authored).
+//       切线空间法线 → TBN 空间中的归一化法线；strength 缩放倾斜量（1 = 原始值）。
 //   void texlibDetail(inout TexlibSample s, sampler2DArray tAlbedo, sampler2DArray tNormal, sampler2DArray tOrm,
 //                     vec2 pMetres, float detailLayer, float amount)
-//       optional close-up crispness: blends the extra 'detail' layer (lib.layers.detail, 0.5 m micro-surface) at two
-//       rotated scales. pMetres = surface coords in metres (uv * meta.scale), amount = meta.detail. Costs 6 taps;
-//       fades to neutral by itself with distance (mips), so it never aliases. Call right after texlibSample.
+//       可选的近景清晰度：把额外的 'detail' 层（lib.layers.detail，0.5 m 微观表面）以两种
+//       旋转后的缩放混合。pMetres = 以米计的表面坐标（uv * meta.scale），amount = meta.detail。消耗 6 次采样；
+//       会随距离（mip）自行淡化为中性，因此永不产生锯齿。紧接 texlibSample 之后调用。
 //   float texlibSpecularAA(vec3 normal, float roughness)
-//       screen-space specular anti-aliasing on the FINAL perturbed normal (any space): returns a widened roughness
-//       where the normal varies faster than the pixel grid. Apply after the normal is known, e.g. in three:
-//       after <lights_physical_fragment>: material.roughness = texlibSpecularAA(normal, material.roughness);
+//       针对最终扰动法线（任意空间）的屏幕空间高光抗锯齿：返回加宽的粗糙度
+//       用于法线变化快于像素网格处。在法线确定后应用，例如在 three 中：
+//       在 <lights_physical_fragment> 之后：material.roughness = texlibSpecularAA(normal, material.roughness);
 //   float texlibMacro(vec2 pMetres)
-//       smooth, band-limited brightness multiplier (≈0.94–1.06, mean ≈1) — multiply into albedo to break up
-//       large-scale repetition, e.g. texlibMacro(worldPos.xz + worldPos.y * 0.7).
+//       平滑、带限的亮度乘数（≈0.94–1.06，均值 ≈1）——乘入 albedo 以打散
+//       大尺度重复，例如 texlibMacro(worldPos.xz + worldPos.y * 0.7)。
 //   float texlibCoverage(float alpha, vec2 uv, float texSize)
-//       grate alpha for an alpha test (< 0.5 → discard) or alphaToCoverage: crisp anti-aliased holes up close;
-//       as the openings drop below pixel size the bars thicken (mip-aware) until the grate reads solid, so it
-//       never breaks into dotted, shimmering holes or vanishes at distance. texSize = lib.size.
+//       栅格 alpha，用于 alpha 测试（< 0.5 → discard）或 alphaToCoverage：近处孔洞清晰且抗锯齿；
+//       当开口小于像素尺寸时，栅条会加粗（感知 mip），直到栅格看起来是实心的，因此它
+//       在远处绝不会碎成点状闪烁的孔洞或消失。texSize = lib.size。
 
 import * as THREE from 'three';
 
@@ -85,7 +85,7 @@ export const TEXLIB_MODE = { plain: 0, grid: 1, hex: 2 };
 const { plain: PLAIN, grid: GRID, hex: HEX } = TEXLIB_MODE;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Generator GLSL (GLSL ES 3.00, RawShaderMaterial)
+// 生成器 GLSL（GLSL ES 3.00，RawShaderMaterial）
 // ---------------------------------------------------------------------------------------------------------------
 
 const GEN_VS = /* glsl */`
@@ -99,29 +99,29 @@ precision highp int;
 uniform vec2 uRes;
 uniform float uScale;
 uniform int uMat;
-uniform int uOne;   // = 1: non-constant trip counts, so drivers keep loops rolled (short cold compile)
-uniform vec2 uHRange;  // height range (m) mapped to orm.a 0..1
-uniform float uAO;     // depth-occlusion strength
-layout(location = 0) out vec4 oAlb;   // -> albedo (sRGB attachment, hardware-encoded)
+uniform int uOne;   // = 1：循环次数非常量，驱动因此保持循环不展开（缩短冷编译）
+uniform vec2 uHRange;  // 映射到 orm.a 0..1 的高度范围（m）
+uniform float uAO;     // 深度遮蔽强度
+layout(location = 0) out vec4 oAlb;   // -> 反照率（sRGB 附件，硬件编码）
 layout(location = 1) out vec4 oNrm;
 layout(location = 2) out vec4 oOrm;
 #define PI 3.14159265
 #define TAU 6.28318531
 struct S { vec3 alb; float a; float h; float cav; float rough; float metal; };
-struct Req { vec2 x; ivec2 per; int oct; float gain; uint seed; };   // fbm request
-struct WReq { vec2 uv; ivec2 n; float jit; uint seed; };            // worley request
-float PX; // metres per sub-sample step (half a texel): the AA width unit
+struct Req { vec2 x; ivec2 per; int oct; float gain; uint seed; };   // fbm 请求
+struct WReq { vec2 uv; ivec2 n; float jit; uint seed; };            // worley 请求
+float PX; // 每个子采样步长对应的米数（半个纹素）：抗锯齿宽度单位
 
 uint pcg(uint v) { uint s = v * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return (w >> 22u) ^ w; }
 uint hu(ivec2 p, uint s) { return pcg((uint(p.x) * 0x8da6b343u) ^ (uint(p.y) * 0xd8163841u) ^ (s * 0xcb1ab31fu)); }
 float hf(ivec2 p, uint s) { return float(hu(p, s) >> 8u) * (1.0 / 16777216.0); }
 vec2 hf2(ivec2 p, uint s) { uint a = hu(p, s); return vec2(float(a >> 8u), float(pcg(a) >> 8u)) * (1.0 / 16777216.0); }
-// float wrap: integer % by a non-constant divisor is emulated in software and bloats driver compile time
+// 浮点回绕：非常量除数的整数 % 在软件中模拟，会拖长驱动编译时间
 ivec2 wrp(ivec2 i, ivec2 n) { vec2 fi = vec2(i), fn = vec2(n); return ivec2(fi - fn * floor((fi + 0.5) / fn)); }
 vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c)); }
 vec2 gr(uint h) { return vec2(float(h & 0xffffu), float(h >> 16u)) * (1.0 / 32767.5) - 1.0; }
 
-// periodic gradient noise ~[-1,1]; x in lattice units, n = period in lattice cells
+// 周期梯度噪声 ~[-1,1]；x 以晶格为单位，n = 以晶格单元计的周期
 float gn(vec2 x, ivec2 n, uint s) {
   ivec2 i = ivec2(floor(x)); vec2 f = x - vec2(i);
   vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -136,7 +136,7 @@ float fbmR(Req r) {
   for (int o = 0; o < r.oct * uOne; o++) { sum += amp * gn(x, per, r.seed + uint(o) * 1013u); nrm += amp; amp *= r.gain; x *= 2.0; per *= 2; }
   return nrm > 0.0 ? sum / nrm : 0.0;
 }
-// periodic worley on the tile: n cells per repeat; returns (F1, F2, id of nearest, id of 2nd) in cell units
+// 平铺上的周期 worley：每个重复 n 个单元；以单元单位返回 (F1, F2, 最近点 id, 次近点 id)
 vec4 worR(WReq q) {
   if (q.n.x == 0) return vec4(0.0);
   vec2 x = q.uv * vec2(q.n); ivec2 i = ivec2(floor(x)); vec2 f = x - vec2(i);
@@ -149,7 +149,7 @@ vec4 worR(WReq q) {
   }
   return vec4(F1, F2, id, id2);
 }
-// request builders: FB = periodic fbm over the repeat (f0 cells), FNP = aperiodic fbm on explicit coords
+// 请求构建器：FB = 重复区域上的周期 fbm（f0 个单元），FNP = 显式坐标上的非周期 fbm
 Req FB(vec2 uv, ivec2 f0, int oct, float gain, uint s) { return Req(uv * vec2(f0), f0, oct, gain, s); }
 Req FNP(vec2 x, int oct, uint s) { return Req(x, ivec2(4096), oct, 0.5, s); }
 WReq WO(vec2 uv, ivec2 n, float jit, uint s) { return WReq(uv, n, jit, s); }
@@ -157,8 +157,8 @@ WReq WO(vec2 uv, ivec2 n, float jit, uint s) { return WReq(uv, n, jit, s); }
 float aa(float edge, float x) { return smoothstep(edge - PX * 0.75, edge + PX * 0.75, x); }
 float jd(float x, float p) { return abs(x - p * floor(x / p + 0.5)); }
 float sdRB(vec2 p, vec2 b, float r) { vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-// joint + rounded arris profile. e = distance from the joint centre line (m), jw = half joint width,
-// r = rounding width, de = drop at the arris, dj = joint depth. returns (height, jointMask)
+// 接缝 + 圆棱轮廓。e = 到接缝中心线的距离（m），jw = 接缝半宽，
+// r = 倒圆宽度，de = 棱处落差，dj = 接缝深度。返回 (height, jointMask)
 vec2 edgeProf(float e, float jw, float r, float de, float dj) {
   float t = clamp(1.0 - (e - jw) / r, 0.0, 1.0);
   float hE = -de * (1.0 - sqrt(max(1.0 - t * t, 0.0)));
@@ -168,10 +168,10 @@ vec2 edgeProf(float e, float jw, float r, float de, float dj) {
 `;
 
 const GEN_MAIN = /* glsl */`
-// Surface evaluation at 2x2 sub-samples per texel (rotated into one rolled loop, so the whole material pipeline
-// exists once in the binary): box-filtered albedo/ORM, normal from the sub-sample height gradient.
+// 每个纹素 2x2 子采样的表面求值（轮转进一个滚动循环，因此整个材质管线
+// 在二进制中只存在一份）：盒式滤波的 albedo/ORM，法线来自子采样高度梯度。
 void main() {
-  PX = uScale / (2.0 * uRes.x);   // AA width unit: half a texel
+  PX = uScale / (2.0 * uRes.x);   // 抗锯齿宽度单位：半个纹素
   vec3 alb = vec3(0.0); float alpha = 0.0, cav = 0.0, rough = 0.0, metal = 0.0; float hs[4];
   for (int k = 0; k < 4 * uOne; k++) {
     vec2 uv = (gl_FragCoord.xy + (vec2(k & 1, k >> 1) - 0.5) * 0.5) / uRes;
@@ -200,8 +200,8 @@ void main() {
 `;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Materials. prep() declares noise (f[0..3] fbm, w[0..1] worley); surf() gets the results as n[] / c[].
-// Heights in metres (0 = nominal top surface). Colours linear. hr = height range mapped to orm.a.
+// 材质。prep() 声明噪声（f[0..3] fbm，w[0..1] worley）；surf() 以 n[] / c[] 取得结果。
+// 高度以米计（0 = 名义顶面）。颜色为线性。hr = 映射到 orm.a 的高度范围。
 // ---------------------------------------------------------------------------------------------------------------
 
 const PREP_SIG = 'vec2 uv, vec2 P, inout Req f[4], inout WReq w[2]';
@@ -213,7 +213,7 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(3), 5, 0.55, 11u); f[1] = FB(uv, ivec2(8), 3, 0.5, 19u); f[2] = FB(uv, ivec2(24), 3, 0.5, 23u);
   w[0] = WO(uv, ivec2(64), 0.8, 37u);`,
     surf: /* glsl */`
-  // 2 x 2 m cast panels: hairline seams, per-pour tone, one form-tie hole per panel, sparse bug-hole pores
+  // 2 x 2 m 浇筑板：细缝、逐次浇筑色调、每板一个模板拉杆孔、稀疏的麻面气孔
   ivec2 pan = wrp(ivec2(floor(P / 2.0)), ivec2(2));
   float dSeam = min(jd(P.x, 2.0), jd(P.y, 2.0));
   float seam = 1.0 - aa(0.003, dSeam);
@@ -237,7 +237,7 @@ const MATERIALS = [
     name: 'pavers', detail: 0.9, scale: 4.0, tint: true, alpha: false, mode: GRID, sym: 7, hr: [-0.008, 0.001], ao: 0.55,
     prep: `f[0] = FB(uv, ivec2(6), 4, 0.5, 17u); f[1] = FB(uv, ivec2(3), 3, 0.5, 29u); w[0] = WO(uv, ivec2(240), 1.0, 31u);`,
     surf: /* glsl */`
-  // 2 x 2 m plaza slabs, 15 mm joints, rounded arrises, per-slab tone + micro tilt, fine aggregate speckle
+  // 2 x 2 m 广场石板，15 mm 接缝，圆棱，逐板色调 + 微倾斜，细骨料斑点
   ivec2 cell = ivec2(floor(P / 2.0));
   ivec2 cw = wrp(cell, ivec2(2));
   vec2 lp = P - (vec2(cell) * 2.0 + 1.0);
@@ -250,7 +250,7 @@ const MATERIALS = [
   float grain = smoothstep(0.05, 0.2, c[0].y - c[0].x) * (c[0].z - 0.5);
   vec3 col = vec3(0.84) * (1.0 + 0.2 * (hid - 0.5)) * (1.0 + 0.07 * mott + 0.05 * cloud + 0.1 * grain);
   float arris = clamp(1.0 - (e - 0.0075) / 0.016, 0.0, 1.0) * (1.0 - inJ);
-  float grime = (1.0 - smoothstep(0.0, 0.06, e - 0.0075)) * (1.0 - inJ);   // soft dirt band hugging the joints
+  float grime = (1.0 - smoothstep(0.0, 0.06, e - 0.0075)) * (1.0 - inJ);   // 紧贴接缝的柔和污垢带
   col *= (1.0 - 0.06 * arris) * (1.0 - 0.09 * grime * (0.7 + 0.3 * cloud));
   col = mix(col, vec3(0.42) * (1.0 + 0.1 * mott), inJ);
   s.alb = col;
@@ -263,7 +263,7 @@ const MATERIALS = [
     prep: `ivec2 cw = wrp(ivec2(floor(P / 0.5)), ivec2(4));
   f[0] = FB(uv, ivec2(12), 1, 0.5, 41u + uint(cw.x * 4 + cw.y) * 131u); f[1] = FB(uv, ivec2(8), 3, 0.5, 13u); f[2] = FB(uv, ivec2(96), 2, 0.5, 7u);`,
     surf: /* glsl */`
-  // 0.5 m glazed ceramic tiles, 9 mm grout, cushion edges, per-tile tone / gloss / glaze wave
+  // 0.5 m 釉面瓷砖，9 mm 填缝，圆边，逐砖色调／光泽／釉面波浪
   ivec2 cell = ivec2(floor(P / 0.5));
   ivec2 cw = wrp(cell, ivec2(4));
   vec2 lp = P - (vec2(cell) * 0.5 + 0.25);
@@ -285,7 +285,7 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(4), 4, 0.5, 13u); f[1] = FB(uv, ivec2(64), 2, 0.5, 7u);
   w[0] = WO(uv, ivec2(150), 1.0, 41u); w[1] = WO(uv, ivec2(360), 1.0, 53u);`,
     surf: /* glsl */`
-  // fine aggregate in binder, sparse light stones, very low contrast
+  // 结合料中的细骨料，稀疏浅色石子，对比度极低
   vec4 wc = c[0], w2 = c[1];
   float stone = smoothstep(0.06, 0.24, wc.y - wc.x);
   float light = step(0.9, wc.z);
@@ -293,7 +293,7 @@ const MATERIALS = [
   float big = n[0];
   float binder = 0.63 + 0.05 * n[1];
   float grit = smoothstep(0.05, 0.25, w2.y - w2.x) * (fract(w2.z * 5.31) - 0.5);
-  float worn = smoothstep(-0.2, 0.5, big);                 // traffic-polished patches: lighter, a bit smoother
+  float worn = smoothstep(-0.2, 0.5, big);                 // 被通行磨亮的斑块：更亮、稍平滑
   s.alb = vec3(mix(binder, st, stone)) * (1.0 + 0.06 * big + 0.06 * grit) * (1.0 + 0.04 * worn);
   s.h = -0.0011 * (1.0 - stone) + 0.0005 * stone * (1.0 - wc.x * wc.x) + 0.00012 * grit + 0.0001 * big;
   s.rough = mix(0.94, 0.8, stone * (1.0 - light * 0.5)) - 0.1 * worn;`,
@@ -307,7 +307,7 @@ const MATERIALS = [
   uint sd = uint(rw) * 7919u + 101u;
   f[0] = FNP(vec2(xp * 1.3, ly * 17.0) + rh * 40.0, 4, sd); f[1] = FNP(vec2(xp * 0.5, ly * 4.0) + rh2 * 30.0, 3, sd + 17u);`,
     surf: /* glsl */`
-  // 0.25 m boardwalk planks along u, 8 mm gaps, butt joints on joists (every 0.5 m), grain, nail heads
+  // 沿 u 的 0.25 m 木板栈道，8 mm 缝隙，在托梁上对接（每 0.5 m），木纹，钉头
   const float PW = 0.25;
   int row = int(floor(P.y / PW));
   int rw = (row + 8) % 8;
@@ -348,7 +348,7 @@ const MATERIALS = [
     name: 'metalpanel', detail: 0.2, scale: 2.0, tint: true, alpha: false, mode: GRID, sym: 3, hr: [-0.006, 0.003], ao: 0.45,
     prep: `f[0] = FB(uv, ivec2(20, 2), 4, 0.55, 3u); f[1] = FB(uv, ivec2(4), 4, 0.5, 5u); f[2] = FB(uv, ivec2(40), 4, 0.55, 7u);`,
     surf: /* glsl */`
-  // painted steel wall panels 1 x 2 m: V-seams, folded edges, two pressed ribs, rivet rows, light edge wear
+  // 涂漆钢墙板 1 x 2 m：V 形接缝、折边、两道压肋、铆钉排、轻微边缘磨损
   ivec2 cell = ivec2(floor(P / vec2(1.0, 2.0)));
   vec2 lp = P - (vec2(cell) * vec2(1.0, 2.0) + vec2(0.5, 1.0));
   float e = -sdRB(lp, vec2(0.5, 1.0), 0.015);
@@ -379,7 +379,7 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(3, 4), 3, 0.5, 5u); f[1] = FB(uv, ivec2(16, 2), 4, 0.55, 9u); f[2] = FB(uv, ivec2(5), 4, 0.5, 11u);
   f[3] = FB(uv, ivec2(8, 40), 4, 0.55, 13u);`,
     surf: /* glsl */`
-  // container corrugation: vertical ribs (along v), 0.3 m period, trapezoid 30 mm deep, crest-edge paint wear
+  // 集装箱波纹：竖向肋（沿 v），0.3 m 周期，30 mm 深的梯形，波峰边缘漆面磨损
   float x = mod(P.x + 0.15, 0.3) - 0.15;
   float a = abs(x);
   float t = clamp((a - 0.042) / 0.066, 0.0, 1.0);
@@ -399,7 +399,7 @@ const MATERIALS = [
     name: 'hazard', detail: 0.5, scale: 2.0, tint: false, alpha: false, mode: PLAIN, sym: 0, hr: [-0.0004, 0.0004], ao: 0.3,
     prep: `f[0] = FB(uv, ivec2(5), 5, 0.55, 5u); f[1] = FB(uv, ivec2(40), 3, 0.5, 9u); f[2] = FB(uv, ivec2(4, 80), 3, 0.5, 15u);`,
     surf: /* glsl */`
-  // 45° yellow / black safety stripes (~12 cm each), paint worn through to concrete in soft patches
+  // 45° 黄／黑安全条纹（各约 12 cm），漆面在柔和斑块处磨穿露出混凝土
   const float PER = 1.0 / 3.0;
   float q = fract((P.x + P.y) / PER);
   float dY = q < 0.5 ? min(q, 0.5 - q) : -min(q - 0.5, 1.0 - q);
@@ -408,8 +408,8 @@ const MATERIALS = [
   vec3 Y = lin(vec3(0.96, 0.77, 0.16)), K = lin(vec3(0.14, 0.14, 0.15));
   float n1 = n[0] * 0.5 + 0.5, n2 = n[1] * 0.5 + 0.5, scuff = n[2] * 0.5 + 0.5;
   float edgeW = 1.0 - smoothstep(0.0, 0.012, abs(dm));
-  float thin = smoothstep(0.5, 0.75, n1 + 0.15 * (n2 - 0.5));                    // paint worn thin, broad and soft
-  float wear = smoothstep(0.72, 0.8, n1 + 0.35 * (n2 - 0.5) + 0.05 * edgeW);  // worn through, rare
+  float thin = smoothstep(0.5, 0.75, n1 + 0.15 * (n2 - 0.5));                    // 油漆磨薄处：范围宽而柔和
+  float wear = smoothstep(0.72, 0.8, n1 + 0.35 * (n2 - 0.5) + 0.05 * edgeW);  // 磨穿处，罕见
   vec3 paint = mix(K, Y, yel) * (1.0 - 0.05 * (n1 - 0.5)) * (1.0 - 0.06 * smoothstep(0.55, 0.8, scuff));
   vec3 under = lin(vec3(0.63, 0.62, 0.6)) * (1.0 + 0.06 * (n2 - 0.5));
   paint = mix(paint, mix(paint, under, 0.3), thin * (0.2 + 0.25 * yel));
@@ -421,8 +421,8 @@ const MATERIALS = [
     name: 'grate', detail: 0.3, scale: 1.2, tint: false, alpha: true, mode: GRID, sym: 3, hr: [-0.009, 0.0006], ao: 0.35,
     prep: `f[0] = FB(uv, ivec2(6), 4, 0.5, 3u); f[1] = FB(uv, ivec2(12), 3, 0.5, 9u); w[0] = WO(uv, ivec2(30), 1.0, 21u);`,
     surf: /* glsl */`
-  // galvanised bar grating: bearing bars along u (20 mm, serrated), cross bars along v (14 mm, 3 mm lower),
-  // 75 mm pitch -> ~5.5-6 cm openings (alpha 0)
+  // 镀锌条状格栅：承重条沿 u（20 mm，锯齿状），横杆沿 v（14 mm，低 3 mm），
+  // 75 mm 间距 -> 约 5.5-6 cm 开口（alpha 0）
   float db = jd(P.y, 0.075);
   float dc = jd(P.x, 0.075);
   float bb = 1.0 - aa(0.01, db);
@@ -449,7 +449,7 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(80), 3, 0.5, 11u); f[1] = FB(uv, ivec2(6), 4, 0.5, 13u); f[2] = FB(uv, ivec2(128), 2, 0.5, 19u);
   w[0] = WO(uv, ivec2(120), 1.0, 17u);`,
     surf: /* glsl */`
-  // stylised running-bond brick 250 x 100 mm (incl. 10 mm mortar), recessed joints, soft arrises
+  // 风格化顺砌砖 250 x 100 mm（含 10 mm 砂浆），凹缝，柔和棱角
   int row = int(floor(P.y / 0.1));
   float ly = P.y - float(row) * 0.1;
   float bx = P.x - ((row % 2 == 1) ? 0.125 : 0.0);
@@ -476,7 +476,7 @@ const MATERIALS = [
     name: 'rubber', detail: 0.35, scale: 2.0, tint: true, alpha: false, mode: HEX, sym: 7, hr: [-0.0007, 0.0007], ao: 0.35,
     prep: `f[0] = FB(uv, ivec2(5), 4, 0.5, 71u); w[0] = WO(uv, ivec2(240), 1.0, 61u);`,
     surf: /* glsl */`
-  // poured EPDM rubber: ~8 mm bonded granules, sparse light flecks, soft large-scale blotches
+  // 浇筑 EPDM 橡胶：约 8 mm 粘合颗粒，稀疏浅色斑点，柔和的大尺度色斑
   vec4 wc = c[0];
   float gr = smoothstep(0.04, 0.18, wc.y - wc.x);
   float tone = mix(0.78 + 0.08 * fract(wc.z * 3.71), 0.97, step(0.95, wc.z));
@@ -489,7 +489,7 @@ const MATERIALS = [
     name: 'glasstile', detail: 0.0, scale: 1.2, tint: true, alpha: false, mode: GRID, sym: 7, hr: [-0.004, 0.0018], ao: 0.45,
     prep: `f[0] = FB(uv, ivec2(96), 2, 0.5, 7u);`,
     surf: /* glsl */`
-  // 100 mm glossy glass-mosaic tiles: pillowed edges, slight dome + per-tile tilt, 4 mm grout
+  // 100 mm 光泽玻璃马赛克砖：枕状边缘，轻微拱起 + 逐砖倾斜，4 mm 填缝
   ivec2 cell = ivec2(floor(P / 0.1));
   ivec2 cw = wrp(cell, ivec2(12));
   vec2 lp = P - (vec2(cell) * 0.1 + 0.05);
@@ -507,12 +507,12 @@ const MATERIALS = [
   s.rough = mix(0.1 + 0.08 * hid2, 0.85, inG);
   s.cav = mix(1.0, 0.65, inG);`,
   },
-  // ------------------------------------------------------------------------------------------------ marina set
-  // Shared language: ~210-230 texels/m (slabs/plating 160), moderate wear, muted paint + honest rust/timber/steel.
-  // mask: premultiplied two-part albedo — rgb = the layer's OWN colours (rust, primer, bare timber, galvanised steel,
-  // sealant, antifouling…) already multiplied by their coverage; a = paint coverage x paint brightness (≈ 0.8 where
-  // fully painted). The level shader composes rgb + tint * a * 1.25: exact for translucent stains, and linear, so
-  // mip / hex filtering stays exact too.
+  // ------------------------------------------------------------------------------------------------ 码头系列
+  // 共同语言：约 210-230 纹素/米（板/钢板 160），适度磨损，低饱和漆面 + 真实的锈/木/钢。
+  // mask：预乘的两部分反照率 — rgb = 该层自身颜色（锈、底漆、裸木、镀锌钢、
+  // 密封胶、防污漆……），已乘以其覆盖率；a = 漆面覆盖率 × 漆面亮度（完全涂漆处
+  // ≈ 0.8）。关卡着色器合成 rgb + tint * a * 1.25：对半透明着色是精确的，且为线性，因此
+  // mip / 六边形滤波也保持精确。
   {
     group: 1, name: 'planks', detail: 0.35, scale: 2.24, tint: false, alpha: false, mode: GRID, sym: 1, hr: [-0.022, 0.0016], ao: 0.4,
     prep: `int row = int(floor(P.y / 0.14)); float ly = P.y - float(row) * 0.14;
@@ -526,10 +526,10 @@ const MATERIALS = [
   f[3] = FB(uv, ivec2(48), 2, 0.5, 229u);
   w[0] = WO(uv, ivec2(4, 16), 1.0, 233u);`,
     surf: /* glsl */`
-  // hardwood dock decking: 140 mm boards along u, 9 mm gaps, joists every 0.56 m (seen through the gaps), butt joints
-  // staggered over joists, two stainless screws per board per joist, per-board tone / crown or cup / twist, streaky
-  // grain with cathedral figure, raised latewood, end grain darker, checks, a few knots and water stains; arrises and
-  // board ends weathered to silver. Own colours: the block colour is not used.
+  // 硬木码头铺板：沿 u 的 140 mm 板，9 mm 缝隙，每 0.56 m 托梁（透过缝隙可见），对接缝
+  // 交错于托梁上，每板每托梁两颗不锈钢螺钉，逐板色调／起拱或凹弯／扭曲，条状
+  // 带大教堂花纹的木纹，隆起晚材，端面木纹更深，干裂，少量节疤和水渍；棱边和
+  // 板端风化成银灰色。自带颜色：不使用块颜色。
   const float PW = 0.14, GAP = 0.0045, JS = 0.56;
   int row = int(floor(P.y / PW));
   float ly = P.y - float(row) * PW;
@@ -548,7 +548,7 @@ const MATERIALS = [
   float q = clamp((ly - PW * 0.5) / (PW * 0.5 - GAP), -1.0, 1.0);
   float crown = mix(-0.0005, 0.0009, b2) * (1.0 - q * q) + (b3 - 0.5) * 0.0007 * q;
   float streak = n[0], patchN = n[1] * 0.5 + 0.5, warp = n[2], fib = n[3];
-  // knot on a quarter of the boards: dark oval, the figure bends around it
+  // 四分之一数量的板上有节疤：深色椭圆，周围花纹弯曲绕行
   float kxc = (nj == 2 ? j1 + 1.12 * float(seg) + 0.56 : j1 + 1.12) + (b5 * 4.0 - 0.5) * 0.7;
   vec2 kd = vec2(jd(P.x - kxc, 2.24) / 0.024, (ly - PW * (0.3 + 0.4 * b1)) / 0.012);
   float kr = b5 < 0.25 ? length(kd) : 99.0;
@@ -558,20 +558,20 @@ const MATERIALS = [
   float late = smoothstep(0.7, 0.95, 0.5 + 0.5 * cos(TAU * rc)) * mix(0.45, 1.0, flatSawn);
   vec3 wa = lin(vec3(0.68, 0.56, 0.46)), wb = lin(vec3(0.59, 0.47, 0.39)), wc = lin(vec3(0.74, 0.62, 0.51)), wd = lin(vec3(0.64, 0.56, 0.49));
   vec3 wood = mix(mix(wa, wb, b1), mix(wc, wd, b2), step(0.55, b3)) * (0.8 + 0.34 * b4);
-  bool fresh = b5 > 0.94;                                  // a replaced board: warmer, not silvered yet
+  bool fresh = b5 > 0.94;                                  // 更换过的木板：色调更暖，尚未银化
   if (fresh) wood *= vec3(1.08, 0.96, 0.84);
   wood *= (1.0 + 0.12 * streak) * (1.0 - 0.12 * late) * (1.0 + 0.03 * fib);
   wood *= 1.0 - 0.26 * (1.0 - smoothstep(0.0014, 0.032, eE)) * step(0.5, float(nj));
   wood = mix(wood, lin(vec3(0.3, 0.2, 0.13)), knot * 0.85);
   float stain = (1.0 - smoothstep(0.15, 0.45, c[0].x + 0.15 * n[1])) * step(0.7, c[0].z);
   wood *= 1.0 - 0.1 * stain;
-  // silvering: arrises and board ends first, then patchy across weathered boards
+  // 银化：棱边和板端最先，然后在风化板上呈斑块状
   float edgeW = 1.0 - smoothstep(0.0, 0.016, eS - GAP);
   float endW = nj == 0 ? 0.0 : 1.0 - smoothstep(0.0, 0.035, eE - 0.0014);
   float silver = (0.08 + 0.45 * b2 * b2 * b3) * (0.7 + 0.6 * patchN) + 0.38 * edgeW + 0.3 * endW;
   silver = fresh ? 0.0 : clamp(silver * (0.55 + 0.9 * smoothstep(-0.5, 0.7, streak)) * (0.85 + 0.3 * (fib * 0.5 + 0.5)), 0.0, 0.75);
   vec3 grey = lin(vec3(0.6, 0.59, 0.56)) * (1.0 + 0.14 * streak) * (1.0 - 0.2 * late) * (1.0 - 0.12 * stain);
-  // checks: fine splits along the grain, mostly running in from a butt end
+  // 干裂：沿木纹的细裂缝，多从对接端向内延伸
   float chk = 0.0;
   for (int k = 0; k < 2 * uOne; k++) {
     ivec2 ck = ivec2(row * 2 + seg, k);
@@ -586,7 +586,7 @@ const MATERIALS = [
     chk = max(chk, (1.0 - smoothstep(wdt, wdt + PX, d)) * step(0.001, taper));
   }
   chk *= 1.0 - gap;
-  // screws: over every joist (either side of a butt joint), 26 mm in from each edge; tannin/iron halo; a few rusty
+  // 螺钉：位于每根托梁处（对接缝任一侧），距每边 26 mm；单宁／铁晕圈；少数生锈的
   float jx = jd(P.x - 0.28, JS);
   float atJ = nj == 0 ? 0.0 : step(eE, 0.08);
   float sx = atJ > 0.5 ? abs(eE - 0.03) : jx;
@@ -615,16 +615,16 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(5), 4, 0.5, 301u); f[1] = FB(uv, ivec2(128), 2, 0.5, 307u); f[2] = FB(uv, ivec2(32, 4), 3, 0.5, 311u);
   f[3] = FB(uv, ivec2(16), 3, 0.5, 313u); w[0] = WO(uv, ivec2(32), 0.9, 317u);`,
     surf: /* glsl */`
-  // painted steel hull plating: 1.6 m strakes welded on the repeat border, butts staggered (lower strake at the repeat
-  // edge, upper at mid-length), a riveted butt-strap seam at 1.6 m (two rivet rows), frames every 0.4 m and stringers
-  // every 0.8 m pulling the plate into shallow dishes ("hungry horse" — reads in reflections), chips through primer to
-  // steel, rust weeping down from chips / rivets / the seam above, roller touch-up patches over old damage.
-  // albedo.a = paint (tinted by the block colour); 0 = rust / primer / bare steel
+  // 涂漆钢船壳板：1.6 m 列板焊在重复边界上，对接错开（下排板在重复
+  // 边缘，上排在长度中点），1.6 m 处一条铆接对接带接缝（两排铆钉），每 0.4 m 一肋骨和纵桁
+  // 每 0.8 m 将板拉成浅碟形（“hungry horse”——在反射中可见），漆皮剥落穿透底漆至
+  // 钢材，锈从剥落处／铆钉／上方接缝向下渗流，旧损伤处有滚筒补漆斑块。
+  // albedo.a = 油漆（由块颜色染色）；0 = 锈／底漆／裸钢
   float x = P.x, y = P.y;
   float dW = min(y, 3.2 - y);
   float dB = y < 1.6 ? min(x, 3.2 - x) : abs(x - 1.6);
   float bead = max(exp(-dW * dW / 0.00006), exp(-dB * dB / 0.00006));
-  float toe = max(exp(-pow((dW - 0.011) / 0.004, 2.0)), exp(-pow((dB - 0.011) / 0.004, 2.0)));   // paint pools at the weld toes
+  float toe = max(exp(-pow((dW - 0.011) / 0.004, 2.0)), exp(-pow((dB - 0.011) / 0.004, 2.0)));   // 油漆积聚在焊趾处
   float dL = abs(y - 1.6);
   float seamL = 1.0 - aa(0.001, dL);
   const float RP = 3.2 / 36.0;
@@ -632,7 +632,7 @@ const MATERIALS = [
   float riv = 1.0 - aa(0.0105, rd);
   float dome = sqrt(max(1.0 - pow(rd / 0.0105, 2.0), 0.0));
   float dish = pow(max(sin(PI * fract(x / 0.4)) * sin(PI * fract(y / 0.8)), 0.0), 0.9);
-  // chips (10 cm cells, more where the paint is thin)
+  // 剥落（10 cm 单元，漆薄处更多）
   vec4 wc = c[0];
   float cp = step(1.0 - (0.008 + 0.025 * smoothstep(0.1, 0.7, n[3] * 0.5 + 0.5)), wc.z);
   float cr = 0.002 + 0.006 * fract(wc.z * 37.1);
@@ -640,7 +640,7 @@ const MATERIALS = [
   float chip = cp * (1.0 - aa(cr, cdist));
   float core = cp * (1.0 - aa(cr * 0.55, cdist));
   float rsty = step(0.45, fract(wc.z * 71.3));
-  // rust weeps: per 10 cm column up to two sources (the welded seam above, a rivet, or a chip), running down
+  // 锈流：每 10 cm 列最多两个来源（上方的焊缝、一颗铆钉或一处剥落），向下流淌
   float weep = 0.0, spot = 0.0;
   int ci = int(floor(x / 0.1));
   for (int it = 0; it < 6 * uOne; it++) {
@@ -662,7 +662,7 @@ const MATERIALS = [
     weep = max(weep, lat * lat * pow(1.0 - t, 1.2) * smoothstep(-0.015, 0.01, dy) * (0.55 + 0.45 * h4) * (0.75 + 0.25 * n[1]));
     if (h3 >= 0.7) spot = max(spot, 1.0 - aa(0.003 + 0.004 * h2, length(vec2(x - xs, y - ys)) + 0.003 * n[1]));
   }
-  // roller touch-up patches (fresh, glossier paint in a slightly different shade) over old chips and weeps
+  // 滚筒补漆斑块（新鲜、更光亮、色调略异的漆）覆盖旧剥落与锈流处
   ivec2 pc = ivec2(floor(P / vec2(0.8, 0.4)));
   ivec2 pcw = wrp(pc, ivec2(4, 8));
   vec2 pl = P - (vec2(pc) * vec2(0.8, 0.4) + vec2(0.4, 0.2)) - (hf2(pcw, 89u) - 0.5) * vec2(0.2, 0.08);
@@ -691,9 +691,9 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(5), 4, 0.5, 401u); f[1] = FB(uv, ivec2(64), 2, 0.5, 409u); f[2] = FB(uv, ivec2(12), 3, 0.5, 419u);
   w[0] = WO(uv, ivec2(260), 1.0, 421u); w[1] = WO(uv, ivec2(10), 0.9, 431u);`,
     surf: /* glsl */`
-  // ro-ro car deck: 2.4 m plates welded on the repeat border (slightly sagging between beams), anti-slip coating with
-  // grit in the paint, cloverleaf lashing sockets on a 1.2 m grid (galvanised, paint worn off round the rims, some
-  // rusty), rubber scuffs, thin worn patches, rust spotting along the seams
+  // 滚装汽车甲板：2.4 m 板焊在重复边界上（梁间略微下垂），防滑涂层含
+  // 漆中磨粒，1.2 m 网格上的四叶草形绑扎座（镀锌，边缘周围漆面磨掉，部分
+  // 生锈），橡胶擦痕，薄的磨损斑块，沿接缝的锈点
   float dW = min(jd(P.x, 2.4), jd(P.y, 2.4));
   float bead = exp(-dW * dW / 0.00003);
   vec2 pu = P / 2.4;
@@ -714,7 +714,7 @@ const MATERIALS = [
   float worn = smoothstep(0.4, 0.75, n[0] * 0.5 + 0.5 + 0.1 * n[1]);
   float scuff = step(0.8, c[1].z) * (1.0 - smoothstep(0.03, 0.2, c[1].x + 0.22 * n[2]));
   float seamRust = exp(-dW * dW / 0.00018) * smoothstep(0.62, 0.85, n[2] * 0.5 + 0.5);
-  float grime = (1.0 - gran) * smoothstep(0.1, 0.6, g.x);          // dirt settles between the granules
+  float grime = (1.0 - gran) * smoothstep(0.1, 0.6, g.x);          // 污垢沉积在颗粒之间
   float paint = 0.8 * (1.0 + 0.03 * n[0] + 0.03 * n[1]) * (1.0 + 0.2 * gt * gran) * (1.0 - 0.1 * grime * (1.0 - worn)) * (1.0 + 0.035 * worn) * (1.0 - 0.22 * scuff);
   paint *= 1.0 + 0.08 * bead;
   vec3 galv = lin(vec3(0.47, 0.48, 0.49)) * (0.8 + 0.2 * n[1]) * (1.0 - 0.3 * smoothstep(0.045, 0.068, r));
@@ -738,11 +738,11 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(4), 4, 0.5, 501u); f[1] = FB(uv, ivec2(40, 4), 3, 0.5, 503u); f[2] = FB(uv, ivec2(3, 30), 3, 0.5, 509u);
   f[3] = FB(uv, ivec2(16), 3, 0.5, 511u); w[0] = WO(uv, ivec2(110), 1.0, 521u); w[1] = WO(uv, ivec2(40), 1.0, 523u);`,
     surf: /* glsl */`
-  // moulded fibreglass: gloss gelcoat, faint orange peel, moulded panel lines (2.4 x 0.8 m, rounded), crazing round a
-  // few panel corners, chalky oxidised patches, horizontal fender scuffs and faint brown run-off streaks
+  // 模压玻璃钢：光泽胶衣，轻微橘皮纹，模压板缝线（2.4 x 0.8 m，圆角），细裂出现在
+  // 少数板角周围，粉化氧化斑块，水平护舷擦痕和淡淡的褐色流痕
   vec2 cell = floor(P / vec2(2.4, 0.8));
   vec2 lp = P - (cell * vec2(2.4, 0.8) + vec2(1.2, 0.4));
-  float e = min(jd(P.y, 0.8), jd(P.x, 2.4) + 0.0006);   // moulded seams: every 0.8 m up, every 2.4 m along
+  float e = min(jd(P.y, 0.8), jd(P.x, 2.4) + 0.0006);   // 模压接缝：竖向每 0.8 m，纵向每 2.4 m
   float line = exp(-e * e / 0.0000035) * (jd(P.y, 0.8) < jd(P.x, 2.4) ? 1.0 : 0.7);
   float ridge = exp(-pow((e - 0.005) / 0.002, 2.0));
   float peel = smoothstep(0.0, 0.25, c[0].y - c[0].x) * (1.0 - c[0].x * c[0].x);
@@ -754,9 +754,9 @@ const MATERIALS = [
   float scuff = smoothstep(0.74, 0.94, n[2] * 0.5 + 0.5) * smoothstep(0.6, 0.85, n[3] * 0.5 + 0.5);
   float paint = 0.8 * (1.0 + 0.012 * n[3]) * (1.0 + 0.025 * ox) * (1.0 - 0.14 * scuff) * (1.0 - 0.16 * line) * (1.0 - 0.3 * craze);
   vec3 own = vec3(0.0); float cov = 1.0;
-  float oxc = 0.06 * ox;                                   // chalky oxidation drifts toward a pale cream
+  float oxc = 0.06 * ox;                                   // 白垩状氧化逐渐偏向淡奶油色
   own = mix(own, lin(vec3(0.9, 0.87, 0.8)) * (1.0 - 0.14 * scuff), oxc); cov *= 1.0 - oxc;
-  float rn2 = 0.1 * run;                                   // faint tannin / run-off streaks
+  float rn2 = 0.1 * run;                                   // 淡淡的单宁 / 径流条纹
   own = mix(own, lin(vec3(0.62, 0.52, 0.38)), rn2); cov *= 1.0 - rn2;
   s.alb = own; s.a = cov * paint;
   s.h = -0.0006 * line + 0.00008 * ridge + 0.00009 * peel + 0.00006 * n[3] - 0.00025 * craze - 0.00002 * scuff;
@@ -771,9 +771,9 @@ const MATERIALS = [
                              sin(TAU * (3.0 * uv.x - 2.0 * uv.y) + 0.7) + 0.5 * sin(TAU * (6.0 * uv.x + 5.0 * uv.y) + 2.1));
   w[0] = WO(wq, ivec2(4), 0.85, 619u); w[1] = WO(uv, ivec2(64), 1.0, 631u);`,
     surf: /* glsl */`
-  // boatyard hardstanding: 3.2 m broom-finished slabs (broom direction per slab via the grid transform), sealed
-  // expansion joints on the repeat border with chipped arrises, oil stains, rust rings from jack stands, clusters of
-  // antifouling specks where hulls were sanded and painted, hairline cracks, a trowelled repair, rubber scuffs
+  // 船厂硬质场地：3.2 m 扫帚纹饰面板（每块板的扫帚方向通过网格变换控制），重复
+  // 边界上有密封伸缩缝，棱边带缺口，油渍，千斤顶支架留下的锈环，成簇的
+  // 船体打磨喷漆处的防污漆斑点，细裂缝，一处抹刀修补，橡胶擦痕
   float dE = min(jd(P.x, 3.2), jd(P.y, 3.2));
   float spall = 0.002 * smoothstep(0.25, 0.85, n[3] * 0.5 + 0.5);
   vec2 pe = edgeProf(dE, 0.0055, 0.004 + spall, 0.0016 + spall * 0.5, 0.004);
@@ -782,8 +782,8 @@ const MATERIALS = [
   float kind = wc.z;
   float d = wc.x + 0.3 * n[1] + 0.07 * n[3];
   float rS = 0.08 + 0.2 * fract(kind * 17.3);
-  float away = smoothstep(0.35, 0.75, dE);                      // keep distinct stains off the slab edges (no mirrored twins)
-  float oilK = 0.0;                                                // oil lives in the level shader at world scale (never repeats)
+  float away = smoothstep(0.35, 0.75, dE);                      // 让不同污渍避开板边（不会出现镜像成对）
+  float oilK = 0.0;                                                // 油渍位于关卡着色器中，以世界尺度处理（从不重复）
   float oil = oilK * (1.0 - smoothstep(rS * 0.85, rS, d));
   float oilCore = oilK * (1.0 - smoothstep(rS * 0.2, rS * 0.8, d + 0.06 * n[3]));
   float ringD = abs(wc.x * 0.8 - (0.07 + 0.07 * fract(kind * 31.0)));
@@ -792,7 +792,7 @@ const MATERIALS = [
   vec4 sc = c[1];
   float sr = 0.0018 + 0.004 * pow(fract(sc.z * 13.1), 3.0) + 0.006 * step(0.985, fract(sc.z * 29.3));
   float spk = step(1.0 - 0.45 * cluster * smoothstep(-0.2, 0.3, n[1]), sc.z) * (1.0 - aa(sr, sc.x * 0.05 + 0.25 * sr * n[3]));
-  float dust = cluster * smoothstep(-0.3, 0.5, n[1]) * 0.22;                 // sanding dust haze around the specks
+  float dust = cluster * smoothstep(-0.3, 0.5, n[1]) * 0.22;                 // 斑点周围的打磨粉尘薄雾
   float kf = fract(kind * 7.0);
   vec3 af = kf < 0.55 ? lin(vec3(0.42, 0.27, 0.22)) : (kf < 0.85 ? lin(vec3(0.24, 0.28, 0.34)) : lin(vec3(0.18, 0.18, 0.19)));
   float crack = (1.0 - aa(0.0006, (wc.y - wc.x) * 0.4)) * step(0.55, fract(wc.z * 5.3 + wc.w * 2.7)) * smoothstep(0.1, 0.4, mott) * step(0.02, dE);
@@ -804,12 +804,12 @@ const MATERIALS = [
   float patchEdge = step(hf(pcw, 13u), 0.16) * (1.0 - aa(0.0015, abs(pd)));
   float scuff = smoothstep(0.62, 0.92, n[1] * 0.5 + 0.5) * smoothstep(-0.1, 0.5, mott);
   float agg = step(0.8, fract(sc.z * 5.3)) * (1.0 - aa(0.004, sc.x * 0.05 + 0.002 * n[3])) * smoothstep(0.0, 0.6, mott * 0.5 + 0.5);
-  float pore = step(0.9, fract(sc.w * 7.9 + sc.z)) * (1.0 - aa(0.0018, sc.x * 0.05));          // bug holes
+  float pore = step(0.9, fract(sc.w * 7.9 + sc.z)) * (1.0 - aa(0.0018, sc.x * 0.05));          // 虫眼
   float paint = 0.8 * (1.0 + 0.11 * mott + 0.045 * n[1] + 0.02 * broom + 0.05 * n[3]) * (1.0 - 0.35 * pore);
   paint *= 1.0 - 0.1 * smoothstep(0.3, 0.9, -mott);
   paint *= mix(1.0, 0.92 + 0.04 * n[3], patchM) * (1.0 - 0.25 * patchEdge);
   paint *= (1.0 - 0.25 * oil) * (1.0 - 0.14 * scuff) * (1.0 - 0.45 * crack);
-  paint *= 1.0 - 0.18 * (1.0 - smoothstep(0.007, 0.03, dE)) * (1.0 - pe.y);   // dirt along the joint
+  paint *= 1.0 - 0.18 * (1.0 - smoothstep(0.007, 0.03, dE)) * (1.0 - pe.y);   // 沿接缝的污垢
   vec3 rustC = lin(vec3(0.5, 0.27, 0.13)) * (0.85 + 0.3 * n[3]);
   vec3 own = vec3(0.0); float cov = 1.0;
   own = mix(own, lin(vec3(0.46, 0.43, 0.39)) * (0.8 + 0.4 * fract(sc.z * 11.3)), agg * 0.6); cov *= 1.0 - agg * 0.6;
@@ -830,9 +830,9 @@ const MATERIALS = [
   f[1] = FB(uv, ivec2(5), 4, 0.5, 709u); f[2] = FB(uv, ivec2(40, 16), 3, 0.5, 719u); f[3] = FB(uv, ivec2(24), 3, 0.5, 727u);
   w[0] = WO(uv, ivec2(12, 64), 0.9, 733u);`,
     surf: /* glsl */`
-  // painted bevel-lap weatherboards: 150 mm exposure, each board tapering back under the butt of the one above (a crisp
-  // drip-edge shadow line), studs every 0.6 m with a nail per board, butt joints over studs, grain telegraphing through
-  // satin paint, chalky weathering, paint peeling to grey timber (untinted) along butt edges, rust runs from nails
+  // 涂漆斜搭接护墙板：150 mm 外露，每块板在上一块板底端下方逐渐变薄（形成清晰的
+  // 滴水边阴影线），每 0.6 m 一根墙骨柱，每板一钉，对接缝位于墙骨柱上，木纹透过
+  // 缎面漆显现，粉化风化，沿对接边缘漆面剥落到灰色木材（未染色），钉子留下锈痕
   const float BW = 0.15;
   int row = int(floor(P.y / BW));
   float ly = P.y - float(row) * BW;
@@ -846,16 +846,16 @@ const MATERIALS = [
   float nx = eJ < 0.05 ? abs(eJ - 0.022) : jd(P.x - 0.3, 0.6);
   float nd = length(vec2(nx, ly - 0.028));
   float nail = 1.0 - aa(0.0035, nd);
-  // peeling: flakes (10 cm cells, denser where weathered) + along the butt edges and joints
-  vec4 wc = c[0];                                   // cells 0.2 m along x 37 mm up: flakes run with the grain
+  // 剥落：片状（10 cm 单元，风化处更密）+ 沿对接边缘和接缝
+  vec4 wc = c[0];                                   // 单元沿 x 为 0.2 m、竖向 37 mm：剥落顺着木纹
   float pp = step(1.0 - (0.02 + 0.11 * weath) * (1.4 - t), wc.z);
   float peel = pp * (1.0 - aa(0.0, (wc.x + 0.28 * pn - (0.3 + 0.35 * fract(wc.z * 19.3))) * 0.0375));
   float edgeP = (1.0 - smoothstep(0.0, 0.005 + 0.016 * weath, ly + 0.005 * pn)) * step(0.64 - 0.3 * weath, pn * 0.5 + 0.5);
   float jointP = (1.0 - smoothstep(0.0, 0.008 + 0.016 * weath, eJ + 0.004 * pn)) * step(0.52, pn * 0.5 + 0.5);
   peel = max(max(peel, edgeP), jointP) * (1.0 - nail);
   float pedge = (1.0 - smoothstep(0.0, 0.6, abs(peel - 0.5) * 2.0)) * step(0.02, peel);
-  float checkP = (1.0 - smoothstep(0.0, 0.05, abs(grain))) * smoothstep(0.35, 0.9, weath);   // paint checking along the grain
-  // rust runs from a quarter of the nails, a few boards down
+  float checkP = (1.0 - smoothstep(0.0, 0.05, abs(grain))) * smoothstep(0.35, 0.9, weath);   // 沿木纹的漆面细裂纹
+  // 四分之一钉子的锈痕向下流经几块板
   float weep = 0.0;
   int sk = int(floor((P.x - 0.3) / 0.6 + 0.5));
   float xs0 = 0.3 + 0.6 * float(sk);
@@ -877,9 +877,9 @@ const MATERIALS = [
   }
   float paint = 0.8 * (1.0 + 0.025 * grain + 0.02 * n[3]) * (1.0 + 0.05 * weath);
   paint *= (1.0 - 0.06 * smoothstep(0.75, 1.0, t)) * (1.0 + 0.12 * pedge) * (1.0 - 0.3 * checkP) * (1.0 - 0.15 * nail);
-  float gl = smoothstep(0.55, 0.95, 0.5 + 0.5 * cos(TAU * (ly * 38.0 + 2.2 * grain)));      // grain lines in the bare wood
+  float gl = smoothstep(0.55, 0.95, 0.5 + 0.5 * cos(TAU * (ly * 38.0 + 2.2 * grain)));      // 裸露木材中的木纹线
   vec3 bare = lin(vec3(0.61, 0.59, 0.55)) * (1.0 + 0.1 * grain) * (1.0 - 0.28 * gl) * (1.0 + 0.06 * n[3]);
-  bare *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.35, peel)) * step(0.02, peel);          // shadow under the lifted edge
+  bare *= 1.0 - 0.35 * (1.0 - smoothstep(0.0, 0.35, peel)) * step(0.02, peel);          // 翘起边缘下方的阴影
   vec3 own = vec3(0.0); float cov = 1.0;
   own = mix(own, bare, peel); cov *= 1.0 - peel;
   own = mix(own, lin(vec3(0.52, 0.28, 0.13)), weep * 0.6); cov *= 1.0 - weep * 0.6;
@@ -896,8 +896,8 @@ const MATERIALS = [
                               sin(TAU * (4.0 * uv.x - 3.0 * uv.y) + 0.4) + 0.45 * sin(TAU * (9.0 * uv.x + 8.0 * uv.y) + 2.6));
   w[0] = WO(uv, ivec2(220), 1.0, 821u); w[1] = WO(wq, ivec2(5), 0.85, 823u);`,
     surf: /* glsl */`
-  // painted cement render, float finish: sand grain, soft trowel undulation, hairline map cracks, chalky blotches,
-  // small flakes of paint lost to the grey render beneath (untinted). Isotropic → hex anti-tiling.
+  // 涂漆水泥抹灰，木抹面：砂粒感，柔和的抹刀起伏，细网状裂缝，粉化斑块，
+  // 小块漆皮脱落露出下方灰色抹灰（未染色）。各向同性 → 六边形抗平铺。
   vec4 g = c[0];
   float grain = smoothstep(0.03, 0.25, g.y - g.x) * (1.0 - g.x * g.x);
   float gt = fract(g.z * 5.7) - 0.5;
@@ -906,7 +906,7 @@ const MATERIALS = [
   float crackOn = step(0.72, fract(k.z * 9.1 + k.w * 3.3)) * smoothstep(0.0, 0.35, n[0]);
   float crack = (1.0 - aa(0.0003, (k.y - k.x) * 0.24)) * crackOn;
   float flake = step(0.82, fract(k.w * 13.7 + k.z)) * (1.0 - aa(0.0, (k.x - 0.08 - 0.05 * n[2]) * 0.48)) * step(0.3, n[0]);
-  float pass = smoothstep(-0.25, 0.25, n[1] + 0.35 * n[0]);                 // trowel passes: slightly different tone
+  float pass = smoothstep(-0.25, 0.25, n[1] + 0.35 * n[0]);                 // 抹刀抹痕：色调略有不同
   float paint = 0.8 * (1.0 + 0.1 * gt * grain - 0.05 * (1.0 - grain) + 0.035 * n[2] + 0.03 * und) * (1.0 + 0.06 * blot) * (1.0 - 0.035 * pass) * (1.0 - 0.3 * crack);
   vec3 bare = lin(vec3(0.55, 0.54, 0.51)) * (1.0 + 0.06 * gt * grain);
   s.alb = bare * flake; s.a = (1.0 - flake) * paint;
@@ -914,30 +914,30 @@ const MATERIALS = [
   s.rough = 0.8 + 0.06 * blot - 0.04 * grain + 0.03 * flake;
   s.cav = 1.0 - 0.35 * crack;`,
   },
-  // ------------------------------------------------------------------------------------------------ stairs + ramps
-  // Sampled by the level shader in the ramp's own frame: u across, v running DOWNHILL from the top landing, and
-  // phase-locked so a whole number of steps / cleat bays fits the visible flight (meta.stair = [period along the slope
-  // (m), steps per repeat, share of relief kept under ink, edge kind]). Stair heights are true step profiles relative
-  // to the slope plane, so horizontal treads and vertical risers light like real steps.
+  // ------------------------------------------------------------------------------------------------ 楼梯 + 坡道
+  // 由关卡着色器在坡道自身标架中采样：u 横向，v 从顶部平台向下坡方向延伸，并且
+  // 相位锁定，使可见梯段恰好容纳整数个踏步/防滑条格（meta.stair = [沿坡面的周期
+  // （m）、每次重复的踏步数、墨水下方保留的浮雕比例、边缘类型]）。楼梯高度是相对于坡面的
+  // 真实踏步剖面，因此水平踏面和竖直踢面会像真实台阶一样受光。
   {
     group: 2, name: 'treads', detail: 0.25, scale: 1.12, stair: [0.28, 4, 0.5, 1], tint: true, mask: true, alpha: false, mode: GRID, sym: 1, hr: [-0.1, 0.002], ao: 0.1,
     prep: `f[0] = FB(uv, ivec2(6), 4, 0.5, 901u); f[1] = FB(uv, ivec2(48), 2, 0.5, 907u); f[2] = FB(uv, ivec2(16, 4), 3, 0.5, 911u);
   f[3] = FB(uv, ivec2(10), 3, 0.5, 913u); w[0] = WO(uv, ivec2(40), 1.0, 919u); w[1] = WO(uv, ivec2(12, 16), 0.9, 929u);`,
     surf: /* glsl */`
-  // galvanised steel stair (ferry sun-deck stairs): a step every 0.28 m along the slope (θ ≈ 22°), checker-plate
-  // treads (raised lozenges alternating ±45° on 28 mm cells), rounded nosings with a yellow anti-slip strip worn at the
-  // edge, painted risers (albedo.a = paint, tinted by the block colour), rust at the riser feet, boot scuffs, spangle
+  // 镀锌钢楼梯（渡轮日光甲板楼梯）：沿坡面每 0.28 m 一级台阶（θ ≈ 22°），花纹钢板
+  // 踏板（凸起菱形在 28 mm 单元上交替 ±45°），圆角踏步鼻带一条磨在
+  // 边缘的黄色防滑条，涂漆踢面（albedo.a = 油漆，由块颜色染色），踢面底部锈迹，靴子擦痕，锌花
   const float PD = 0.28, S2 = 0.1403, TT = 0.4040, CT = 2.4751;
   float j = floor(P.y / PD);
-  float a = P.y - j * PD;                          // metres downhill of this step's nosing line (the next one at PD)
-  float ar = PD * S2;                              // the riser's footprint on the slope plane
-  float r1 = -a * CT, r2 = (a - PD) * TT;          // riser line, tread line
+  float a = P.y - j * PD;                          // 本级台阶踏步鼻线向下坡方向的米数（下一条在 PD 处）
+  float ar = PD * S2;                              // 踢面在坡面上的投影
+  float r1 = -a * CT, r2 = (a - PD) * TT;          // 踢面线、踏面线
   float kF = 0.004, qF = max(kF - abs(r1 - r2), 0.0) / kF;
-  float h = max(r1, r2) + qF * qF * kF * 0.25;     // small fillet at the riser foot
-  float xa = a < PD * 0.5 ? a : a - PD;            // signed distance from the nearest nosing line
+  float h = max(r1, r2) + qF * qF * kF * 0.25;     // 踢面根部的小圆角
+  float xa = a < PD * 0.5 ? a : a - PD;            // 到最近踏步鼻线的有符号距离
   float l1 = xa * TT, l2 = -xa * CT;
   float kN = 0.014, qN = max(kN - abs(l1 - l2), 0.0) / kN;
-  if (abs(xa) < 0.02) h = min(h, min(l1, l2) - qN * qN * kN * 0.25);   // rounded nosing
+  if (abs(xa) < 0.02) h = min(h, min(l1, l2) - qN * qN * kN * 0.25);   // 圆角踏步鼻
   float riser = 1.0 - smoothstep(ar - PX, ar + PX, a);
   vec2 cp = P / 0.028;
   ivec2 ci = ivec2(floor(cp));
@@ -954,8 +954,8 @@ const MATERIALS = [
   float mott = n[0], fineN = n[1], strk = n[2], dullN = n[3];
   vec3 galv = lin(vec3(0.6, 0.62, 0.64)) * (1.0 + 0.08 * (sp.z - 0.5) + 0.05 * mott + 0.02 * fineN);
   float dull = smoothstep(0.1, 0.6, dullN);
-  galv = mix(galv, lin(vec3(0.68, 0.69, 0.68)), dull * 0.35);                  // white-rust dulling
-  float polish = loz * ldome * smoothstep(0.35, 0.75, 0.5 + 0.5 * strk);         // lozenge tops polished by boots
+  galv = mix(galv, lin(vec3(0.68, 0.69, 0.68)), dull * 0.35);                  // 白锈造成失光
+  float polish = loz * ldome * smoothstep(0.35, 0.75, 0.5 + 0.5 * strk);         // 被靴子磨亮的菱形凸起顶部
   galv = mix(galv, lin(vec3(0.76, 0.77, 0.79)), polish * 0.6);
   float nose = max(1.0 - smoothstep(0.045 - PX, 0.045 + PX, PD - a), 1.0 - smoothstep(0.012 - PX, 0.012 + PX, a));
   float worn = smoothstep(0.62, 0.86, 0.5 + 0.5 * strk + 0.35 * (1.0 - smoothstep(0.0, 0.01, abs(xa))) + 0.15 * (sp.w - 0.5));
@@ -984,10 +984,10 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(4), 4, 0.5, 1001u); f[1] = FB(uv, ivec2(24), 3, 0.5, 1009u); f[2] = FB(uv, ivec2(96), 2, 0.5, 1013u);
   f[3] = FB(uv, ivec2(6, 30), 3, 0.5, 1019u); w[0] = WO(uv, ivec2(120), 1.0, 1021u); w[1] = WO(uv, ivec2(24), 0.9, 1031u);`,
     surf: /* glsl */`
-  // limestone steps (quay grand stair): a step every 0.32 m along the slope (θ ≈ 21.5°) with a bullnose, a dark
-  // carborundum anti-slip insert 20 mm behind each nosing, a dark grime line where each tread meets the riser above,
-  // slabs 0.8-1.1 m long with fine joints staggered step to step, per-slab tone and warm/cool cast, shell fragments,
-  // pores, bedding, chipped nosings, water staining at the riser feet. albedo.a = limestone (block colour)
+  // 石灰石台阶（码头大台阶）：沿坡面每 0.32 m 一级（θ ≈ 21.5°），带圆鼻，一条深色
+  // 金刚砂防滑嵌条位于每个踏步鼻后方 20 mm，每级踏面与上方踢面交接处有一条深色污垢线，
+  // 板长 0.8-1.1 m，细接缝逐级错开，逐板色调和冷暖倾向，贝壳碎片，
+  // 孔隙，层理，踏步鼻缺损，踢面底部水渍。albedo.a = 石灰石（块颜色）
   const float PD = 0.32, S2 = 0.1344, TT = 0.3939, CT = 2.5386;
   float j = floor(P.y / PD);
   int ji = int(j);
@@ -999,7 +999,7 @@ const MATERIALS = [
   float xa = a < PD * 0.5 ? a : a - PD;
   float l1 = xa * TT, l2 = -xa * CT;
   float kN = 0.03, qN = max(kN - abs(l1 - l2), 0.0) / kN;
-  if (abs(xa) < 0.03) h = min(h, min(l1, l2) - qN * qN * kN * 0.25);   // bullnose
+  if (abs(xa) < 0.03) h = min(h, min(l1, l2) - qN * qN * kN * 0.25);   // 圆头踏步鼻
   float riser = 1.0 - smoothstep(ar - PX, ar + PX, a);
   float jx1 = hf(ivec2(ji, 0), 3u) * 1.92;
   bool two = hf(ivec2(ji, 1), 3u) > 0.4;
@@ -1045,10 +1045,10 @@ const MATERIALS = [
   f[3] = FB(uv, ivec2(8, 4), 3, 0.5, 1117u);
   w[0] = WO(uv, ivec2(7, 12), 1.0, 1123u);`,
     surf: /* glsl */`
-  // scaffold-board ramp (tug ramp): seven 229 mm boards across the repeat running down the slope, 8 mm gaps, one
-  // staggered butt joint per board with galvanised hoop-iron end bands, nailed cross cleats (50 x 28 mm) every 0.4 m
-  // along the slope (centred between the fitted lines), grit banked on the uphill side of each cleat, weathered
-  // grey-brown timber with grain along the boards, knots. Own colours.
+  // 脚手架板坡道（拖船坡道）：沿坡面向下、横跨重复区的七块 229 mm 板，8 mm 缝隙，每块板
+  // 一处错开的对接缝，带镀锌箍铁端带，每 0.4 m 钉一根横木条（50 x 28 mm）
+  // 沿坡面（居中于装配线之间），每根木条上坡侧堆积砂粒，风化的
+  // 灰褐色木材，木纹沿板向，节疤。自带颜色。
   const float BW = 1.6 / 7.0, PD = 0.4;
   int bi = int(floor(P.x / BW));
   float lx = P.x - float(bi) * BW;
@@ -1057,7 +1057,7 @@ const MATERIALS = [
   float b1 = hf(ivec2(bi, 0), 3u), b2 = hf(ivec2(bi, 1), 3u), b3 = hf(ivec2(bi, 2), 3u);
   float eE = jd(P.y - b1 * 1.6, 1.6);
   vec2 pe = edgeProf(eE, 0.002, 0.004, 0.0015, 0.018);
-  float cy = P.y - (floor(P.y / PD) + 0.5) * PD;   // from the cleat centre line (v grows downhill)
+  float cy = P.y - (floor(P.y / PD) + 0.5) * PD;   // 从防滑条中心线起算（v 向下坡方向增大）
   float ce = 0.025 - abs(cy);
   float cl = smoothstep(-PX, PX, ce);
   float hCl = 0.028 * sqrt(max(1.0 - pow(1.0 - clamp(ce / 0.007, 0.0, 1.0), 2.0), 0.0));
@@ -1097,9 +1097,9 @@ const MATERIALS = [
     prep: `f[0] = FB(uv, ivec2(40, 3), 3, 0.5, 1201u); f[1] = FB(uv, ivec2(5), 4, 0.5, 1203u); f[2] = FB(uv, ivec2(24), 3, 0.5, 1207u);
   w[0] = WO(uv, ivec2(12), 0.9, 1213u);`,
     surf: /* glsl */`
-  // aluminium gangway decking: extruded planks (8 x 150 mm across the repeat) running down the slope with ten rounded
-  // ribs each, bolted cross cleats (35 x 18 mm) every 0.3 m along the slope (centred between the fitted lines),
-  // mill-finish streaks, dull oxidised patches, black rubber scuffs, polished cleat tops, a few dents. Own colours.
+  // 铝制舷梯铺板：沿坡面向下的挤压型材板（横跨重复区为 8 x 150 mm），每块带十条圆角
+  // 肋，每 0.3 m 沿坡面有螺栓固定的横木条（35 x 18 mm）（居中于装配线之间），
+  // 轧制表面条纹，暗淡氧化斑块，黑色橡胶擦痕，磨亮的木条顶面，少量凹痕。自带颜色。
   const float PW = 0.15, PD = 0.3;
   int pk = int(floor(P.x / PW));
   float lx = P.x - float(pk) * PW;
@@ -1132,13 +1132,13 @@ const MATERIALS = [
   s.cav = mix(1.0, 0.55, ps.y * (1.0 - cl)) * (1.0 - 0.2 * (1.0 - rib) * (1.0 - cl)) * (1.0 - 0.3 * exp(-pow((ce + 0.0015) / 0.002, 2.0)));`,
   },
   {
-    // not a surface: neutral micro-surface for close-up crispness, blended in by texlibDetail() (albedo mean 0.5
-    // = multiplier 1.0, roughness mean 0.5 = delta 0). Mips fade it to neutral on their own.
+    // 非表面：用于近景清晰度的中性微观表面，由 texlibDetail() 混合（albedo 均值 0.5
+    // = 乘数 1.0，粗糙度均值 0.5 = 差值 0）。mip 会自行将其淡化为中性。
     name: 'detail', detail: 0, scale: 0.5, tint: true, alpha: false, mode: PLAIN, sym: 0, hr: [-0.0003, 0.0002], ao: 0.0,
     prep: `f[0] = FB(uv, ivec2(24), 3, 0.5, 3u); f[1] = FB(uv, ivec2(96), 2, 0.5, 5u);
   w[0] = WO(uv, ivec2(150), 1.0, 7u); w[1] = WO(uv, ivec2(40), 0.9, 9u);`,
     surf: /* glsl */`
-  vec4 g = c[0];                                   // ~3 mm grains
+  vec4 g = c[0];                                   // 约 3 mm 的颗粒
   float grain = smoothstep(0.05, 0.3, g.y - g.x);
   float tone = fract(g.z * 7.31) - 0.5;
   float pit = step(0.93, c[1].z) * (1.0 - smoothstep(0.0007, 0.0007 + 2.0 * PX, c[1].x * (0.5 / 40.0)));
@@ -1148,8 +1148,8 @@ const MATERIALS = [
   s.rough = 0.5 + 0.05 * n[0] + 0.04 * tone * grain;`,
   },
   {
-    // not a surface: the gelatinous top of wet ink (normal only). Broad soft swells, a finer settling ripple and a
-    // few shallow dimples; the level shader tilts the ink's clearcoat with it so reflections break into wet highlights.
+    // 非表面：湿墨水的凝胶状表层（仅法线）。宽阔柔和的起伏、更细的沉淀波纹以及
+    // 几个浅凹坑；关卡着色器据此倾斜墨水的清漆层，使反射碎成湿润的高光。
     name: 'gel', detail: 0, scale: 1.0, tint: true, alpha: false, mode: PLAIN, sym: 0, hr: [-0.006, 0.006], ao: 0.0,
     prep: `f[0] = FB(uv, ivec2(4), 3, 0.45, 91u); f[1] = FB(uv, ivec2(12), 2, 0.5, 97u); w[0] = WO(uv, ivec2(7), 1.0, 101u);`,
     surf: /* glsl */`
@@ -1162,11 +1162,11 @@ const MATERIALS = [
 ];
 
 // ---------------------------------------------------------------------------------------------------------------
-// Runtime sampling helpers
+// 运行时采样辅助
 // ---------------------------------------------------------------------------------------------------------------
 
 export const TEXLIB_GLSL = /* glsl */`
-// ---- INKWAVE texlib (see src/world/texlib.js header for the API) ----
+// ---- TIDEMARK texlib（API 见 src/world/texlib.js 文件头） ----
 #ifndef TEXLIB_INCLUDED
 #define TEXLIB_INCLUDED
 #define TEXLIB_PLAIN 0
@@ -1206,7 +1206,7 @@ void texlib_tap(sampler2DArray tA, sampler2DArray tN, sampler2DArray tO, vec2 st
 
 TexlibSample texlibSample(sampler2DArray tA, sampler2DArray tN, sampler2DArray tO, vec2 uv, float layer, int mode, int sym) {
   vec2 gx = dFdx(uv), gy = dFdy(uv);
-  // keep the footprint anisotropy within what 16x hardware AF resolves (≤ 12:1): past that, blur instead of alias
+  // 将足迹各向异性控制在 16x 硬件 AF 可分辨的范围内（≤ 12:1）：超过则模糊而非走样
   float lx = dot(gx, gx), ly = dot(gy, gy);
   if (lx > ly * 144.0) gy = ly > 1e-20 ? gy * sqrt(lx / (ly * 144.0)) : vec2(-gx.y, gx.x) / 12.0;
   else if (ly > lx * 144.0) gx = lx > 1e-20 ? gx * sqrt(ly / (lx * 144.0)) : vec2(gy.y, -gy.x) / 12.0;
@@ -1226,7 +1226,7 @@ TexlibSample texlibSample(sampler2DArray tA, sampler2DArray tN, sampler2DArray t
     texlib_tap(tA, tN, tO, R2 * (uv - c2) + c2 + o2, layer, gx, gy, R2, a2, n2, l2, q2);
     texlib_tap(tA, tN, tO, R3 * (uv - c3) + c3 + o3, layer, gx, gy, R3, a3, n3, l3, q3);
     vec3 W = w * w; W *= W; W *= w * w * w;                   // w^7
-    W *= mix(vec3(1.0), vec3(q1.a, q2.a, q3.a) + 0.05, 0.6);  // height-aware contrast blend
+    W *= mix(vec3(1.0), vec3(q1.a, q2.a, q3.a) + 0.05, 0.6);  // 考虑高度的对比度混合
     W /= max(W.x + W.y + W.z, 1e-6);
     r.albedo = W.x * a1 + W.y * a2 + W.z * a3;
     r.orm = W.x * q1 + W.y * q2 + W.z * q3;
@@ -1242,7 +1242,7 @@ TexlibSample texlibSample(sampler2DArray tA, sampler2DArray tN, sampler2DArray t
   } else {
     texlib_tap(tA, tN, tO, uv, layer, gx, gy, mat2(1.0), r.albedo, n, nl, r.orm);
   }
-  // Toksvig: mips average bumps into shorter normals -> widen the lobe instead of sparkling
+  // Toksvig：mip 会把凹凸平均成更短的法线 -> 加宽波瓣而非产生闪烁
   float v = max((1.0 - nl) / max(nl, 1e-3) - 0.006, 0.0);
   float a = r.orm.g * r.orm.g;
   r.orm.g = sqrt(sqrt(min(a * a + 2.0 * v, 1.0)));
@@ -1271,8 +1271,8 @@ vec3 texlibPerturbNormal(vec3 nTS, mat3 tbn, float strength) {
 #ifndef TEXLIB_DETAIL_SCALE
 #define TEXLIB_DETAIL_SCALE 0.5
 #endif
-// blends the 'detail' layer into a sample at two rotated scales (no visible period). pMetres = surface coords in
-// metres; amount = meta.detail (0 = skip). Albedo x (2 * detail), normal UDN-blended, roughness += delta.
+// 将 'detail' 层以两个旋转尺度混合进一次采样（无可见周期）。pMetres = 表面坐标，单位
+// 米；amount = meta.detail（0 = 跳过）。Albedo x (2 * detail)，法线 UDN 混合，roughness += delta。
 void texlibDetail(inout TexlibSample s, sampler2DArray tA, sampler2DArray tN, sampler2DArray tO, vec2 pMetres, float layer, float amount) {
   vec2 u1 = pMetres / TEXLIB_DETAIL_SCALE;
   vec2 gx = dFdx(u1), gy = dFdy(u1);
@@ -1289,8 +1289,8 @@ void texlibDetail(inout TexlibSample s, sampler2DArray tA, sampler2DArray tN, sa
   s.orm.g = clamp(s.orm.g + (o1.g + o2.g - 1.0) * amount, 0.02, 1.0);
 }
 
-// screen-space specular AA on the final (perturbed) normal (Tokuyoshi-Kaplanyan / Filament): widens the lobe where
-// the normal changes faster than the pixel grid can resolve — kills glints on bevels/rivets at distance.
+// 对最终（扰动后）法线的屏幕空间高光抗锯齿（Tokuyoshi-Kaplanyan / Filament）：在法线变化
+// 快于像素网格可分辨处加宽波瓣——消除远处倒角／铆钉上的闪光点。
 float texlibSpecularAA(vec3 n, float roughness) {
   vec3 du = dFdx(n), dv = dFdy(n);
   float kernel = min(2.0 * 0.15 * (dot(du, du) + dot(dv, dv)), 0.2);
@@ -1312,8 +1312,8 @@ float texlibCoverage(float a, vec2 uv, float texSize) {
   vec2 dx = dFdx(uv) * texSize, dy = dFdy(uv) * texSize;
   float lod = 0.5 * log2(max(max(dot(dx, dx), dot(dy, dy)), 1e-8));
   float sharp = clamp((a - 0.5) / max(fwidth(a), 1e-4) + 0.5, 0.0, 1.0);
-  // coverage-preserving: as openings fall below the pixel grid the bars thicken until the grate reads solid
-  // (as real grating does at a distance / grazing angle) instead of breaking into dotted, shimmering holes
+  // 保持覆盖率：当开口小于像素网格时条杆变粗，直到格栅看起来是实心的
+  // （如同真实格栅在远处／掠射角下那样），而不是碎裂成点状闪烁的孔洞
   float far = clamp(a * (1.0 + 1.6 * max(lod, 0.0)), 0.0, 1.0);
   return mix(sharp, far, smoothstep(-0.5, 0.8, lod));
 }
@@ -1321,7 +1321,7 @@ float texlibCoverage(float a, vec2 uv, float texSize) {
 `;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Library construction
+// 库构建
 // ---------------------------------------------------------------------------------------------------------------
 
 export async function createTextureLibrary(renderer, { size = 512 } = {}) {
@@ -1329,14 +1329,14 @@ export async function createTextureLibrary(renderer, { size = 512 } = {}) {
   const L = MATERIALS.length;
   const aniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
 
-  // one array target with three colour attachments (albedo sRGB, normal + orm linear), written in one MRT pass
+  // 一个带三个颜色附件的数组渲染目标（albedo sRGB，normal 与 orm 线性），在一次 MRT 通道中写入
   const out = new THREE.WebGLArrayRenderTarget(size, size, L, {
     count: 3, type: THREE.UnsignedByteType, format: THREE.RGBAFormat, colorSpace: THREE.SRGBColorSpace,
     wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping,
     magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter,
     generateMipmaps: true, anisotropy: aniso, depthBuffer: false, stencilBuffer: false,
   });
-  for (let k = 1; k < 3; k++) {   // three only makes attachment 0 an array texture; swap the others in
+  for (let k = 1; k < 3; k++) {   // three 只会把附件 0 变成数组纹理；把其余附件替换进来
     const t = new THREE.DataArrayTexture(null, size, size, L);
     const t0 = out.texture;
     for (const k2 of ['format', 'type', 'wrapS', 'wrapT', 'magFilter', 'minFilter', 'anisotropy', 'generateMipmaps', 'flipY', 'internalFormat']) t[k2] = t0[k2];
@@ -1353,8 +1353,8 @@ export async function createTextureLibrary(renderer, { size = 512 } = {}) {
   const raw = (fs, uniforms) => new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3, vertexShader: GEN_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false,
   });
-  // one uber-program per material group (the original layers / the marina set): one driver compile + pipeline per
-  // group instead of one per layer, and the two compile in parallel (cold start matters) while each stays small
+  // 每个材质组一个超级程序（原始层 / 码头系列）：每组一次驱动编译 + 一条管线，
+  // 而不是每层各一次；两者并行编译（冷启动很关键），同时各自保持较小
   const uniforms = {
     uRes: { value: new THREE.Vector2(size, size) }, uScale: { value: 1 }, uMat: { value: 0 }, uOne: { value: 1 },
     uHRange: { value: new THREE.Vector2() }, uAO: { value: 0.5 },
@@ -1368,7 +1368,7 @@ export async function createTextureLibrary(renderer, { size = 512 } = {}) {
   const scene = new THREE.Scene();
   const quads = progs.map((p) => { const q = new THREE.Mesh(geo, p); q.frustumCulled = false; scene.add(q); return q; });
   const groupOf = new Map(groups.flatMap((list, k) => list.map(([, i]) => [i, k])));
-  await renderer.compileAsync(scene, cam);   // async (and parallel) where KHR_parallel_shader_compile exists
+  await renderer.compileAsync(scene, cam);   // 在支持 KHR_parallel_shader_compile 时异步（且并行）
   const tCompiled = performance.now();
 
   const prevRT = renderer.getRenderTarget();
@@ -1377,7 +1377,7 @@ export async function createTextureLibrary(renderer, { size = 512 } = {}) {
   renderer.autoClear = false;
   renderer.xr.enabled = false;
   renderer.initRenderTarget(out);
-  for (const t of out.textures) t.generateMipmaps = false;   // build the mip chain once, after the last layer
+  for (const t of out.textures) t.generateMipmaps = false;   // 在最后一层之后一次性构建 mip 链
 
   for (let i = 0; i < L; i++) {
     const m = MATERIALS[i];
@@ -1390,7 +1390,7 @@ export async function createTextureLibrary(renderer, { size = 512 } = {}) {
     renderer.setRenderTarget(out, i);
     renderer.render(scene, cam);
   }
-  // wait for the GPU so the reported time is honest (one-pixel readback)
+  // 等待 GPU，使报告的时间真实（单像素回读）
   renderer.readRenderTargetPixels(out, 0, 0, 1, 1, new Uint8Array(4), undefined, 2);
 
   renderer.setRenderTarget(prevRT);

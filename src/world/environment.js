@@ -1,19 +1,19 @@
-// INKWAVE — Environment: everything outside the playable deck.
-// Sky dome (gradient + stylized clouds + sun), sun/hemisphere lights, PMREM env map from the sky, stylized animated sea,
-// pier pilings + dock details hugging the deck, and far scenery (skyline, port cranes, lighthouse, islands, bridge,
-// ferris wheel, sailboats, buoys, gulls). All far scenery fades into the sky with a sky-matched aerial haze.
+// TIDEMARK — 环境：可游玩甲板之外的一切。
+// 天空穹顶（渐变 + 风格化云 + 太阳）、太阳/半球光、从天空生成的 PMREM 环境贴图、风格化动态海面、
+// 贴着甲板的码头木桩 + 码头细节，以及远景（天际线、港口起重机、灯塔、岛屿、大桥、
+// 摩天轮、帆船、浮标、海鸥）。所有远景都以与天空匹配的空中雾化融入天空。
 //
 // const env = new Environment(renderer, scene, { bounds, theme: 'day'|'sunset'|'golden', shadowSize, footprint })
-//   footprint (optional): array of {minX,maxX,minZ,maxZ} rects = the deck slab's XZ outline (default [bounds]).
-//   Used for pilings, water foam, under-deck shading and the analytic deck shadow on the water.
-//   setTheme(name) switches light/sky/sea in place; rebuildForArena(bounds, footprint) follows a stage change.
+//   footprint（可选）：{minX,maxX,minZ,maxZ} 矩形数组 = 甲板平板的 XZ 轮廓（默认为 [bounds]）。
+//   用于木桩、水面泡沫、甲板下阴影以及水面上的解析甲板阴影。
+//   setTheme(name) 就地切换光照/天空/海面；rebuildForArena(bounds, footprint) 跟随关卡切换。
 //
-// Marina water mode (stage property — Halyard, by day or at dusk; each theme supplies its look in THEMES[*].marina):
-// level-derived hull / floating-slab sets (no sea inside hulls, deep shade under the decks), calm sheltered basin,
-// wall-bounced ripples, froth wherever something stands in the water (analytic for hulls, triangle ∩ water-plane
-// contours of the stage props for piles / fenders / boats), waterline strips on the faces (reflected-sun caustics +
-// hull wet band), a planar reflection of the stage (Environment._renderReflection, quality-scaled) and a baked
-// far-reflection cube for the distant land. The other stages keep the original open-sea shader untouched.
+// 码头水域模式（关卡属性 — Halyard，白天或黄昏；每个主题在 THEMES[*].marina 中提供其外观）：
+// 由关卡推导的船体 / 浮板集合（船体内部无海面，甲板下方为深阴影）、平静的避风港湾、
+// 墙壁反射的波纹、水中物体周围的泡沫（船体用解析计算，三角面 ∩ 水面的
+// 关卡道具轮廓用于木桩 / 护舷 / 船只）、表面上的水线带（反射阳光的焦散 +
+// 船体湿带）、关卡的平面反射（Environment._renderReflection，随画质缩放）以及烘焙的
+// 远景反射立方体贴图。其他关卡保持原有开阔海面着色器不变。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PLAYER } from '../config.js';
@@ -21,12 +21,12 @@ import { G } from '../core/ctx.js';
 
 const WATER_Y = PLAYER.waterY; // -1.6
 const DEG = Math.PI / 180;
-const MAX_RECTS = 24;   // deck slabs (Halyard has 16: every pier/quay slab of both halves)
-const MAX_WET = 12;     // marina: solids piercing the surface (hulls) or sunk below it
-const HEMI_FLOOR = 0.38; // = the sky-fill floor main.js applies after construction
+const MAX_RECTS = 24;   // 甲板平板（Halyard 有 16 块：两半场每块码头/岸壁板）
+const MAX_WET = 12;     // 码头模式：穿透水面（船体）或沉于水面以下的实心体
+const HEMI_FLOOR = 0.38; // = main.js 在构建后应用的天空补光下限
 
 // ---------------------------------------------------------------------------------------------------------------
-// Themes (colours are sRGB hex; converted to linear once)
+// 主题（颜色为 sRGB 十六进制；一次性转换为线性空间）
 // ---------------------------------------------------------------------------------------------------------------
 const THEMES = {
   day: {
@@ -61,12 +61,12 @@ const THEMES = {
     fog: [60, 1300],
     night: 1,
     grade: { uSat: 1.05, uVib: 0.1, uContrast: 1.08, uLift: 0.0, uVignette: 0.26, uShadowTint: [0.95, 0.96, 1.07], uHighTint: [1.04, 1.0, 0.95] },
-    // marina stages at dusk (Halyard): ink-blue channels, near-black under the decks, orange caustics off the low sun
+    // 黄昏时的码头关卡（Halyard）：墨蓝色水道、甲板下近乎全黑、低角度阳光产生的橙色焦散
     marina: { channel: '#132140', shade: '#04060d', calm: 0.55, lap: 1.0, caustic: 1.7, wet: 0.55 },
   },
-  // Halyard Marina: late afternoon. Warm low sun from the west (−X, over the islands) side-lights both lanes the same way
-  // (fair to both teams: nobody spawns facing it), cool sky fill in the long shadows, warm haze, and the sheltered
-  // harbour water of the `marina` block (planar reflections, hull contact foam, caustics, under-deck shade).
+  // Halyard 码头：傍晚。西侧（−X，岛屿上方）温暖的低角度阳光以相同方式侧照两条赛道
+  // （对双方公平：无人出生时正对它）、长阴影中的冷色天空补光、暖色薄雾，以及
+  // `marina` 方块的港湾水域（平面反射、船体接触泡沫、焦散、甲板下阴影）。
   golden: {
     sunAz: 194, sunEl: 28,
     sunColor: '#ffd9ae', sunIntensity: 3.35,
@@ -84,12 +84,12 @@ const THEMES = {
     shafts: 1,
     grade: { uSat: 1.05, uVib: 0.12, uContrast: 1.08, uLift: 0.0, uVignette: 0.22, uShadowTint: [0.94, 0.98, 1.07], uHighTint: [1.06, 1.0, 0.925] },
     marina: {
-      channel: '#0d3a37',   // water colour hugging hulls / quay faces (bottle green, darker)
-      shade: '#06110f',     // water under the floating decks
-      calm: 0.55,           // wave-normal strength inside the arena's sheltered channels
-      lap: 1.0,             // wall-reflected ripple strength
-      caustic: 2.2,         // reflected-sun caustics on sunlit faces just above the water (1 = physical estimate)
-      wet: 0.55,            // wet-band darkening on hulls at the waterline
+      channel: '#0d3a37',   // 贴近船体 / 岸壁面的水色（深瓶绿色，更深）
+      shade: '#06110f',     // 浮板下方的水色
+      calm: 0.55,           // 场地内避风水道的波浪法线强度
+      lap: 1.0,             // 墙壁反射波纹强度
+      caustic: 2.2,         // 紧邻水面上方受阳光照射的面上的反射日光焦散（1 = 物理估算值）
+      wet: 0.55,            // 水线处船体湿带的变暗程度
     },
   },
 };
@@ -110,10 +110,10 @@ float vnoise3(vec3 p){ vec3 i = floor(p), f = fract(p); vec3 u = f*f*(3.0-2.0*f)
   return mix(mix(mix(a,b,u.x), mix(c,d,u.x), u.y), mix(mix(e,f1,u.x), mix(g,h,u.x), u.y), u.z); }
 float fbm2(vec2 p){ float s = 0.0, a = 0.5; mat2 m = mat2(1.6, 1.2, -1.2, 1.6);
   for (int i = 0; i < 5; i++){ s += a * vnoise2(p); p = m * p + 3.7; a *= 0.5; } return s / 0.96875; }
-// Round cumulus lobes: nearest jittered feature point; x = 1 - (d/r)^2 (>0 inside a puff), yz = offset from its centre.
+// 圆形积云瓣：最近的抖动特征点；x = 1 - (d/r)^2（云团内部 > 0），yz = 相对其中心的偏移。
 vec3 lobes(vec2 p, float period){
   vec2 i = floor(p), f = fract(p);
-  // smooth (soft-min) blend of neighbouring lobes → no Voronoi seams; creases between puffs stay soft
+  // 相邻云瓣的平滑（soft-min）混合 → 无 Voronoi 接缝；云团之间的褶皱保持柔和
   float acc = 0.0; vec2 ob = vec2(0.0);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
     vec2 g = vec2(float(x), float(y));
@@ -132,7 +132,7 @@ float fbm3(vec3 p){ float s = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++){ s += a * vnoise3(p); p = p * 2.02 + vec3(1.7, 9.2, 4.1); a *= 0.5; } return s / 0.96875; }
 `;
 
-// Shared sky gradient + aerial haze (used by sky, sea and all far scenery so everything melts into the same horizon).
+// 共享的天空渐变 + 空中雾化（天空、海面和所有远景共用，使一切融入同一地平线）。
 const GLSL_SKY_COMMON = /* glsl */`
 uniform float uTime;
 uniform vec3 uSunDir;
@@ -142,8 +142,8 @@ uniform vec3 uHorizon;
 uniform vec3 uGround;
 uniform vec3 uHorizonGlow;
 uniform vec3 uGlowColor;
-uniform vec4 uGlowParams;   // x tight power, y tight strength, z horizon band sharpness, w wide strength
-uniform vec4 uHaze;         // x density (1/m), y max, z height falloff (m)
+uniform vec4 uGlowParams;   // x 紧聚幂次、y 紧聚强度、z 地平带锐度、w 宽域强度
+uniform vec4 uHaze;         // x 密度（1/m）、y 最大值、z 高度衰减（m）
 uniform float uNight;
 
 vec3 skyGradient(vec3 d) {
@@ -164,8 +164,8 @@ vec3 skyGradient(vec3 d) {
 }
 vec3 hazeColor(vec3 d) {
   vec3 h = skyGradient(normalize(vec3(d.x, clamp(d.y, 0.0, 1.0) * 0.3, d.z)));
-  h = mix(h, uSkyMid * 1.08 + uHorizon * 0.12, 0.22);   // aerial perspective: distant land turns bluer
-  // looking down through the haze you see scattered ambient, not the glowing horizon band
+  h = mix(h, uSkyMid * 1.08 + uHorizon * 0.12, 0.22);   // 空气透视：远处陆地偏蓝
+  // 透过雾霭向下看，看到的是散射的环境光，而非发光的地平线带
   return mix(h, uGround * 1.15 + uSkyMid * 0.25, smoothstep(-0.02, -0.45, d.y) * 0.75);
 }
 vec3 applyHaze(vec3 col, vec3 wp) {
@@ -178,11 +178,11 @@ vec3 applyHaze(vec3 col, vec3 wp) {
 }
 `;
 
-// ---- baked volumetric cumulus -------------------------------------------------------------------------------------
-// One texel = one sky direction (u = azimuth, v = sin(elevation)^(1/1.6), dense near the horizon). Each texel
-// ray-marches a field of cumulus heaps (1.1–3 km altitude, out to 55 km) with a short light march toward the sun
-// (self-shadowed bellies, lit cauliflower tops, forward-scattered silver lining) and aerial perspective, and stores
-// premultiplied radiance + opacity. Re-baked on theme change (sun/sky colours); per frame the sky is one texture fetch.
+// ---- 烘焙体积积云 -------------------------------------------------------------------------------------
+// 一个纹素 = 一个天空方向（u = 方位角，v = sin(仰角)^(1/1.6)，地平线附近更密）。每个纹素
+// 对积云堆场（高度 1.1–3 km，延伸至 55 km）进行光线步进，并向太阳方向做短步长光照步进
+// （自阴影的云底、受光的花椰菜状云顶、前向散射的银边）以及空气透视，并存储
+// 预乘辐射亮度 + 不透明度。主题变化（太阳/天空颜色）时重新烘焙；每帧天空只需一次纹理采样。
 const CLOUD_W = 2048, CLOUD_H = 640;
 const CLOUD_BAKE_FRAG = /* glsl */`
 ${GLSL_SKY_COMMON}
@@ -205,15 +205,15 @@ float gn3(vec3 p) {
   return mix(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), mix(mix(e, g, u.x), mix(h, k, u.x), u.y), u.z);
 }
 const float HB = 1150.0, CELL = 2700.0, RMAX = 55000.0, TOPMAX = 3300.0;
-// signed distance (m) to the cumulus field: flattened-base ellipsoid heaps per cell, smooth-merged, then eroded into
-// cauliflower lobes by billowy noise that grows toward the tops. hf = height fraction inside the nearest heap.
+// 到积云场的有符号距离（米）：每个网格内是底部压扁的椭球堆，平滑合并，再被侵蚀成
+// 花椰菜状云瓣，侵蚀由朝顶部增强的翻涌噪声驱动。hf = 最近云堆内部的高度比例。
 float smin2(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 float ellip(vec3 p, vec2 c, float cy, float r, float ht, float flt) {
   vec3 q = vec3((p.x - c.x) / r, (p.y - cy) / ht, (p.z - c.y) / r);
   q.y = q.y < 0.0 ? q.y * flt : q.y;
   return (length(q) - 1.0) * min(r, ht);
 }
-// cumulus: a wide low base heap with up to two bubbling turrets on top, smooth-merged across neighbouring cells
+// 积云：宽而低的基础云堆，顶部最多有两个翻涌的塔状结构，跨相邻网格平滑合并
 float cloudSD(vec3 p, out float hf) {
   vec2 c = floor(p.xz / CELL);
   float sd = 1e5; hf = 0.0; float best = 1e5;
@@ -249,7 +249,7 @@ float cloudDens(vec3 p, out float hf, out float sdo) {
   sdo = sd;
   if (sd > 520.0) return 0.0;
   vec3 w = p / 520.0 + vec3(uSeed * 3.1, 0.0, 0.0);
-  float b = 1.0 - abs(gn3(w)) * 1.9;                          // billows
+  float b = 1.0 - abs(gn3(w)) * 1.9;                          // 翻涌云团
   b += 0.5 * (1.0 - abs(gn3(w * 2.3 + 11.7)) * 1.9);
   float fine = gn3(w * 5.1 + 3.3);
   sd += (0.55 - b * 0.45) * mix(310.0, 430.0, hf) + fine * 22.0;
@@ -278,10 +278,10 @@ void main() {
         vec3 p = d * t;
         float hf, sdv;
         float den = cloudDens(p, hf, sdv);
-        if (den <= 0.002) { t += clamp(sdv * 0.6, dt, 900.0); continue; }   // sphere-trace the empty space
+        if (den <= 0.002) { t += clamp(sdv * 0.6, dt, 900.0); continue; }   // 对空白空间做球体追踪
         {
           if (tHit < 0.0) tHit = t;
-          // light march toward the sun (self-shadowing)
+          // 朝太阳的光线步进（自阴影）
           float od = 0.0, ls = 45.0; vec3 lp = p;
           for (int k = 0; k < 6; k++) { lp += uSunDir * ls; float hk, sk; od += cloudDens(lp, hk, sk) * ls; ls *= 1.9; }
           float Tl = exp(-od * 0.0105);
@@ -297,11 +297,11 @@ void main() {
         t += dt;
       }
       if (tHit > 0.0) {
-        // aerial perspective: far heaps melt into the horizon haze
+        // 空气透视：远处的云堆融入地平线雾霭
         float f = 1.0 - exp(-tHit / 26000.0);
         vec3 hz = hazeColor(d);
         L = mix(L, (1.0 - T) * hz, clamp(f * 0.9, 0.0, 0.92));
-        // fade the far edge of the field so there is no hard cut-off line
+        // 淡出场域远端边缘，避免生硬的截断线
         float edge = smoothstep(RMAX, RMAX * 0.7, tHit);
         L *= edge; T = mix(1.0, T, edge);
       }
@@ -327,7 +327,7 @@ uniform vec3 uSunDisk;
 uniform float uSunCos;
 uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
-uniform vec4 uCloudParams;   // x overhead coverage, y horizon bank amount, z drift speed, w bank height
+uniform vec4 uCloudParams;   // x 头顶覆盖度、y 地平云堤量、z 漂移速度、w 云堤高度
 uniform sampler2D uCloudTex;
 varying vec3 vDir;
 
@@ -338,7 +338,7 @@ void main() {
   float cloudA = 0.0;
   vec2 sunH = normalize(uSunDir.xz + vec2(1e-4));
 
-  // ---- baked volumetric cumulus (slow drift = rotation of the whole field) ----
+  // ---- 烘焙体积积云（缓慢漂移 = 整个场旋转） ----
   {
     float u = atan(d.z, d.x) / 6.28318531 + 0.5 + uTime * 0.00035 * uCloudParams.z;
     float v = pow(clamp(d.y, 0.0, 1.0), 1.0 / 1.6);
@@ -347,7 +347,7 @@ void main() {
     col = col * (1.0 - cl.a) + cl.rgb;
     cloudA = cl.a;
   }
-  // ---- high cirrus veil: faint, streaky, far above the cumulus ----
+  // ---- 高空卷云纱：微弱、呈条纹状、位于积云之上很高处 ----
   if (d.y > 0.02) {
     vec2 cp = d.xz / (d.y + 0.08) * 0.9 + vec2(uTime * 0.004, uTime * 0.0015) * uCloudParams.z;
     vec2 cs = vec2(cp.x * 0.35 + cp.y * 0.9, cp.y * 0.35 - cp.x * 0.9);
@@ -356,8 +356,8 @@ void main() {
     col = mix(col, uCloudLit * 0.95 + uGlowColor * 0.1, ci);
   }
 #if defined(SKY_SHAFTS) && !defined(ENV_PASS)
-  // crepuscular rays: walk from this direction toward the sun across the baked cloud layer — clear paths glow, paths
-  // behind a heap fall into its shade, so shafts fan out from the sun between the clouds
+  // 云隙光：沿此方向朝太阳穿过烘焙云层步进——通透的路径发光，处于
+  // 云堆背后的路径落入其阴影，于是光柱从云隙间向太阳四周呈扇形展开
   {
     float sdo = dot(d, uSunDir);
     if (sdo > 0.35 && d.y > -0.05) {
@@ -378,13 +378,13 @@ void main() {
 #endif
 
 #ifndef ENV_PASS
-  // ---- sun disk + tight halo (HDR → blooms) ----
+  // ---- 太阳圆盘 + 紧致光晕（HDR → 泛光） ----
   float aa = 0.00012;
   float disk = smoothstep(uSunCos - aa, uSunCos + aa, sd);
   col += uSunDisk * disk * (1.0 - cloudA * 0.94);
   col += uSunDisk * 0.02 * pow(max(sd, 0.0), 1400.0) * (1.0 - cloudA * 0.6);
 #else
-  // env map: soft sun lobe only (a tiny HDR disk would sparkle in rough mips)
+  // 环境贴图：仅柔和太阳瓣（微小的 HDR 圆盘会在粗糙 mip 层级中闪烁）
   col += uGlowColor * pow(max(sd, 0.0), 64.0) * 1.2;
   col *= 0.72;
 #endif
@@ -414,8 +414,8 @@ float sdDeck(vec2 p) {
 #ifdef MARINA
 uniform vec4 uWet[${MAX_WET}];
 uniform int uWetCount;
-uniform vec4 uArena;        // arena bounds (minX, minZ, maxX, maxZ): the harbour basin around it is sheltered
-float basinK(vec2 p) { return smoothstep(60.0, 210.0, sdRect(p, uArena)); }   // 0 in the basin → 1 open sea
+uniform vec4 uArena;        // 竞技场边界（minX、minZ、maxX、maxZ）：其周围的港湾水域受到遮蔽
+float basinK(vec2 p) { return smoothstep(60.0, 210.0, sdRect(p, uArena)); }   // 港湾内为 0 → 外海为 1
 float sdWet(vec2 p) {
   float d = 1e5;
   for (int i = 0; i < ${MAX_WET}; i++) { if (i >= uWetCount) break; d = min(d, sdRect(p, uWet[i])); }
@@ -425,7 +425,7 @@ float sdWet(vec2 p) {
 `;
 
 const GLSL_SWELL = /* glsl */`
-// long gentle swell; returns height (unit amplitude) and writes gradient
+// 长而平缓的涌浪；返回高度（单位振幅）并写入梯度
 float swell(vec2 p, float t, out vec2 g) {
   float h = 0.0; g = vec2(0.0);
   vec2 k; float ph;
@@ -437,26 +437,26 @@ float swell(vec2 p, float t, out vec2 g) {
 float swellAmp(float dDeck) { return mix(0.035, 0.16, smoothstep(3.0, 70.0, dDeck)); }
 `;
 
-// Marina water (theme.marina — Halyard): sheltered harbour water in narrow channels between floating piers and hulls.
-//   • uWet (hulls, anything piercing the surface): never any sea inside; a lapping froth line hugs their sides
-//   • uRects (floating slabs): the water carries on underneath in deep shade — no sky showing through the gap
-//   • calm, glassy channels: wave normals damped near the faces, plus ripples bounced back off every face
-//   • planar reflection of the real scene (uReflTex, Environment._renderReflection) over the analytic sky + baked
-//     clouds; reflected geometry occludes the sun glints
-//   • colour: open harbour teal → darker bottle green hugging the faces
+// 码头水域（theme.marina — Halyard）：浮码头与船体之间狭窄水道中的避风港湾水。
+//   • uWet（船体、任何穿透水面的物体）：内部永无海面；拍打的白沫线紧贴其侧面
+//   • uRects（浮板）：水在下方以深阴影延续 — 缝隙中不会透出天空
+//   • 平静如镜的水道：靠近表面处波浪法线被抑制，并叠加每个面反射回来的波纹
+//   • 真实场景的平面反射（uReflTex、Environment._renderReflection），叠加在解析天空 + 烘焙
+//     云之上；反射的几何体会遮挡太阳反光
+//   • 颜色：开阔港湾的青绿色 → 贴近表面处的深瓶绿色
 const GLSL_SEA_MARINA = /* glsl */`
 ${GLSL_NOISE}
 uniform sampler2D uReflTex;
 uniform mat4 uReflMat;
 uniform float uReflOn;
-uniform samplerCube uFarCube;   // far scenery (hills, city, port, bridge) baked from the arena centre, alpha = coverage
+uniform samplerCube uFarCube;   // 远景（山丘、城市、港口、大桥）从竞技场中心烘焙，alpha = 覆盖度
 uniform float uFarOn;
 uniform sampler2D uCloudTex;
 uniform vec4 uCloudParams;
 uniform vec3 uChannelCol;
 uniform vec3 uShadeCol;
-uniform vec4 uMarinaK;     // x calm (wave-normal scale hugging faces), y face-ripple strength, z reflection distortion (m)
-// distance (m) + outward unit gradient to a rect / the nearest rect of a set
+uniform vec4 uMarinaK;     // x 平静度（贴合面处的波法线缩放）、y 面波纹强度、z 反射畸变（m）
+// 到矩形 / 一组矩形中最近矩形距离（米）+ 向外单位梯度
 vec3 sdRectG(vec2 p, vec4 r) {
   vec2 c = (r.xy + r.zw) * 0.5, h = (r.zw - r.xy) * 0.5;
   vec2 d = p - c;
@@ -490,15 +490,15 @@ void main() {
   vec2 p = P.xz;
   float detail = 1.0 - smoothstep(35.0, 380.0, dist);
 
-  // the per-rect work only matters near the stage: past 24 m from the arena every face is out of reach
+  // 逐矩形计算只在舞台附近有意义：距场地超过 24 m 后所有面都够不到
   float dA = sdRect(p, uArena);
   vec3 gw = vec3(dA, 0.0, 1.0), gd = gw;
   if (dA < 24.0) {
     gw = sdWetG(p);
-    if (gw.x < -0.03) discard;                     // inside a hull / over a sunken floor: no sea
+    if (gw.x < -0.03) discard;                     // 船体内部 / 沉没地板之上：没有海面
     gd = sdDeckG(p);
   }
-  vec3 gs = gd.x < gw.x ? gd : gw;                 // nearest face: distance + outward normal
+  vec3 gs = gd.x < gw.x ? gd : gw;                 // 最近面：距离 + 外法线
   float dS = gs.x;
   float shelter = smoothstep(0.3, 9.0, max(dS, 0.0));
 
@@ -510,9 +510,9 @@ void main() {
   vec2 g = (w3.xy - 0.5) * 0.9 + ((w1.xy - 0.5) * 0.85 + (w2.xy - 0.5) * 0.55) * mix(0.3, 1.0, detail);
   float basin = smoothstep(60.0, 210.0, dA);   // = basinK(p)
   g *= uWaveStrength * 0.42 * mix(uMarinaK.x, 1.0, shelter) * mix(0.62, 1.0, basin);
-  // fine cat's-paw ripples close to the camera are not damped: glassy, never dead flat
+  // 靠近相机的细碎风纹不被衰减：保持玻璃般质感，绝不呆板平整
   g += (w4.xy - 0.5) * 0.45 * nearF * uWaveStrength * 0.42 * 0.85;
-  // ripples bounced off the faces: crests parallel to the nearest face, running outward, gone within ~3 m
+  // 从面反弹的涟漪：波峰平行于最近的面、向外传播，约 3 m 内消失
   float along = dot(p, vec2(-gs.z, gs.y));
   float ph1 = dS * 4.4 - uTime * 1.8 + sin(along * 0.62 + uTime * 0.55) * 0.9 + w2.z * 3.0;
   float ph2 = dS * 7.1 - uTime * 2.6 + sin(along * 1.25 - uTime * 0.45) * 0.8 + w1.z * 2.2;
@@ -527,7 +527,7 @@ void main() {
   float inField = step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
   float dObj = mix(uMarinaK.w, texture2D(uFoamTex, clamp(fuv, 0.0, 1.0)).r * uMarinaK.w, inField);
 
-  // light: the shadow map (it covers every slab and hull here); no sky / sun under the floating slabs
+  // 光照：阴影贴图（覆盖此处每块板和船体）；漂浮板下方没有天空 / 太阳光
   float shadow = getShadowMask();
   float under = smoothstep(0.0, -0.8, gd.x);
   float skyVis = mix(0.55, 1.0, smoothstep(-0.2, 3.0, dS)) * (1.0 - 0.9 * under);
@@ -538,7 +538,7 @@ void main() {
   float NdL = max(dot(N, uSunDir), 0.0);
   vec3 lit = body * (uSeaAmbient * skyVis + uSunLight * (0.35 + 0.65 * NdL) * shadow * 0.5);
 
-  // reflection: sky + clouds, then the planar reflection of everything standing above the water
+  // 反射：天空 + 云，然后是水面上所有物体的平面反射
   vec3 R = reflect(-V, N);
   R.y = abs(R.y);
   vec3 refl = skyRefl(R);
@@ -556,7 +556,7 @@ void main() {
     vec2 ruv = rp.xy / max(rp.w, 1e-4);
     float lod = clamp(log2(1.0 + dist * 0.035) + length(gRip) * 5.0, 0.0, 4.5);
     vec4 rc = textureLod(uReflTex, clamp(ruv, 0.001, 0.999), lod);
-    float ra = clamp(rc.a, 0.0, 1.0);   // coverage: anything additive in the mirror must never push it past 1
+    float ra = clamp(rc.a, 0.0, 1.0);   // 覆盖度：镜面中的任何叠加内容都不得使其超过 1
     refl = refl * (1.0 - ra) + rc.rgb;
     occl = max(occl, ra);
   }
@@ -565,17 +565,17 @@ void main() {
   vec3 col = mix(lit, refl, fres);
   col = mix(col, uShadeCol * (uSeaAmbient + 0.02), under * 0.85);
 
-  // sun glints (blocked by shadows and by anything reflected in front of the sky)
+  // 太阳闪光（会被阴影以及挡在天空前的反射物遮挡）
   float rs = clamp(dot(R, uSunDir), 0.0, 1.0);
   float spec = pow(rs, 1600.0) * 9.0 + pow(rs, 200.0) * 0.38 + pow(rs, 24.0) * 0.04;
   col += uSunLight * spec * uSunSpec * shadow * (1.0 - under) * (1.0 - occl);
 
-  // foam — calm harbour water: a thin, broken froth line where the water laps a hull or anything standing in it (the
-  // contour field: piles, fenders, moored boats), a few drifting clumps, faint rings pushed off by the lapping
-  float dC = min(gw.x, dObj);                       // nearest thing standing in the water
+  // 泡沫——平静的港湾水面：水拍打船体或任何立于水中的物体处有一条细而断续的泡沫线（由
+  // 轮廓场描述：桩柱、护舷、系泊船只），几团漂浮泡沫，拍打推开的微弱圆环
+  float dC = min(gw.x, dObj);                       // 水中最近的物体
   if (dC < 1.2) {
     float fn = w2.z * 0.6 + w1.z * 0.4;
-    // non-repeating value noise (the wave texture tiles every ~1 m at froth scale)
+    // 非重复值噪声（波浪纹理在泡沫尺度上每 ~1 m 平铺一次）
     float nA = vnoise2(p * 3.3 + uTime * vec2(0.13, -0.09));
     float nB = vnoise2(p * 0.8 + vec2(17.0, 3.0) - uTime * vec2(0.05, 0.03));
     float froth = nA * 0.55 + nB * 0.45;
@@ -672,27 +672,27 @@ void main() {
   float crest = (w1.z * 0.9 + w2.z * 0.5 + w3.z * 0.9) / 2.3;
 
   float dEdge = sdDeck(p);
-  // the sea never shows through inside the arena footprint (e.g. dry-dock trenches below sea level)
+  // 场地范围内海水永不透出（例如低于海平面的干船坞沟槽）
   if (dEdge < -0.05) discard;
   vec2 fuv = (p - uFoamRect.xy) * uFoamRect.zw;
   float inField = step(0.0, fuv.x) * step(fuv.x, 1.0) * step(0.0, fuv.y) * step(fuv.y, 1.0);
   float dObj = mix(8.0, texture2D(uFoamTex, clamp(fuv, 0.0, 1.0)).r * 8.0, inField);
 
-  // shadows: real shadow map (deck, walls, boats) + analytic deck-slab shadow as a fallback outside the shadow camera
+  // 阴影：真实阴影贴图（甲板、墙、船）+ 阴影相机范围外作为回退的解析甲板板阴影
   float sm = getShadowMask();
   vec2 q = p + uSunDir.xz * ((-0.6 - P.y) / max(uSunDir.y, 0.06));
   float ash = smoothstep(-0.2, 0.45, sdDeck(q));
   float shadow = min(sm, ash);
   float under = smoothstep(0.3, -2.4, dEdge);
 
-  // body colour: turquoise shallows near the pier, deep blue further out; crests catch light
+  // 水体颜色：码头附近的青绿浅水，更远处深蓝；波峰捕捉光线
   float shallow = smoothstep(8.0, 0.5, dEdge) * (0.7 + 0.6 * (w3.z - 0.5));
   vec3 body = mix(uSeaDeep, uSeaShallow, clamp(shallow, 0.0, 1.0) * 0.6);
   body += uSeaCrest * smoothstep(0.55, 0.95, crest) * (0.3 + 0.7 * shadow) * 0.4 * mix(0.25, 1.0, detail);
   float NdL = max(dot(N, uSunDir), 0.0);
   vec3 lit = body * (uSeaAmbient + uSunLight * (0.4 + 0.6 * NdL) * shadow * 0.55);
 
-  // reflection of the sky
+  // 天空的反射
   vec3 R = reflect(-V, N);
   R.y = abs(R.y);
   vec3 refl = skyGradient(normalize(R + vec3(0.0, 0.015, 0.0)));
@@ -702,12 +702,12 @@ void main() {
   vec3 col = mix(lit, refl, fres * mix(1.0, 0.45, under));
   col *= mix(1.0, 0.2, under);
 
-  // sun glint: broad sheen + tight sparkles from the fine normals
+  // 太阳反光：宽广的光泽 + 由细节法线产生的细密闪耀
   float rs = clamp(dot(R, uSunDir), 0.0, 1.0);
   float spec = pow(rs, 1600.0) * 9.0 + pow(rs, 200.0) * 0.38 + pow(rs, 24.0) * 0.04;
   col += uSunLight * spec * uSunSpec * shadow * (1.0 - under);
 
-  // foam: lapping band along the deck edge, rings around pilings / boats / buoys
+  // 泡沫：沿甲板边缘的拍打带，桩柱 / 船 / 浮标周围的圆环
   float fn = w2.z * 0.6 + w1.z * 0.4;
   float edgeF = smoothstep(0.75, 0.0, dEdge + (fn - 0.5) * 0.9) * smoothstep(-1.0, -0.2, dEdge);
   float lapPhase = fract(dEdge * 0.7 - uTime * 0.3);
@@ -727,7 +727,7 @@ void main() {
 #endif
 `;
 
-// ---- scenery material patch (MeshStandardMaterial + sky haze + optional windows / waterline / gull flap) ----
+// ---- 景物材质补丁（MeshStandardMaterial + 天空雾化 + 可选窗户 / 水线 / 海鸥振翅） ----
 const HZ_VERT_DECL = /* glsl */`
 uniform float uTime;
 attribute float glow;
@@ -788,12 +788,12 @@ varying vec3 vHzNormal;
 varying float vHzSeed;
 float hzWin = 0.0;
 float hzLit = 0.0;
-vec3 hzEmit = vec3(0.0);   // night lights: added after the haze so they punch through it (and bloom)
+vec3 hzEmit = vec3(0.0);   // 夜间灯光：在雾霭之后叠加，使其穿透雾霭（并泛光）
 `;
 const HZ_FRAG_COLOR = /* glsl */`
 #ifdef HZ_CITY
 {
-  // facade styles (vBld.x): 0 solid, 1 punched windows w/ mullion, 2 ribbon bands, 3 curtain wall, 4 vertical piers, 5 bands only (round towers)
+  // 立面样式（vBld.x）：0 实心，1 带竖梃的穿孔窗，2 横向条带窗，3 幕墙，4 竖向壁柱，5 仅条带（圆塔）
   vec3 wn = normalize(vHzNormal);
   float style = floor(vBld.x + 0.5);
   float seed = vBld.y;
@@ -829,15 +829,15 @@ const HZ_FRAG_COLOR = /* glsl */`
       avg = 0.54;
     }
     glass = mix(glass * (1.0 - mull), avg, far);
-    // ground-floor storefront band, and no glass right at the roofline
+    // 一层的店面带，屋脊线处没有玻璃
     glass = mix(glass, 0.75 * smoothstep(0.5, 0.9, v), 1.0 - smoothstep(3.6, 4.2, v));
     float r = hash12(id + seed * 113.0);
-    vec3 gcol = mix(vec3(0.11, 0.16, 0.23), vec3(0.2, 0.27, 0.33), r);                 // blinds / interiors vary per window
+    vec3 gcol = mix(vec3(0.11, 0.16, 0.23), vec3(0.2, 0.27, 0.33), r);                 // 百叶窗 / 室内因窗而异
     if (style > 2.5 && style < 3.5) gcol = mix(vec3(0.24, 0.37, 0.47), vec3(0.34, 0.47, 0.55), r * 0.7) * mix(0.9, 1.08, fract(seed * 7.1));
     gcol = mix(gcol, vec3(0.22, 0.29, 0.36), far);
     diffuseColor.rgb = mix(diffuseColor.rgb, gcol, glass);
     diffuseColor.rgb *= 1.0 - mull * 0.3 * (1.0 - far);
-    // floor-line grooves on the solid parts
+    // 实心部分的楼层线凹槽
     diffuseColor.rgb *= 1.0 - 0.07 * aaLine(f.y, 0.025, fw.y) * (1.0 - glass) * (1.0 - far);
     hzWin = glass;
     float lit = step(r, style > 2.5 && style < 3.5 ? 0.34 : 0.44);
@@ -849,8 +849,8 @@ const HZ_FRAG_COLOR = /* glsl */`
 #endif
 #ifdef HZ_TERRAIN
 {
-  // stylised hills: meadow grass on gentle slopes, clumpy woodland canopy, warm dry meadows on the tops, layered rock on
-  // steep faces, a sand + wet-sand beach line at the shore; vGlow carries baked fold AO
+  // 风格化山丘：缓坡上的草甸、成簇的林冠、山顶温暖的干草甸、陡峭面上
+  // 层状岩石，岸边的沙子 + 湿沙海滩线；vGlow 携带烘焙的褶皱 AO
   vec3 wn = normalize(vHzNormal);
   float hgt = vHzWorld.y - ${WATER_Y.toFixed(3)};
   vec2 tp = vHzWorld.xz;
@@ -918,7 +918,7 @@ const HZ_FRAG_HAZE = /* glsl */`
 #include <opaque_fragment>
 #ifdef HZ_CITY
 {
-  // glass reflects the sky gradient (grazing angles → mirror-bright), so towers pick up the sky's colours
+  // 玻璃反射天空渐变（掠射角 → 镜面般明亮），因此塔楼会映出天空的颜色
   vec3 wn2 = normalize(vHzNormal);
   vec3 V = normalize(vHzWorld - cameraPosition);
   vec3 Rr = reflect(V, wn2);
@@ -930,18 +930,18 @@ const HZ_FRAG_HAZE = /* glsl */`
 gl_FragColor.rgb = applyHaze(gl_FragColor.rgb, vHzWorld) + hzEmit * exp(-length(vHzWorld - cameraPosition) * uHaze.x * 0.35);
 `;
 
-// ---- marina waterline strips -------------------------------------------------------------------------------------
-// Thin quads 1.2 cm proud of every level face that stands in / just over the water (slab fascias, hull sides, slab
-// undersides). One pass does two things with blend (ONE, SRC_ALPHA) → out = src.rgb + dst * src.a:
-//   rgb = reflected-sun caustics: the moving filament network at the water spot whose mirror-reflected sunlight lands on
-//         this point (looked up in the shadow map there — no light from shaded water), weighted by how squarely the
-//         face meets that reflected light, softened with height; tinted by the face albedo
-//   a   = wet band on hulls: darker just above the bobbing waterline, freshest right at the line
+// ---- 码头水线带 -------------------------------------------------------------------------------------
+// 在立于水中 / 刚好高于水面的每个关卡面外 1.2 cm 处的薄四边形（板边、船体侧面、板
+// 底面）。一次绘制用混合 (ONE, SRC_ALPHA) 完成两件事 → out = src.rgb + dst * src.a：
+//   rgb = 反射阳光焦散：水面处移动的丝状网络，其镜面反射的阳光落在
+//         该点上（在那里查询阴影贴图 — 阴影中的水面不产生光），并按该面与
+//         该反射光的正对程度加权，并随高度柔化；由面反照率着色
+//   a   = 船体湿带：在起伏水线上方略高处最深，紧贴水线处最新鲜
 const STRIP_VERT = /* glsl */`
 #include <common>
 #include <shadowmap_pars_vertex>
 uniform vec3 uSunDir;
-attribute vec4 aInfo;        // rgb = face albedo (linear), a = kind (0 slab fascia / underside, 1 hull in the water)
+attribute vec4 aInfo;        // rgb = 面反照率（线性），a = 类型（0 板体檐面 / 底面，1 水中船体）
 varying vec3 vP;
 varying vec3 vPw;
 varying vec3 vN;
@@ -970,13 +970,13 @@ const STRIP_FRAG = /* glsl */`
 uniform float uTime;
 uniform vec3 uSunDir;
 uniform vec3 uSunLight;
-uniform vec4 uStripK;      // x caustic strength, y wet-band darkening
+uniform vec4 uStripK;      // x 焦散强度、y 湿带变暗
 varying vec3 vP;
 varying vec3 vPw;
 varying vec3 vN;
 varying vec4 vInfo;
 vec2 hash22s(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
-// distance to the nearest cell border of a jittered grid whose points wander (F2 − F1): 0 on the borders
+// 到点随机漂移的抖动网格最近单元边界的距离（F2 − F1）：边界上为 0
 float cellEdge(vec2 p, float t) {
   vec2 i = floor(p), f = fract(p);
   float d1 = 8.0, d2 = 8.0;
@@ -989,7 +989,7 @@ float cellEdge(vec2 p, float t) {
   }
   return d2 - d1;
 }
-// focused-light network of a rippled surface (mean ≈ 1)
+// 波纹表面的聚焦光网络（均值 ≈ 1）
 float caustic(vec2 p, float t, float blur) {
   vec2 w = p + 0.3 * vec2(sin(p.y * 1.1 + t * 0.8), sin(p.x * 0.9 - t * 0.7));
   float c1 = 1.0 - smoothstep(0.0, 0.08 + blur, cellEdge(w * 2.2, t * 1.2));
@@ -1002,7 +1002,7 @@ float swellH(vec2 p, float t) {
 void main() {
   vec3 n = normalize(vN);
   float h = vP.y - ${WATER_Y.toFixed(3)};
-  // cosine between the face and the light bouncing up off the water (away from the sun)
+  // 面与从水面反弹向上的光（背离太阳）之间的余弦
   float facing = max(dot(n, vec3(uSunDir.x, -uSunDir.y, uSunDir.z)), 0.0);
   vec3 add = vec3(0.0);
   if (facing > 0.002) {
@@ -1016,7 +1016,7 @@ void main() {
   }
   float mul = 1.0;
   if (vInfo.a > 0.5) {
-    // hull in the water: the line bobs with the swell; a dark wet band above it, freshest right at the line
+    // 水中的船体：吃水线随涌浪起伏；其上方有深色湿痕带，紧贴吃水线处最新
     float wl = ${WATER_Y.toFixed(3)} + 0.035 * swellH(vP.xz, uTime) + 0.018 * sin(uTime * 1.7 + (vP.x + vP.z) * 1.3);
     float top = 0.22 + 0.07 * sin(vP.x * 1.7 + vP.z * 1.3) + 0.04 * sin(vP.x * 5.1 - vP.z * 4.3);
     float band = smoothstep(wl + top, wl + top - 0.14, vP.y);
@@ -1056,7 +1056,7 @@ function patchScenery(mat, U, flags = {}) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// JS helpers: seeded rng, value noise, geometry builders
+// JS 辅助函数：带种子随机数、值噪声、几何构建器
 // ---------------------------------------------------------------------------------------------------------------
 function mulberry(seed) {
   let a = seed >>> 0;
@@ -1074,12 +1074,12 @@ const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a
 const polar = (deg, d) => [Math.cos(deg * DEG) * d, Math.sin(deg * DEG) * d];
 
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _v = new THREE.Vector3(), _s = new THREE.Vector3();
-// planar-reflection scratch
+// 平面反射暂存资源
 const _rv = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const _rv2 = new THREE.Vector2(), _rv4 = [new THREE.Vector4(), new THREE.Vector4()], _rPlane = new THREE.Plane(), _rCol = new THREE.Color();
 const _bb = new THREE.Box3(), _ident = new THREE.Matrix4();
 
-// Normalise any geometry to non-indexed {position, normal, color, glow} so everything can be merged.
+// 将任意几何体规范化为非索引的 {position, normal, color, glow}，以便全部合并。
 function prep(geo, hex = '#ffffff', glow = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'color' && k !== 'glow') g.deleteAttribute(k);
@@ -1102,7 +1102,7 @@ function xf(g, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz =
 const box = (w, h, d, hex, glow) => prep(new THREE.BoxGeometry(w, h, d), hex, glow);
 const cyl = (rt, rb, h, seg, hex, glow, open = false) => prep(new THREE.CylinderGeometry(rt, rb, h, seg, 1, open), hex, glow);
 const sph = (r, ws, hs, hex, glow) => prep(new THREE.SphereGeometry(r, ws, hs), hex, glow);
-function beam(ax, ay, az, bx, by, bz, t, hex, glow = 0) { // square beam between two points
+function beam(ax, ay, az, bx, by, bz, t, hex, glow = 0) { // 两点之间的方梁
   const dx = bx - ax, dy = by - ay, dz = bz - az; const L = Math.hypot(dx, dy, dz);
   const g = box(t, L, t, hex, glow);
   _q.setFromUnitVectors(_v.set(0, 1, 0), _s.set(dx / L, dy / L, dz / L));
@@ -1113,29 +1113,29 @@ function tube(points, r, hex, seg = 4, glow = 0) {
   const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(p[0], p[1], p[2])));
   return prep(new THREE.TubeGeometry(curve, Math.max(4, Math.round(points.length * 1.2)), r, seg, false), hex, glow);
 }
-function sag(a, b, s, n = 12) { // catenary-ish rope points
+function sag(a, b, s, n = 12) { // 类悬链线的绳索点
   const pts = [];
   for (let i = 0; i <= n; i++) { const t = i / n; pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - s * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t]); }
   return pts;
 }
-function triGeo(verts, hex, doubleSided = true, glow = 0) { // verts: flat array of xyz triangles
+function triGeo(verts, hex, doubleSided = true, glow = 0) { // verts：xyz 三角形的扁平数组
   const arr = doubleSided ? new Float32Array(verts.length * 2) : new Float32Array(verts);
   if (doubleSided) {
     arr.set(verts, 0);
-    for (let i = 0; i < verts.length; i += 9) { // reversed copy
+    for (let i = 0; i < verts.length; i += 9) { // 反向副本
       arr.set([verts[i], verts[i + 1], verts[i + 2], verts[i + 6], verts[i + 7], verts[i + 8], verts[i + 3], verts[i + 4], verts[i + 5]], verts.length + i);
     }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(arr, 3)); g.computeVertexNormals();
   return prep(g, hex, glow);
 }
-function vcolorBy(g, fn) { // recolour vertices: fn(x,y,z,nx,ny,nz) -> THREE.Color|null
+function vcolorBy(g, fn) { // 顶点重新着色：fn(x,y,z,nx,ny,nz) -> THREE.Color|null
   const p = g.attributes.position, n = g.attributes.normal, c = g.attributes.color;
   for (let i = 0; i < p.count; i++) { const col = fn(p.getX(i), p.getY(i), p.getZ(i), n.getX(i), n.getY(i), n.getZ(i)); if (col) c.setXYZ(i, col.r, col.g, col.b); }
   return g;
 }
 
-// Tileable wave normal/height texture from integer-frequency sine sums (perfectly periodic).
+// 由整数频率正弦和（完全周期性）生成的可平铺波浪法线/高度纹理。
 function makeWaveTexture(size = 256, seed = 11) {
   const rnd = mulberry(seed);
   const waves = [];
@@ -1187,7 +1187,7 @@ function makeWaveTexture(size = 256, seed = 11) {
   return tex;
 }
 
-// Lofted boat hull (bow at +z). Returns prepared geometry with vertex colours.
+// 放样的船体（船头在 +z）。返回带顶点色的已预处理几何体。
 function hullGeo({ L, B, D, F, sheer = 0.3, hull = '#ffffff', stripe = '#3c6e8f', bottom = '#c75c52', deck = '#d9c7a6' }) {
   const NS = 14, NP = 5;
   const secs = [];
@@ -1210,7 +1210,7 @@ function hullGeo({ L, B, D, F, sheer = 0.3, hull = '#ffffff', stripe = '#3c6e8f'
   }
   const pos = [];
   const pushTri = (a, b, c, refY) => {
-    // orient outward: normal should point away from the hull centreline (0, refY, z)
+    // 朝向外部：法线应背离船体中心线 (0, refY, z)
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
     const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz;
@@ -1238,7 +1238,7 @@ function hullGeo({ L, B, D, F, sheer = 0.3, hull = '#ffffff', stripe = '#3c6e8f'
     if (y > top - 0.2) return cS;
     return cH;
   });
-  // deck + transom
+  // 甲板 + 艉板
   const parts = [g];
   const dv = [];
   for (let i = 0; i < NS; i++) {
@@ -1255,8 +1255,8 @@ function hullGeo({ L, B, D, F, sheer = 0.3, hull = '#ffffff', stripe = '#3c6e8f'
   return mergeGeometries(parts);
 }
 
-// Smooth stylised island/hill (indexed radial grid → soft normals). Vertex colour = grass tint, 'glow' = baked fold AO
-// (the HZ_TERRAIN shader does grass/rock/sand by slope + height). Returns { geo, heightAt, localF, sample }.
+// 平滑的风格化岛屿/山丘（索引径向网格 → 柔和法线）。顶点色 = 草地色调，'glow' = 烘焙的褶皱 AO
+// （HZ_TERRAIN 着色器根据坡度和高度生成草地/岩石/沙地）。返回 { geo, heightAt, localF, sample }。
 function makeIsland(o) {
   const { x: cx, z: cz, rx, rz, h, seed = 1, rot = 0, plateau = false, R = 12, S = 44, grass = '#9ccf7f', ridge = 0.3 } = o;
   const cr = Math.cos(rot), sr = Math.sin(rot);
@@ -1268,7 +1268,7 @@ function makeIsland(o) {
     if (f >= 1) return -(f - 1) * 30 - 0.6;
     const n = fbm(lx * 1.15 + seed * 5.1, lz * 1.15 - seed * 2.3, 4);
     if (plateau) return h * smooth(1.0, 0.8, f) * (0.92 + 0.16 * n) + (1 - f) * 0.6 - 0.35;
-    // rounded ridgelines: smooth |x| keeps crests soft (stylised, no knife edges), gentle spurs down the flanks
+    // 圆润的山脊线：平滑的 |x| 使山顶柔和（风格化，无刀锋边缘），侧翼有平缓的支脉
     const q = 2 * fbm(lx * 1.7 + seed * 1.7, lz * 1.7 - seed * 0.9, 3) - 1;
     const rg = 1 - Math.sqrt(q * q + 0.035);
     const prof = Math.pow(1 - f * f, 1.35);
@@ -1279,7 +1279,7 @@ function makeIsland(o) {
   const pos = [], col = [], ao = [], idx = [], nor = [];
   const tint = new THREE.Color(grass);
   const dl = 0.05;
-  // smooth analytic normals from the height field (never the mesh facets)
+  // 由高度场得到平滑的解析法线（从不使用网格面片法线）
   const eW = Math.max(rx, rz) * 0.012;
   const hW = (wx, wz) => { const [lx, lz] = toLocal(wx, wz); return hLocal(lx, lz); };
   const push = (lx, lz, yOverride) => {
@@ -1294,7 +1294,7 @@ function makeIsland(o) {
     }
     const tv = 0.94 + 0.12 * hash2(Math.round(wx), Math.round(wz));
     col.push(tint.r * tv, tint.g * tv, tint.b * tv);
-    // fold AO from the local height laplacian (concave → darker)
+    // 由局部高度拉普拉斯算子计算褶皱 AO（凹陷 → 更暗）
     const lap = (hLocal(lx + dl, lz) + hLocal(lx - dl, lz) + hLocal(lx, lz + dl) + hLocal(lx, lz - dl)) / 4 - hy;
     ao.push(yOverride !== undefined ? 1 : 1 - Math.min(1, Math.max(0, lap / (0.02 * h + 0.4))) * 0.42);
   };
@@ -1330,7 +1330,7 @@ function makeIsland(o) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Environment
+// 环境
 // ---------------------------------------------------------------------------------------------------------------
 export class Environment {
   constructor(renderer, scene, opts = {}) {
@@ -1350,12 +1350,12 @@ export class Environment {
     this.root = new THREE.Group();
     this.root.name = 'Environment';
     scene.add(this.root);
-    // marina water mode follows the STAGE (Halyard, by day or at dusk): level-derived hull / slab sets, waterline
-    // strips, planar reflections, and no generic dock kit (the stage dresses its own pier edges and moored boats).
-    // The theme only supplies its look (THEMES[*].marina).
+    // 码头水域模式跟随关卡（Halyard，白天或黄昏）：由关卡推导的船体 / 浮板集合、水线
+    // 带、平面反射，且不使用通用码头组件（关卡自行装饰其码头边缘和系泊船只）。
+    // 主题只提供其外观（THEMES[*].marina）。
     this._marina = this._stageMarina();
     this._frameId = 0;
-    this.reflections = true;   // marina planar reflections (perf lever; low quality turns them off regardless)
+    this.reflections = true;   // 码头平面反射（性能开关；低画质下无论如何都会关闭）
 
     this._initUniforms();
     this._buildLights();
@@ -1368,7 +1368,7 @@ export class Environment {
     this.setTheme(opts.theme || 'day');
   }
 
-  // ------------------------------------------------------------------ uniforms
+  // ------------------------------------------------------------------ uniform 变量
   _initUniforms() {
     const V3 = () => ({ value: new THREE.Vector3() });
     const C = () => ({ value: new THREE.Color() });
@@ -1382,7 +1382,7 @@ export class Environment {
       uSeaDeep: C(), uSeaShallow: C(), uSeaCrest: C(), uFoamColor: C(), uSunLight: C(), uSeaAmbient: C(),
       uSunSpec: { value: 1 }, uWaveStrength: { value: 1 },
       uCloudTex: { value: null },
-      // marina water (theme.marina)
+      // 码头水域（theme.marina）
       uWet: { value: Array.from({ length: MAX_WET }, () => new THREE.Vector4()) }, uWetCount: { value: 0 }, uArena: { value: new THREE.Vector4() },
       uReflTex: { value: null }, uReflMat: { value: new THREE.Matrix4() }, uReflOn: { value: 0 },
       uFarCube: { value: null }, uFarOn: { value: 0 },
@@ -1398,7 +1398,7 @@ export class Environment {
     this.U.uRectCount.value = this.footprint.length;
   }
 
-  // ------------------------------------------------------------------ lights
+  // ------------------------------------------------------------------ 光照
   _buildLights() {
     const sun = new THREE.DirectionalLight(0xffffff, 3);
     sun.name = 'Sun';
@@ -1414,7 +1414,7 @@ export class Environment {
     this.scene.add(this.hemi);
   }
 
-  // Fit the orthographic shadow camera tightly around the arena box as seen from the sun.
+  // 从太阳视角将正交阴影相机紧密贴合场地包围盒。
   _fitShadow() {
     const b = this.bounds, m = 6;
     const cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2;
@@ -1444,11 +1444,11 @@ export class Environment {
     this.sun.shadow.needsUpdate = true;
   }
 
-  // ------------------------------------------------------------------ sky + env map
+  // ------------------------------------------------------------------ 天空 + 环境贴图
   _buildSky() {
     const geo = new THREE.SphereGeometry(1, 48, 24);
-    // the in-game dome is depth-tested at the far plane and drawn after every opaque object, so only pixels where sky
-    // is actually visible get shaded; the env-map copy renders alone
+    // 游戏内穹顶在远平面做深度测试，并在所有不透明物体之后绘制，因此只有天空
+    // 实际可见的像素才被着色；环境贴图副本单独渲染
     const mk = (env) => new THREE.ShaderMaterial({
       name: env ? 'SkyEnv' : 'Sky', uniforms: this.U, vertexShader: SKY_VERT, fragmentShader: SKY_FRAG,
       side: THREE.BackSide, depthWrite: false, depthTest: !env, depthFunc: THREE.LessEqualDepth, fog: false, defines: env ? { ENV_PASS: '' } : {},
@@ -1486,8 +1486,8 @@ export class Environment {
     this._cloudCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   }
 
-  // Bake the cumulus dome for the current theme (sun direction/colour + sky). Rendered in horizontal strips so no
-  // single GPU job runs long; ~0.1–0.3 s once per theme change.
+  // 为当前主题烘焙积云穹顶（太阳方向/颜色 + 天空）。按水平条带渲染，使任何
+  // 单个 GPU 任务不会耗时过长；每次主题切换约 0.1–0.3 秒。
   _bakeClouds(T) {
     const r = this.renderer, u = this._cloudMat.uniforms;
     u.uSunCol.value.copy(lin(T.sunColor, T.sunIntensity / 2.75));
@@ -1519,10 +1519,10 @@ export class Environment {
     if (old) old.dispose();
   }
 
-  // ------------------------------------------------------------------ sea
+  // ------------------------------------------------------------------ 海面
   _buildSea() {
     this.U.uWaveTex.value = makeWaveTexture(256, 11);
-    // polar grid: dense near the arena, stretching to the horizon
+    // 极坐标网格：场地附近密集，向地平线拉伸
     const rings = [0];
     let r = 1.5;
     while (r < 6000) { rings.push(r); r = r * 1.1 + 0.5; }
@@ -1548,16 +1548,16 @@ export class Environment {
     this.sea.frustumCulled = false;
     this.sea.receiveShadow = true;
     this.sea.renderOrder = -1;
-    // marina: the planar reflection is rendered right before the sea draws (camera already final for this frame)
+    // 码头模式：平面反射在海面绘制之前渲染（此时本帧相机已最终确定）
     this.sea.onBeforeRender = (renderer, scene, camera) => this._renderReflection(renderer, scene, camera);
     this.root.add(this.sea);
   }
 
-  // ------------------------------------------------------------------ marina water
-  // Planar reflection: the scene mirrored in the water plane (oblique near plane = the water, so nothing below it
-  // reflects), rendered without sea or sky dome into a mip-mapped HDR target; alpha = coverage, so the sea shader keeps
-  // its analytic sky + clouds wherever nothing stands above the water. Once per frame, only in marina mode, skipped for
-  // override passes (GTAO normals) and when the camera dips under the surface. Resolution follows the quality preset.
+  // ------------------------------------------------------------------ 码头水域
+  // 平面反射：在水面平面中镜像的场景（斜近平面 = 水面，因此其下方的内容
+  // 不会被反射），不渲染海面和天空穹顶，输出到带 mipmap 的 HDR 目标；alpha = 覆盖度，因此海面着色器保留
+  // 其解析天空 + 云，在水面上方没有任何物体的地方。每帧一次，仅码头模式，以下情况跳过：
+  // 覆盖渲染通道（GTAO 法线）以及相机潜入水面以下时。分辨率跟随画质预设。
   _renderReflection(renderer, scene, camera) {
     const U = this.U;
     if (!this._marina || this._reflBusy || scene.overrideMaterial || this._reflFrame === this._frameId) return;
@@ -1580,7 +1580,7 @@ export class Environment {
     renderer.getDrawingBufferSize(_rv2);
     const w = Math.max(64, Math.round(_rv2.x * scale)), h = Math.max(64, Math.round(_rv2.y * scale));
     if (rt.width !== w || rt.height !== h) rt.setSize(w, h);
-    // mirror the camera frame in the plane y = WATER_Y
+    // 在平面 y = WATER_Y 中镜像相机坐标系
     const fwd = _rv[1].set(0, 0, -1).transformDirection(camera.matrixWorld);
     const up = _rv[2].set(0, 1, 0).transformDirection(camera.matrixWorld);
     fwd.y = -fwd.y; up.y = -up.y;
@@ -1590,7 +1590,7 @@ export class Environment {
     rc.updateMatrixWorld(true);
     rc.layers.mask = camera.layers.mask;
     rc.projectionMatrix.copy(camera.projectionMatrix);
-    // oblique near plane on the water (Lengyel): nothing under the surface ends up in the reflection
+    // 水面的斜近平面（Lengyel）：水面以下的内容不会出现在反射中
     _rPlane.normal.set(0, 1, 0); _rPlane.constant = -WATER_Y;
     _rPlane.applyMatrix4(rc.matrixWorldInverse);
     const cv = _rv4[0].set(_rPlane.normal.x, _rPlane.normal.y, _rPlane.normal.z, _rPlane.constant);
@@ -1601,13 +1601,13 @@ export class Environment {
     rc.projectionMatrixInverse.copy(rc.projectionMatrix).invert();
     U.uReflMat.value.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(rc.projectionMatrix).multiply(rc.matrixWorldInverse);
-    // render
+    // 渲染
     const prevRT = renderer.getRenderTarget(), xr = renderer.xr.enabled, sAuto = renderer.shadowMap.autoUpdate, sNeed = renderer.shadowMap.needsUpdate;
     renderer.getClearColor(_rCol); const ca = renderer.getClearAlpha();
-    // What the water mirrors: the level, hulls / piles / fenders / boats / rails (props) and the near dock kit. Far
-    // scenery comes from the baked far-reflection cube; below ultra the squid kids, FX particles, lamp posts, palms,
-    // flags, light glows and spinners stay out too — they are most of the pass's draw calls (its real cost is CPU:
-    // ~50 µs per draw) and all but vanish in a wave-broken reflection.
+    // 水面所反射的内容：关卡、船体 / 木桩 / 护舷 / 船只 / 栏杆（道具）以及近处码头组件。远景
+    // 景物来自烘焙的远景反射立方体贴图；在超高档以下，鱿鱼崽、特效粒子、灯柱、棕榈树、
+    // 旗帜、光晕和旋转体也不参与 — 它们占该通道的大部分绘制调用（其真正开销在 CPU：
+    // 每次绘制约 50 µs），且在破碎波动的反射中几乎不可见。
     const hide = [this.sea, this.sky, this.lhBeam, this.city, this.terrain, this.staticScenery, this.ferris, this.trees, this.sailInst, this.gullInst];
     if (q !== 'ultra') {
       for (const a of G.actors || []) if (a.character && a.character.root) hide.push(a.character.root);
@@ -1633,9 +1633,9 @@ export class Environment {
     U.uReflOn.value = 1;
   }
 
-  // Far reflections: the distant land (hills, city, port, bridge, lighthouse) only ever reflects near the horizon and
-  // never moves, so it is baked once per theme / stage into a cube from the arena centre (transparent elsewhere) and
-  // looked up by reflection direction under the planar reflection — calm harbour water mirrors the skyline for free.
+  // 远景反射：远处的陆地（山丘、城市、港口、大桥、灯塔）只会在地平线附近反射，且
+  // 从不移动，因此每个主题 / 关卡从场地中心烘焙一次到立方体贴图（其他区域透明），并
+  // 在平面反射之下按反射方向采样 — 平静的港湾水面无需额外开销即可映出天际线。
   _bakeFarReflection() {
     const U = this.U;
     if (!this._marina) { U.uFarOn.value = 0; return; }
@@ -1659,8 +1659,8 @@ export class Environment {
     const prevRT = r.getRenderTarget(), ac = r.autoClear, cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
     const sAuto = r.shadowMap.autoUpdate, sNeed = r.shadowMap.needsUpdate;
     try {
-      // at boot the sun's shadow map does not exist yet: let this render create it (the next frame redraws it fully),
-      // otherwise lit materials would sample a placeholder through their shadow samplers
+      // 启动时太阳的阴影贴图尚不存在：让此次渲染创建它（下一帧会完整重绘），
+      // 否则受光照材质会通过其阴影采样器采样到占位贴图
       r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = !this.sun.shadow.map;
       r.autoClear = true;
       r.setClearColor(0x000000, 0);
@@ -1673,7 +1673,7 @@ export class Environment {
     U.uFarOn.value = 1;
   }
 
-  // Scene parts left out of the planar reflection below ultra (cached per prop build): FX, decor, small prop batches.
+  // 超高档以下不参与平面反射的场景部分（按道具构建缓存）：特效、装饰、小道具批次。
   _reflSkips(scene) {
     const props = scene.children.find((o) => o.name === 'props');
     const key = scene.children.length + ':' + (props ? props.uuid + props.children.length : '-');
@@ -1685,28 +1685,28 @@ export class Environment {
     return list;
   }
 
-  // Is the current stage a marina (sheltered basin, hulls in the water)? A layout can say so with `water: 'marina'`.
+  // 当前关卡是否为码头（避风港湾，水中有船体）？布局可用 `water: 'marina'` 声明。
   _stageMarina() {
     const lay = G.level && G.level.layout;
     return !!(lay && (lay.water === 'marina' || lay.id === 'halyard'));
   }
 
-  // Which level blocks float over the water (slabs: under-deck shade + dark undersides) and which pierce it or sit
-  // below it (hulls, dry-dock floors: no sea inside, contact foam). Read from the live level (y extents matter here —
-  // the main.js footprint only carries XZ).
+  // 哪些关卡方块漂浮在水面之上（板：甲板下阴影 + 深色底面），哪些穿透水面或位于
+  // 其下（船体、干船坞地面：内部无海面，有接触泡沫）。从实时关卡读取（此处 y 范围很重要 —
+  // main.js 的 footprint 只携带 XZ）。
   _marinaSets() {
     const L = G.level, decks = [], wet = [];
     if (L) for (const b of L.blocks) {
       if (!b.solid || b.hidden || !b.aligned || b.grate) continue;
       const lo = b.aabbMin, hi = b.aabbMax;
       const r = { minX: lo.x, maxX: hi.x, minZ: lo.z, maxZ: hi.z, y0: lo.y, y1: hi.y };
-      if (lo.y < WATER_Y - 0.02 && hi.y > -30) wet.push(r);          // pierces the surface / sunk below it
+      if (lo.y < WATER_Y - 0.02 && hi.y > -30) wet.push(r);          // 穿透水面 / 沉于水面以下
       else if (lo.y >= WATER_Y - 0.02 && lo.y < WATER_Y + 0.9) decks.push(r);
     }
     return { decks: decks.slice(0, MAX_RECTS), wet: wet.slice(0, MAX_WET) };
   }
 
-  // (Re)apply marina mode for the current theme + level: rect sets, waterline strips, slab undersides, uniforms.
+  // 为当前主题 + 关卡（重新）应用码头模式：矩形集合、水线带、板底面、uniforms。
   _applyMarina() {
     const U = this.U;
     if (this.marinaFx) {
@@ -1715,7 +1715,7 @@ export class Environment {
       this.marinaFx = null;
     }
     const on = this._marina;
-    if (('MARINA' in this.seaMat.defines) !== on) {       // presence test: the define's value is ''
+    if (('MARINA' in this.seaMat.defines) !== on) {       // 存在性检测：该 define 的值为 ''
       if (on) this.seaMat.defines.MARINA = ''; else delete this.seaMat.defines.MARINA;
       this.seaMat.needsUpdate = true;
     }
@@ -1738,7 +1738,7 @@ export class Environment {
     const inR = (r, x, z) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ;
     const open = (x, z) => !M.decks.some((r) => inR(r, x, z)) && !M.wet.some((r) => inR(r, x, z));
     const pos = [], nor = [], info = [];
-    const quad = (a, b, c, d, n, col, kind) => {   // a b c d counter-clockwise seen from the front (n)
+    const quad = (a, b, c, d, n, col, kind) => {   // a b c d 从正面 (n) 看为逆时针
       pos.push(...a, ...b, ...c, ...a, ...c, ...d);
       for (let i = 0; i < 6; i++) { nor.push(n.x, n.y, n.z); info.push(col.r, col.g, col.b, kind); }
     };
@@ -1750,7 +1750,7 @@ export class Environment {
       const inWater = yb < WATER_Y - 0.02 && yt > WATER_Y + 0.02;
       const overWater = !inWater && yb >= WATER_Y - 0.02 && yb < WATER_Y + 0.9;
       if (!inWater && !overWater) continue;
-      // hull strips stand 3.5 cm proud (clear of boot-top / livery panels); slab-fascia strips stop under the whaler
+      // 船体条带外凸 3.5 cm（避开水线带 / 涂装板）；板边条带止于护木之下
       const off = inWater ? 0.035 : OFF;
       const y0 = inWater ? WATER_Y - 0.1 : yb + 0.004;
       const y1 = Math.min(inWater ? yt - 0.16 : yt - 0.36, inWater ? WATER_Y + 1.7 : yb + 1.15);
@@ -1773,13 +1773,13 @@ export class Environment {
         if (s0 >= 0 && (!ok || i === steps)) { emit(s0, ok ? s : s - ds); s0 = -1; }
       }
     }
-    // slab undersides: dark timber seen in the reflections / from the water, with the caustic band along the sunny edge
+    // 板底面：在反射中 / 从水面看为深色木材，向阳边缘有焦散带
     const under = [];
     const dn = new THREE.Vector3(0, -1, 0), dark = new THREE.Color('#2e2923');
     for (const r of M.decks) {
       const y = r.y0 - 0.002, e = 0.004;
       const A = [r.minX + e, y, r.minZ + e], B = [r.maxX - e, y, r.minZ + e], Cc = [r.maxX - e, y, r.maxZ - e], D = [r.minX + e, y, r.maxZ - e];
-      under.push(...A, ...B, ...Cc, ...A, ...Cc, ...D);     // winding faces −Y
+      under.push(...A, ...B, ...Cc, ...A, ...Cc, ...D);     // 绕序朝向 −Y
       const y2 = y - 0.006;
       quad([A[0], y2, A[2]], [B[0], y2, B[2]], [Cc[0], y2, Cc[2]], [D[0], y2, D[2]], dn, dark.clone().multiplyScalar(4), 0);
     }
@@ -1815,8 +1815,8 @@ export class Environment {
     this.root.add(grp);
   }
 
-  // Distance field (metres, 0..range) to pilings, boats, buoys around the deck → foam rings on the water.
-  // Marina mode: finer (0.1 m) and short-range (2.5 m, 1 cm steps), fed by the real waterline contours.
+  // 到甲板周围木桩、船只、浮标的距离场（米，0..range）→ 水面上的泡沫环。
+  // 码头模式：更精细（0.1 m）且范围更短（2.5 m，1 cm 步长），输入为真实水线轮廓。
   _buildFoamField(shapes) {
     const marina = this._marina;
     const b = this.bounds, pad = 22, res = marina ? 0.1 : 0.2, range = marina ? 2.5 : 8;
@@ -1851,10 +1851,10 @@ export class Environment {
     this.U.uMarinaK.value.w = range;
   }
 
-  // Marina: where anything the stage dressed (piles, fenders, ladders, moored boats, buoys…) crosses the sea surface.
-  // Triangle ∩ plane y = WATER_Y segments from the prop meshes → zero-radius capsules for the foam field, so froth
-  // rings whatever actually stands in the water, whoever placed it. Hull dressing hugging a wet rect is left to the
-  // analytic hull contact line.
+  // 码头模式：关卡装饰的任何东西（木桩、护舷、梯子、系泊船只、浮标……）穿过海面的位置。
+  // 道具网格与平面 y = WATER_Y 的三角形相交线段 → 泡沫场的零半径胶囊体，使泡沫
+  // 环绕真正立于水中的所有物体，无论由谁放置。贴着湿矩形的船体装饰则交给
+  // 解析船体接触线处理。
   _waterContours(wet) {
     const out = [];
     const b = this.bounds, pad = 21;
@@ -1905,7 +1905,7 @@ export class Environment {
     return out;
   }
 
-  // ------------------------------------------------------------------ dock: pilings, fenders, ladders, moored boats
+  // ------------------------------------------------------------------ 码头：木桩、护舷、梯子、系泊船只
   _insideFootprint(x, z) { return this.footprint.some((r) => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ); }
   _insideBounds(x, z) { const b = this.bounds; return x > b.minX + 0.01 && x < b.maxX - 0.01 && z > b.minZ + 0.01 && z < b.maxZ - 0.01; }
 
@@ -1941,8 +1941,8 @@ export class Environment {
 
   _buildDock() {
     const b = this.bounds;
-    // marina stages dress their own pier edges (piles, fenders, ladders) and moored boats: keep only the hidden
-    // under-slab piling grid here
+    // 码头关卡自行装饰其码头边缘（木桩、护舷、梯子）和系泊船只：仅保留隐藏的
+    // 板下木桩网格
     const marina = this._marina;
     const runs = this._boundaryRuns();
     this._runs = runs;
@@ -1961,14 +1961,14 @@ export class Environment {
         foamShapes.push({ ax: x, az: z, bx: x, bz: z, r: rad });
       }
     }
-    // interior grid under the slab (seen from the water)
+    // 板下方的内部网格（从水面可见）
     for (const r of this.footprint) {
       for (let x = r.minX + 3.5; x <= r.maxX - 3.5; x += 7) for (let z = r.minZ + 3.5; z <= r.maxZ - 3.5; z += 7) {
         pilings.push([x, z, 0.3, -1.2]);
       }
     }
 
-    // ---- moored boats + dolphins (outside the bounds) ----
+    // ---- 系泊船只 + 系船柱（边界之外） ----
     const boatsSpec = marina ? [] : [
       { kind: 'fishing', x: b.maxX + 3.25, z: b.minZ + (b.maxZ - b.minZ) * 0.77, yaw: 0 },
       { kind: 'launch', x: b.minX - 2.85, z: b.minZ + (b.maxZ - b.minZ) * 0.2, yaw: Math.PI },
@@ -1998,7 +1998,7 @@ export class Environment {
         const fb = bs.kind === 'fishing' ? 1.15 : 0.85;
         const bow = [bs.x, WATER_Y + fb + 0.35, bs.z + fwdZ * len * 0.42], stern = [bs.x, WATER_Y + fb + 0.05, bs.z - fwdZ * len * 0.44];
         pushRope(bow, d1, 0.35); pushRope(stern, d2, 0.35);
-        // spring lines to rings on the slab face
+        // 连到板面圆环上的倒缆
         pushRope([bs.x - sgn * 1.0, WATER_Y + fb, bs.z + 1.0], [edgeX + sgn * 0.06, -0.3, bs.z + 2.8], 0.2);
         pushRope([bs.x - sgn * 1.0, WATER_Y + fb, bs.z - 1.4], [edgeX + sgn * 0.06, -0.3, bs.z - 3.2], 0.2);
         for (const dz of [2.8, -3.2]) dockParts.push(xf(prep(new THREE.TorusGeometry(0.09, 0.02, 5, 10), '#8d969e'), edgeX + sgn * 0.04, -0.36, bs.z + dz, Math.PI / 2));
@@ -2008,12 +2008,12 @@ export class Environment {
       }
     }
 
-    // ---- tyre fenders + ladders hung on the outer slab faces ----
+    // ---- 挂在板外侧面的轮胎护舷 + 梯子 ----
     const fenderSlots = [];
     for (const run of marina ? [] : runs) {
       const dx = (run.bx - run.ax) / run.len, dz = (run.bz - run.az) / run.len;
       const mx = run.ax + dx * (run.s0 + run.s1) / 2 + run.nx * 0.3, mz = run.az + dz * (run.s0 + run.s1) / 2 + run.nz * 0.3;
-      if (this._insideBounds(mx, mz)) continue; // notch edges: no fenders
+      if (this._insideBounds(mx, mz)) continue; // 缺口边缘：不挂护舷
       for (let s = run.s0 + 2.1; s < run.s1 - 1.5; s += 6.8) fenderSlots.push({ run, s, dx, dz });
     }
     const tyre = new THREE.TorusGeometry(0.34, 0.13, 6, 12);
@@ -2024,14 +2024,14 @@ export class Environment {
       dockParts.push(xf(prep(tyre.clone(), '#3b3f47'), x, -0.66, z, yaw));
       dockParts.push(xf(cyl(0.022, 0.022, 0.42, 5, '#d8c69c'), x + run.nx * 0.02, -0.12, z + run.nz * 0.02));
     });
-    // ladders near the moored boats
+    // 系泊船只附近的梯子
     const ladderAt = (x, z, nx, nz) => {
       const yaw = Math.atan2(nx, nz);
-      const tx = Math.cos(yaw), tz = -Math.sin(yaw); // tangent
+      const tx = Math.cos(yaw), tz = -Math.sin(yaw); // 切线
       const off = 0.08;
       for (const sd of [-0.28, 0.28]) dockParts.push(xf(cyl(0.035, 0.035, 2.3, 6, '#aab3bb'), x + nx * off + tx * sd, -0.95, z + nz * off + tz * sd));
       for (let y = -1.9; y < 0; y += 0.32) dockParts.push(xf(cyl(0.025, 0.025, 0.56, 5, '#aab3bb'), x + nx * off, y, z + nz * off, yaw, 0, Math.PI / 2));
-      // grab rail loop over the top edge
+      // 翻过顶边的抓握扶手环
       dockParts.push(tube([[x + nx * off + tx * 0.28, -0.1, z + nz * off + tz * 0.28], [x + nx * 0.02 + tx * 0.28, 0.02, z + nz * 0.02 + tz * 0.28]], 0.035, '#aab3bb'));
     };
     if (!marina) {
@@ -2039,7 +2039,7 @@ export class Environment {
       ladderAt(b.minX, boatsSpec[1].z + 4.5, -1, 0);
     }
 
-    // ---- pilings (instanced) ----
+    // ---- 木桩（实例化） ----
     const pGeo = mergeGeometries([prep(new THREE.CylinderGeometry(1, 1, 1, 9, 1, true), '#ffffff'), xf(prep(new THREE.CircleGeometry(1, 9), '#ffffff'), 0, 0.5, 0, 0, -Math.PI / 2)]);
     xf(pGeo, 0, 0.5, 0);
     vcolorBy(pGeo, (x, y, z, nx, ny) => (ny > 0.5 ? new THREE.Color('#e3d8c4') : null));
@@ -2069,7 +2069,7 @@ export class Environment {
     this.dockProps.castShadow = true;
     this.root.add(this.dockProps);
 
-    // ---- moored boats ----
+    // ---- 系泊船只 ----
     const boatMat = patchScenery(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.58, metalness: 0.0 }), this.U, { waterline: true });
     this.moored = [];
     for (const bs of boatsSpec) {
@@ -2087,17 +2087,17 @@ export class Environment {
 
   _fishingBoatGeo() {
     const parts = [hullGeo({ L: 8.6, B: 2.9, D: 0.75, F: 1.15, sheer: 0.55, hull: '#f4f1ea', stripe: '#5f93b8', bottom: '#d0675c', deck: '#d7c29c' })];
-    // wheelhouse
+    // 驾驶室
     parts.push(xf(box(2.0, 1.6, 2.2, '#f7f5f0'), 0, 1.85, -0.9));
     parts.push(xf(box(2.25, 0.14, 2.5, '#5f93b8'), 0, 2.72, -0.9));
     for (const sx of [-1.01, 1.01]) parts.push(xf(box(0.04, 0.6, 1.5, '#23364a'), sx, 2.1, -0.9));
     parts.push(xf(box(1.6, 0.6, 0.04, '#23364a'), 0, 2.1, 0.21));
-    // mast, boom, radar, lamp
+    // 桅杆、帆桁、雷达、灯
     parts.push(xf(cyl(0.06, 0.08, 3.6, 6, '#e8e4dc'), 0, 3.9, -0.6));
     parts.push(beam(0, 3.2, -0.6, 0, 1.6, 3.2, 0.08, '#e8e4dc'));
     parts.push(xf(box(0.9, 0.08, 0.2, '#dfe3e6'), 0, 5.2, -0.6));
     parts.push(xf(sph(0.1, 8, 6, '#ffe7b0', 1), 0, 5.75, -0.6));
-    // net drum + fish boxes + life ring
+    // 渔网卷筒 + 鱼箱 + 救生圈
     parts.push(xf(cyl(0.45, 0.45, 1.3, 12, '#6b8f6a'), 0, 1.45, -3.1, 0, 0, Math.PI / 2));
     parts.push(xf(box(0.7, 0.35, 0.5, '#f0a66b'), 0.6, 1.2, 2.0));
     parts.push(xf(box(0.7, 0.35, 0.5, '#8cc3d9'), -0.5, 1.2, 2.3));
@@ -2123,7 +2123,7 @@ export class Environment {
     return mergeGeometries(parts);
   }
 
-  // ------------------------------------------------------------------ far scenery
+  // ------------------------------------------------------------------ 远景
   _buildScenery() {
     const U = this.U;
     const staticParts = [];
@@ -2133,7 +2133,7 @@ export class Environment {
     const terrainParts = [];
     const addIsland = (o) => { const isl = makeIsland(o); terrainParts.push(isl.geo); islands.push({ ...o, isl }); return isl; };
 
-    // --- city land across the bay (east / north-east) + backdrop hills ---
+    // --- 海湾对岸的城市陆地（东 / 东北）+ 背景山丘 ---
     const [ccx, ccz] = polar(22, 900);
     const city = addIsland({ x: ccx, z: ccz, rx: 600, rz: 360, h: 3.2, seed: 3, rot: (22 + 90) * DEG, plateau: true, R: 10, S: 56, grass: '#c5d3ac' });
     this._cityIsland = city;
@@ -2141,7 +2141,7 @@ export class Environment {
     for (const [a, d, rx, h, s] of [[8, 1450, 420, 210, 11], [40, 1520, 380, 260, 12], [68, 1380, 300, 170, 13], [-22, 1320, 330, 150, 14], [95, 1600, 360, 230, 15]]) {
       const [x, z] = polar(a, d); addIsland({ x, z, rx, rz: rx * 0.62, h: h * 0.85, seed: s, rot: (a + 90) * DEG, R: 20, S: 84, grass: '#7fb86f', ridge: 0.4 });
     }
-    // --- west + south islands and headlands ---
+    // --- 西侧 + 南侧岛屿与岬角 ---
     const isl = [
       { a: 178, d: 640, rx: 250, rz: 120, h: 72, seed: 21, trees: 60 },
       { a: 236, d: 300, rx: 42, rz: 30, h: 13, seed: 22, trees: 14 },
@@ -2159,15 +2159,15 @@ export class Environment {
       const r = addIsland({ x, z, rx: o.rx, rz: o.rz, h: o.h, seed: o.seed, rot: (o.a + 90) * DEG + (hash2(o.seed, 1) - 0.5), R: big ? 20 : 12, S: big ? 84 : 48, ridge: o.h > 100 ? 0.4 : 0.25, grass: o.h > 100 ? '#7fb86f' : '#8fca74' });
       o.isl = r;
     }
-    // lighthouse outcrop
+    // 灯塔岩礁
     const [lhx, lhz] = polar(248, 178);
     const rock = addIsland({ x: lhx, z: lhz, rx: 24, rz: 17, h: 7.5, seed: 31, rot: 0.4, R: 9, S: 32, ridge: 0.6, grass: '#a7cf8a' });
     const lhBase = rock.heightAt(lhx, lhz);
     this._buildLighthouse(staticParts, lhx, lhBase - 0.3, lhz);
 
-    // --- port quay + cranes + containers (south-east) ---
+    // --- 港口岸壁 + 起重机 + 集装箱（东南） ---
     const [qx, qz] = polar(-52, 335);
-    const qYaw = Math.atan2(-qx, -qz); // local +z faces the arena
+    const qYaw = Math.atan2(-qx, -qz); // 局部 +z 朝向场地
     const quayTop = WATER_Y + 2.7;
     const quay = xf(box(210, quayTop - WATER_Y + 6, 80, '#cfc9bd'), qx, (quayTop + WATER_Y - 6) / 2, qz, qYaw);
     staticParts.push(quay);
@@ -2186,19 +2186,19 @@ export class Environment {
         }
       }
     }
-    // quay lamps
+    // 码头灯
     for (let lx = -100; lx <= 100; lx += 25) { const [x, z] = toQ(lx, 38); staticParts.push(xf(cyl(0.25, 0.3, 9, 5, '#9aa4ad'), x, quayTop + 4.5, z)); staticParts.push(xf(sph(0.9, 6, 4, '#ffd9a0', 1), x, quayTop + 9.3, z)); }
 
-    // --- bridge (north) between the two headlands ---
+    // --- 连接两处岬角的（北侧）大桥 ---
     this._buildBridge(staticParts, polar(97, 960), polar(150, 890));
 
-    // --- ferris wheel on the city waterfront ---
+    // --- 城市滨水区的摩天轮 ---
     let fwd = 470;
     for (; fwd < 900; fwd += 3) if (city.heightAt(...polar(4, fwd)) > WATER_Y + 2.6) break;
     const [fwx, fwz] = polar(4, fwd + 30);
     this._buildFerris(staticParts, fwx, city.heightAt(fwx, fwz) - 0.3, fwz);
 
-    // --- waterfront promenade lights along the city shore ---
+    // --- 沿城市岸线的滨水步道灯 ---
     for (let a = -14; a <= 58; a += 1.3) {
       let d = 480;
       for (; d < 900; d += 4) if (city.heightAt(...polar(a, d)) > WATER_Y + 2.2) break;
@@ -2218,10 +2218,10 @@ export class Environment {
     this.staticScenery.frustumCulled = false;
     this.root.add(this.staticScenery);
 
-    // --- city buildings (instanced boxes + round towers, window shader) ---
+    // --- 城市建筑（实例化方块 + 圆塔，窗户着色器） ---
     this._buildCity(city, rnd);
 
-    // --- trees on islands (instanced) ---
+    // --- 岛上的树木（实例化） ---
     const treeParts = [
       xf(cyl(0.35, 0.5, 3.2, 5, '#8a6a52'), 0, 1.6, 0),
       xf(sph(2.6, 8, 6, '#ffffff'), 0, 4.8, 0, 0.3, 0, 0, 1, 0.9, 1),
@@ -2272,13 +2272,13 @@ export class Environment {
     for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; parts.push(xf(box(0.12, 2.3, 0.12, '#4c5661'), x + Math.cos(a) * 1.32, top + 1.6, z + Math.sin(a) * 1.32)); }
     parts.push(xf(cyl(0.2, 1.6, 1.3, 12, '#ea7f6e'), x, top + 3.4, z));
     parts.push(xf(sph(0.3, 8, 6, '#4c5661'), x, top + 4.1, z));
-    // keeper's cottage
+    // 守塔人小屋
     const hx = x + 6.5, hz = z + 3;
     parts.push(xf(box(6, 3.2, 4.5, '#f4efe4'), hx, y + 1.3, hz, 0.4));
     parts.push(xf(prep(new THREE.CylinderGeometry(0.01, 3.5, 2.2, 4, 1), '#6f8fb7'), hx, y + 3.9, hz, 0.4 + Math.PI / 4, 0, 0, 1.25, 1, 0.9));
     parts.push(xf(box(0.9, 1.0, 0.05, '#ffe2a0', 1), hx + Math.sin(0.4) * 2.28, y + 1.6, hz + Math.cos(0.4) * 2.28, 0.4));
     this.lighthouseTop = new THREE.Vector3(x, top + 1.6, z);
-    // rotating beam (sunset only)
+    // 旋转光束（仅日落）
     const bGeo = new THREE.CylinderGeometry(9, 0.4, 150, 20, 1, true);
     bGeo.translate(0, 75, 0); bGeo.rotateZ(-Math.PI / 2);
     const bMat = new THREE.ShaderMaterial({
@@ -2327,8 +2327,8 @@ export class Environment {
   _buildBridge(parts, A, B) {
     const ax = A[0], az = A[1], bx = B[0], bz = B[1];
     const L = Math.hypot(bx - ax, bz - az);
-    const ux = (bx - ax) / L, uz = (bz - az) / L; // along
-    const px = -uz, pz = ux;                         // lateral
+    const ux = (bx - ax) / L, uz = (bz - az) / L; // 纵向
+    const px = -uz, pz = ux;                         // 横向
     const yaw = Math.atan2(ux, uz);
     const deckY = 32, towerH = 100, col = '#e59c86', cable = '#d98c77';
     const at = (t, lat, y) => [ax + ux * L * t + px * lat, y, az + uz * L * t + pz * lat];
@@ -2358,14 +2358,14 @@ export class Environment {
 
   _buildFerris(parts, x, y, z) {
     const R = 24, hubY = y + R + 5;
-    const yaw = Math.atan2(-x, -z); // wheel faces the arena
-    // static support A-frames + base
+    const yaw = Math.atan2(-x, -z); // 轮面朝向场地
+    // 静态 A 形支撑架 + 底座
     const legs = [];
     for (const side of [-3.2, 3.2]) { legs.push(beam(-12, 0, side, 0, R + 5, side * 0.35, 1.1, '#f1ede6')); legs.push(beam(12, 0, side, 0, R + 5, side * 0.35, 1.1, '#f1ede6')); }
     legs.push(xf(box(30, 1.5, 12, '#d6cfc2'), 0, 0.3, 0));
     legs.push(xf(box(10, 5, 8, '#8fbfd9'), 0, 2.5, 0));
     parts.push(xf(mergeGeometries(legs), x, y, z, yaw));
-    // rotating wheel
+    // 旋转轮体
     const w = [];
     for (const off of [-1.8, 1.8]) w.push(xf(prep(new THREE.TorusGeometry(R, 0.45, 5, 64), '#f6f3ee'), 0, 0, off));
     const N = 18;
@@ -2383,14 +2383,14 @@ export class Environment {
     this._ferrisPose = { x, y: hubY, z, yaw };
   }
 
-  // Procedural skyline: every building is unique geometry (tiers/setbacks, cornices, podiums, rooftop units, water
-  // towers, crowns, spires, slanted tops) merged into one mesh. Attribute 'bld' = (facade style, seed, base y) drives the
-  // HZ_CITY facade shader (window rows, mullions, glass reflectance, night lights).
+  // 程序化天际线：每栋建筑都是独立几何体（分层/退台、檐口、裙楼、屋顶设备、水
+  // 塔、冠顶、尖顶、斜顶）合并为一个网格。属性 'bld' = (立面样式, 种子, 基座 y) 驱动
+  // HZ_CITY 立面着色器（窗排、窗棂、玻璃反射率、夜间灯光）。
   _buildCity(city, rnd) {
     const U = this.U;
     const F = this._cityFrame;
     const cr = Math.cos(F.rot), sr = Math.sin(F.rot);
-    const TX = [cr, sr], TZ = [-sr, cr];            // along-shore / toward the arena
+    const TX = [cr, sr], TZ = [-sr, cr];            // 沿岸 / 朝向场地
     const ryGrid = -F.rot;
     const all = [];
     const PAL = [
@@ -2405,7 +2405,7 @@ export class Environment {
       return g;
     };
     const tint = (g, k) => { const c = g.attributes.color.array; for (let i = 0; i < c.length; i++) c[i] *= k; return g; };
-    // building in local space (x along TX, z along TZ), then placed
+    // 在局部空间中构建（x 沿 TX，z 沿 TZ），然后放置
     const place = (parts, x, z, ry) => { for (const g of parts) { xf(g, x, 0, z, ry); all.push(g); } };
 
     const makeBuilding = (x, z, ry, w, d, h, gy, core) => {
@@ -2428,34 +2428,34 @@ export class Environment {
         y += th;
         if (i < tiers - 1) { const sh = 0.7 + rnd() * 0.14; tw *= sh; td *= 0.7 + rnd() * 0.14; }
       }
-      // roof
+      // 屋顶
       const rr = rnd();
       const gray = '#b7bcc2';
-      if (tall && rr < 0.28) {                       // stepped art-deco crown + spire
+      if (tall && rr < 0.28) {                       // 阶梯式装饰艺术风格冠顶 + 尖顶
         let cw = tw, cd = td, cy = y;
         for (let j = 0; j < 3; j++) { cw *= 0.72; cd *= 0.72; const ch = 5 - j; B(cw, ch, cd, cy, pal[0], 0); cy += ch; }
         P.push(tag(xf(cyl(0.25, 0.7, 16, 6, '#d6dadf'), 0, cy + 8, 0), 0, seed, gy));
         P.push(tag(xf(sph(0.8, 6, 4, '#ff4a3a', 2), 0, cy + 16.4, 0), 0, seed, gy));
-      } else if (tall && rr < 0.5) {                 // slanted glass top
+      } else if (tall && rr < 0.5) {                 // 倾斜玻璃顶
         const sg = prep(new THREE.BoxGeometry(tw, 16, td), pal[0]);
         const pa = sg.attributes.position;
         for (let i = 0; i < pa.count; i++) if (pa.getY(i) > 0 && pa.getX(i) > 0) pa.setY(i, pa.getY(i) - 13);
         sg.computeVertexNormals();
         P.push(tag(tint(xf(sg, 0, y + 8, 0), k), 3, seed, gy));
-      } else if (tall && rr < 0.72) {                // antenna mast pair
+      } else if (tall && rr < 0.72) {                // 一对天线桅杆
         B(tw * 0.5, 4, td * 0.5, y, gray, 0);
         for (const [ax, ah] of [[-tw * 0.12, 18 + rnd() * 16], [tw * 0.14, 10 + rnd() * 8]]) {
           P.push(tag(xf(cyl(0.3, 0.45, ah, 5, '#d0d4d9'), ax, y + 4 + ah / 2, 0), 0, seed, gy));
           P.push(tag(xf(sph(0.75, 6, 4, '#ff4a3a', 2), ax, y + 4 + ah + 0.4, 0), 0, seed, gy));
         }
-      } else if (tall) {                             // pyramid cap
+      } else if (tall) {                             // 金字塔形顶盖
         P.push(tag(xf(cyl(0.01, Math.min(tw, td) * 0.7, 12, 4, rnd() < 0.5 ? '#9cc4b4' : '#d9a58e'), 0, y + 6, 0, Math.PI / 4), 0, seed, gy));
-      } else if (mid && rr < 0.4) {                  // wooden water tower on stilts
+      } else if (mid && rr < 0.4) {                  // 高跷上的木质水塔
         const wx = (rnd() - 0.5) * tw * 0.4, wz = (rnd() - 0.5) * td * 0.4;
         for (const [lx, lz] of [[-1.1, -1.1], [1.1, -1.1], [1.1, 1.1], [-1.1, 1.1]]) P.push(tag(xf(box(0.25, 3.2, 0.25, '#6b5a4c'), wx + lx, y + 1.6, wz + lz), 0, seed, gy));
         P.push(tag(xf(cyl(1.7, 1.7, 3.4, 10, '#b58d67'), wx, y + 4.9, wz), 0, seed, gy));
         P.push(tag(xf(cyl(0.12, 1.9, 1.5, 10, '#8b7361'), wx, y + 7.3, wz), 0, seed, gy));
-      } else {                                       // rooftop units / plant room
+      } else {                                       // 屋顶设备 / 设备间
         const n = 1 + Math.floor(rnd() * 3);
         for (let j = 0; j < n; j++) {
           const uw = 2.5 + rnd() * 4, ud = 2.5 + rnd() * 4, uh = 1.4 + rnd() * 2.2;
@@ -2475,10 +2475,10 @@ export class Environment {
       place(P, x, z, 0);
     };
 
-    // --- landmarks ---
+    // --- 地标性建筑 ---
     const lm = [];
     const at = (a, dd) => { const [x, z] = polar(a, dd); return [x, z, city.heightAt(x, z)]; };
-    { // observation needle on the waterfront
+    { // 滨水区的观景尖塔
       const [x, z, gy] = at(13, 600); const P = []; const sd = rnd();
       P.push(tag(xf(cyl(2.2, 4.2, 128, 12, '#eef0f2'), 0, gy + 64, 0), 0, sd, gy));
       for (let j = 0; j < 3; j++) { const a = j * 2.094; P.push(tag(beam(Math.cos(a) * 9, gy, Math.sin(a) * 9, Math.cos(a) * 2, gy + 40, Math.sin(a) * 2, 1.2, '#e3e6ea'), 0, sd, gy)); }
@@ -2490,7 +2490,7 @@ export class Environment {
       P.push(tag(xf(sph(0.9, 6, 4, '#ff4a3a', 2), 0, gy + 170.5, 0), 0, sd, gy));
       place(P, x, z, 0); lm.push([x, z, 22]);
     }
-    { // twisting tower
+    { // 扭转塔楼
       const [x, z, gy] = at(27, 790); const P = []; const sd = rnd();
       for (let j = 0; j < 40; j++) { const g = tag(xf(box(25, 4.25, 25, '#aec6d6'), 0, gy + j * 4.2 + 2.1, 0, j * 0.042), 3, sd, gy); P.push(g); }
       P.push(tag(xf(box(18, 3, 18, '#e8edf0'), 0, gy + 169.5, 0, 40 * 0.042), 0, sd, gy));
@@ -2498,7 +2498,7 @@ export class Environment {
       P.push(tag(xf(sph(0.9, 6, 4, '#ff4a3a', 2), 0, gy + 197.5, 0), 0, sd, gy));
       place(P, x, z, ryGrid); lm.push([x, z, 24]);
     }
-    { // domed civic hall on the waterfront
+    { // 滨水区的穹顶市政厅
       const [x, z, gy] = at(41, 590); const P = []; const sd = rnd();
       P.push(tag(xf(box(46, 12, 30, '#f2ece0'), 0, gy + 5.4, 0), 1, sd, gy));
       P.push(tag(xf(box(47, 1, 31, '#dccfb8'), 0, gy + 11.6, 0), 0, sd, gy));
@@ -2508,7 +2508,7 @@ export class Environment {
       P.push(tag(xf(sph(1.9, 10, 6, '#9fcabd'), 0, gy + 37.5, 0), 0, sd, gy));
       place(P, x, z, ryGrid); lm.push([x, z, 30]);
     }
-    { // twin towers + sky bridge
+    { // 双塔 + 空中连廊
       const [x, z, gy] = at(5, 770); const sd = rnd(); const P = [];
       for (const sx of [-15, 15]) {
         P.push(tag(xf(box(20, 124, 20, '#b7c9d8'), sx, gy + 61.4, 0), 3, sd, gy));
@@ -2520,10 +2520,10 @@ export class Environment {
       P.push(tag(xf(box(10, 6, 7, '#e9edf0'), 0, gy + 84, 0), 2, sd, gy));
       place(P, x, z, ryGrid); lm.push([x, z, 32]);
     }
-    { // stepped art-deco tower with spire
+    { // 带尖顶的阶梯式装饰艺术塔楼
       const [x, z, gy] = at(34, 705); makeBuilding(x, z, ryGrid, 30, 30, 150, gy, 1); lm.push([x, z, 24]);
     }
-    { // slant-topped glass tower
+    { // 斜顶玻璃塔
       const [x, z, gy] = at(19, 840); const sd = rnd(); const P = [];
       P.push(tag(xf(box(30, 160, 24, '#a9c0d2'), 0, gy + 79.4, 0), 3, sd, gy));
       const sg = prep(new THREE.BoxGeometry(30, 26, 24), '#a9c0d2'); const pa = sg.attributes.position;
@@ -2534,7 +2534,7 @@ export class Environment {
     }
     const nearLandmark = (x, z, r) => lm.some((l) => Math.hypot(l[0] - x, l[1] - z) < l[2] + r);
 
-    // --- street grid of blocks ---
+    // --- 街区街道网格 ---
     const [dcx, dcz] = polar(24, 760);
     const pitch = 46;
     for (let bx = -13; bx <= 13; bx++) {
@@ -2555,7 +2555,7 @@ export class Environment {
           const gy = city.heightAt(x, z);
           if (gy < WATER_Y + 2.4) continue;
           let h = 12 + rnd() * 22 + core * core * (50 + rnd() * 110) * (sz === 1 ? 1 : 0.7);
-          if (bz >= 5) h = Math.min(h, 26 + rnd() * 16);   // lower waterfront edge
+          if (bz >= 5) h = Math.min(h, 26 + rnd() * 16);   // 较低的滨水边缘
           if (h > 60 && rnd() < 0.1) { roundTower(x, z, Math.min(w, d) * 0.5, h, gy, '#d9e3ec', '#eef1f3'); continue; }
           makeBuilding(x, z, ryGrid + (rnd() - 0.5) * 0.04, w, d, h, gy, core);
         }
@@ -2569,11 +2569,11 @@ export class Environment {
     this.root.add(this.city);
   }
 
-  // ------------------------------------------------------------------ living things: sailboats, buoys, gulls, ferris wheel
+  // ------------------------------------------------------------------ 动态物体：帆船、浮标、海鸥、摩天轮
   _buildLife() {
     const U = this.U;
     const rnd = mulberry(77);
-    // ferris wheel (rotating)
+    // 摩天轮（旋转）
     const fMat = this.staticScenery.material;
     this.ferris = new THREE.Mesh(this._ferrisGeo, fMat);
     this.ferris.name = 'FerrisWheel';
@@ -2582,7 +2582,7 @@ export class Environment {
     this.ferris.frustumCulled = false;
     this.root.add(this.ferris);
 
-    // sailboats (instanced)
+    // 帆船（实例化）
     const sp = [hullGeo({ L: 7, B: 2.3, D: 0.7, F: 0.8, sheer: 0.3, hull: '#fbfaf6', stripe: '#6fa6cf', bottom: '#d0675c', deck: '#d8c7a4' })];
     sp.push(xf(cyl(0.07, 0.09, 10, 6, '#e6e2da'), 0, 5.8, 0.4));
     sp.push(beam(0, 1.8, 0.4, 0, 1.7, -3.2, 0.1, '#e6e2da'));
@@ -2599,7 +2599,7 @@ export class Environment {
     this.sailInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.root.add(this.sailInst);
 
-    // buoys (instanced, tinted)
+    // 浮标（实例化，着色）
     const bp = [
       xf(cyl(0.42, 0.5, 1.3, 12, '#ffffff'), 0, 0.2, 0),
       xf(cyl(0.05, 0.42, 0.7, 12, '#ffffff'), 0, 1.2, 0),
@@ -2611,7 +2611,7 @@ export class Environment {
     const bMat = patchScenery(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4 }), U, { waterline: true });
     const b = this.bounds;
     const buoySpec = [];
-    const chx = 0.625, chz = -0.781; // channel toward the port
+    const chx = 0.625, chz = -0.781; // 通往港口的航道
     for (let i = 0; i < 4; i++) {
       const cx = 62 + i * 40 * chx, cz = -70 + i * 40 * chz;
       buoySpec.push({ x: cx - chz * 14, z: cz + chx * 14, col: '#ef6b61', s: 1.1 });
@@ -2628,7 +2628,7 @@ export class Environment {
     for (const s of this.buoys) this._foamShapes.push({ ax: s.x, az: s.z, bx: s.x, bz: s.z, r: 0.55 * s.s });
     if (!this._marina) this._buildFoamField(this._foamShapes);
 
-    // gulls (instanced, wing flap in the vertex shader)
+    // 海鸥（实例化，顶点着色器中振翅）
     const gp = [];
     gp.push(xf(sph(0.5, 8, 6, '#fbfbf8'), 0, 0, 0, 0, 0, 0, 0.22, 0.2, 0.72));
     gp.push(xf(sph(0.14, 8, 6, '#fbfbf8'), 0, 0.08, 0.38));
@@ -2660,8 +2660,8 @@ export class Environment {
     this._animate(0);
   }
 
-  // ------------------------------------------------------------------ public API
-  // Water surface height at (x, z) (includes the gentle swell). Matches the sea vertex shader.
+  // ------------------------------------------------------------------ 公共 API
+  // (x, z) 处的水面高度（包含平缓涌浪）。与海面顶点着色器一致。
   waterHeightAt(x, z, t = this.time) {
     let d = 1e5;
     const M = this._marinaData;
@@ -2672,7 +2672,7 @@ export class Environment {
       d = Math.min(d, dd);
     }
     let amp = 0.035 + (0.16 - 0.035) * smooth(3, 70, d);
-    if (M) {   // sheltered basin (matches basinK in the sea vertex shader)
+    if (M) {   // 避风港湾（与海面顶点着色器中的 basinK 一致）
       const b = this.bounds, qx = Math.abs(x - (b.minX + b.maxX) / 2) - (b.maxX - b.minX) / 2, qz = Math.abs(z - (b.minZ + b.maxZ) / 2) - (b.maxZ - b.minZ) / 2;
       const da = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0);
       amp *= 0.45 + 0.55 * smooth(60, 210, da);
@@ -2681,11 +2681,11 @@ export class Environment {
     return WATER_Y + h * amp;
   }
 
-  // How lively the water at the stage edges is, 0..1 (FX: wave slaps / spray bursts against the decks). Marina basins
-  // are sheltered and glassy: keep spray to a rare, small lap.
+  // 关卡边缘水面的活跃程度，0..1（特效：拍向甲板的浪花 / 飞溅水雾）。码头港湾
+  // 避风且平静如镜：水雾仅保留为偶尔的小幅拍打。
   get seaState() { return this._marina ? 0.15 : 1; }
 
-  // Sky colours for other modules (e.g. UI tint, character rim light). Linear THREE.Colors — do not mutate.
+  // 供其他模块使用的天空颜色（例如 UI 色调、角色边缘光）。线性 THREE.Color — 不要修改。
   getSkyColors() {
     const U = this.U;
     return {
@@ -2695,8 +2695,8 @@ export class Environment {
     };
   }
 
-  // New stage: rebuild everything that hugs the deck (pilings, fenders/ladders, moored boats, foam field) and refit the
-  // sun's shadow camera to the new arena bounds.
+  // 新关卡：重建所有贴着甲板的物体（木桩、护舷/梯子、系泊船只、泡沫场），并重新适配
+  // 太阳阴影相机到新的场地边界。
   rebuildForArena(bounds, rects) {
     this._marina = this._stageMarina();
     this.bounds = { ...bounds };
@@ -2708,7 +2708,7 @@ export class Environment {
     this._bakeFarReflection();
   }
 
-  // pilings / dock kit / moored boats / foam field for the current footprint + mode
+  // 当前 footprint + 模式下的木桩 / 码头组件 / 系泊船只 / 泡沫场
   _rebuildDock() {
     for (const o of [this.pilings, this.dockProps, ...(this.moored || []).map((m) => m.mesh)]) {
       if (!o) continue;
@@ -2717,10 +2717,10 @@ export class Environment {
     }
     this._buildDock();
     for (const s of this.buoys || []) this._foamShapes.push({ ax: s.x, az: s.z, bx: s.x, bz: s.z, r: 0.55 * s.s });
-    if (!this._marina) this._buildFoamField(this._foamShapes);   // marina: _applyMarina builds it with the contours
+    if (!this._marina) this._buildFoamField(this._foamShapes);   // 码头模式：_applyMarina 用轮廓构建
   }
 
-  // Replace the deck outline (array of {minX,maxX,minZ,maxZ}) → foam/under-deck shading follow. Pilings are built once.
+  // 替换甲板轮廓（{minX,maxX,minZ,maxZ} 数组）→ 泡沫/甲板下阴影随之更新。木桩只构建一次。
   setFootprint(rects) {
     this.footprint = rects.slice(0, MAX_RECTS).map((r) => ({ ...r }));
     this._writeRects();
@@ -2746,17 +2746,17 @@ export class Environment {
     U.uSunLight.value.copy(lin(T.sunColor, T.sunIntensity / Math.PI));
     U.uSeaAmbient.value.copy(U.uSkyMid.value).lerp(U.uHorizon.value, 0.5).multiplyScalar(T.seaAmbientK);
     U.uSunSpec.value = T.sunSpec; U.uWaveStrength.value = T.waveStrength;
-    this.grade = T.grade;    // colour grade the renderer applies for this theme
-    // sky extras (compiled in only for themes that use them, so the other themes run the exact same shader)
+    this.grade = T.grade;    // 渲染器为此主题应用的调色
+    // 天空附加项（仅为使用它的主题编译进来，使其他主题运行完全相同的着色器）
     const shafts = !!T.shafts;
     if (('SKY_SHAFTS' in this.skyMat.defines) !== shafts) {
       if (shafts) this.skyMat.defines.SKY_SHAFTS = ''; else delete this.skyMat.defines.SKY_SHAFTS;
       this.skyMat.needsUpdate = true;
     }
-    // marina water: mode switch rebuilds the dock kit (the level may also have changed since the last call)
+    // 码头水域：模式切换会重建码头组件（自上次调用以来关卡可能也已改变）
     const stageMarina = this._stageMarina();
     if (stageMarina !== this._marina) { this._marina = stageMarina; this._rebuildDock(); }
-    // marina look for this light (every theme resolves to a full set, so nothing lingers from the previous one)
+    // 此光照下的码头外观（每个主题都解析为完整的一套，因此不会残留上一个主题的设置）
     const MA = { channel: null, shade: null, calm: 0.55, lap: 1.0, caustic: 1.5, wet: 0.5, ...(T.marina || {}) };
     if (MA.channel) U.uChannelCol.value.set(MA.channel); else U.uChannelCol.value.set(T.seaDeep).multiplyScalar(0.65);
     if (MA.shade) U.uShadeCol.value.set(MA.shade); else U.uShadeCol.value.set(T.seaDeep).multiplyScalar(0.12);
@@ -2766,8 +2766,8 @@ export class Environment {
 
     this.sun.color.set(T.sunColor);
     this.sun.intensity = T.sunIntensity;
-    // main.js lifts the sky fill once after construction (max(theme, HEMI_FLOOR)); apply the same floor on every theme
-    // change so a stage/time looks identical whether it was booted into or switched to mid-session
+    // main.js 在构建后提升一次天空补光（max(theme, HEMI_FLOOR)）；在每次主题
+    // 切换时也应用相同下限，使关卡/时段无论启动即进入还是中途切换，外观都一致
     this.hemi.color.set(T.hemiSky); this.hemi.groundColor.set(T.hemiGround);
     this.hemi.intensity = Math.max(T.hemiIntensity, HEMI_FLOOR);
     this.fogColor.copy(U.uHorizon.value).lerp(U.uSkyMid.value, 0.15);
@@ -2792,26 +2792,26 @@ export class Environment {
 
   _animate() {
     const t = this.time;
-    // moored boats: gentle bob + roll
+    // 系泊船只：轻缓的上下浮动 + 横摇
     for (const m of this.moored) {
       const s = m.spec;
       m.mesh.position.y = this.waterHeightAt(s.x, s.z, t) + 0.03 * Math.sin(t * 1.3 + m.phase);
       m.mesh.rotation.z = m.roll * Math.sin(t * 0.9 + m.phase);
       m.mesh.rotation.x = 0.012 * Math.sin(t * 0.7 + m.phase * 2);
     }
-    // sailboats circle the bay slowly
+    // 帆船绕海湾缓慢航行
     for (let i = 0; i < this.sailboats.length; i++) {
       const s = this.sailboats[i];
       const a = s.a + s.w * t;
       const x = Math.cos(a) * s.d, z = Math.sin(a) * s.d;
-      const heading = Math.atan2(-Math.sin(a) * Math.sign(s.w), Math.cos(a) * Math.sign(s.w)); // tangent
+      const heading = Math.atan2(-Math.sin(a) * Math.sign(s.w), Math.cos(a) * Math.sign(s.w)); // 切线
       const y = this.waterHeightAt(x, z, t);
       _e.set(0.03 * Math.sin(t * 0.8 + s.phase), heading, (0.13 + 0.05 * Math.sin(t * 0.6 + s.phase)) * Math.sign(s.w), 'YXZ');
       _m4.compose(_v.set(x, y, z), _q.setFromEuler(_e), _s.setScalar(s.s));
       this.sailInst.setMatrixAt(i, _m4);
     }
     this.sailInst.instanceMatrix.needsUpdate = true;
-    // buoys bob and tilt
+    // 浮标上下浮动并倾斜
     for (let i = 0; i < this.buoys.length; i++) {
       const b = this.buoys[i];
       const y = this.waterHeightAt(b.x, b.z, t) + 0.06 * Math.sin(t * 1.7 + b.phase);
@@ -2820,7 +2820,7 @@ export class Environment {
       this.buoyInst.setMatrixAt(i, _m4);
     }
     this.buoyInst.instanceMatrix.needsUpdate = true;
-    // gulls circle + bank
+    // 海鸥盘旋 + 倾斜转弯
     for (let i = 0; i < this.gulls.length; i++) {
       const g = this.gulls[i];
       const a = g.a0 + g.w * t;
@@ -2833,7 +2833,7 @@ export class Environment {
       this.gullInst.setMatrixAt(i, _m4);
     }
     this.gullInst.instanceMatrix.needsUpdate = true;
-    // ferris wheel + lighthouse beam
+    // 摩天轮 + 灯塔光束
     this.ferris.rotation.z = t * 0.045;
     this.lhBeam.rotation.y = t * 0.55;
   }

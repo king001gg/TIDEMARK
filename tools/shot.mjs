@@ -1,6 +1,6 @@
-// Headless screenshot/audit helper.
-// usage: node tools/shot.mjs <url> <out.png> [--w 1600] [--h 900] [--wait 2500] [--eval "js expr"] [--evalAfter "js"] [--waitAfter 1000]
-// Prints console errors/warnings from the page. Uses the system Chrome with GPU (ANGLE/Metal) so WebGL renders.
+// 无头截图/审计辅助脚本。
+// 用法：node tools/shot.mjs <url> <out.png> [--w 1600] [--h 900] [--wait 2500] [--eval "js expr"] [--evalAfter "js"] [--waitAfter 1000]
+// 打印页面的控制台错误/警告。使用系统 Chrome 并启用 GPU（ANGLE/Metal），以便 WebGL 渲染。
 import puppeteer from 'puppeteer-core';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';

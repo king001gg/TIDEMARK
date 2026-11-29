@@ -1,4 +1,4 @@
-// INKWAVE character lab — preview + deterministic capture harness for src/game/character.js
+// TIDEMARK 角色实验室 —— src/game/character.js 的预览 + 确定性截帧测试工具
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -13,7 +13,7 @@ import { G } from '../src/core/ctx.js';
 const params = new URLSearchParams(location.search);
 if (params.get('ui') === '0') document.body.classList.add('hide');
 
-// ---------------------------------------------------------------- renderer / scene
+// ---------------------------------------------------------------- 渲染器 / 场景
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
@@ -30,7 +30,7 @@ camera.position.set(1.6, 1.3, 2.6);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0.75, 0); controls.enableDamping = true; controls.update();
 
-// sky: gradient dome + sun (also PMREM'd for reflections, like the game's environment)
+// 天空：渐变穹顶 + 太阳（也做 PMREM 供反射使用，与游戏环境一致）
 function makeSky() {
   const g = new THREE.SphereGeometry(80, 48, 24);
   const m = new THREE.ShaderMaterial({
@@ -40,7 +40,7 @@ function makeSky() {
     fragmentShader: `uniform vec3 top; uniform vec3 hor; uniform vec3 bot; uniform vec3 sun; varying vec3 vD;
       void main(){ float y = vD.y; vec3 c = y > 0.0 ? mix(hor, top, pow(clamp(y,0.0,1.0), 0.6)) : mix(hor, bot, clamp(-y*3.0,0.0,1.0));
         float s = max(dot(vD, sun), 0.0); c += vec3(1.0,0.95,0.85) * (pow(s, 900.0) * 30.0 + pow(s, 12.0) * 0.25);
-        // a couple of soft cloud bands for reflection interest
+        // 几条柔和的云带，为反射增添意趣
         float cl = smoothstep(0.55, 0.9, sin(vD.x * 6.0 + sin(vD.z * 4.0)) * 0.5 + 0.5) * smoothstep(0.05, 0.25, y) * smoothstep(0.6, 0.3, y);
         c = mix(c, vec3(1.0), cl * 0.55);
         gl_FragColor = vec4(c, 1.0); }`,
@@ -61,7 +61,7 @@ sun.shadow.mapSize.set(4096, 4096); sun.shadow.bias = -0.0002; sun.shadow.normal
 const sc = sun.shadow.camera; sc.left = -6; sc.right = 6; sc.top = 6; sc.bottom = -6; sc.near = 0.5; sc.far = 30;
 scene.add(sun); scene.add(sun.target);
 
-// concrete ground with 1 m tile seams (canvas texture)
+// 混凝土地面，带 1 m 砖缝（画布纹理）
 function concreteTex() {
   const c = document.createElement('canvas'); c.width = c.height = 512; const x = c.getContext('2d');
   x.fillStyle = '#d9d6cf'; x.fillRect(0, 0, 512, 512);
@@ -75,15 +75,15 @@ function concreteTex() {
 const ground = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ map: concreteTex(), roughness: 0.92, color: '#ffffff' }));
 ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
 
-// ink puddle (swim context) + wall (climb context)
+// 墨水池（游泳情境）+ 墙壁（攀爬情境）
 const puddleMat = new THREE.MeshPhysicalMaterial({ color: '#ff8a14', roughness: 0.15, clearcoat: 1, clearcoatRoughness: 0.05 });
 const puddle = new THREE.Mesh(new THREE.CircleGeometry(1.6, 64), puddleMat); puddle.rotation.x = -Math.PI / 2; puddle.position.y = 0.002; puddle.receiveShadow = true; puddle.visible = false; scene.add(puddle);
 const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 3, 0.3), new THREE.MeshStandardMaterial({ color: '#e7e1d6', roughness: 0.85 }));
 wall.position.set(0, 1.5, PLAYER.radius + 0.15); wall.castShadow = true; wall.receiveShadow = true; wall.visible = false; scene.add(wall);
 const wallInk = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 2.4), puddleMat); wallInk.position.set(0, 1.2, PLAYER.radius - 0.002); wallInk.rotation.y = Math.PI; wallInk.visible = false; scene.add(wallInk);
 
-// ---------------------------------------------------------------- terrain (foot-IK tests) + physics stub
-// The character raycasts the ground through G.physics exactly like in-game (G.scene must be its parent scene).
+// ---------------------------------------------------------------- 地形（足部 IK 测试）+ 物理占位实现
+// 角色像游戏中一样通过 G.physics 对地面做射线检测（G.scene 必须是其父场景）。
 const TERRAINS = ['flat', 'ramp', 'stairs', 'box', 'slope'];
 const terrainMat = new THREE.MeshStandardMaterial({ color: '#d8d2c6', roughness: 0.85 });
 const terrainGroup = new THREE.Group(); scene.add(terrainGroup);
@@ -104,7 +104,7 @@ function terrainH(x, z, name) {
 function buildTerrain() {
   for (const c of [...terrainGroup.children]) { terrainGroup.remove(c); c.geometry.dispose(); }
   if (L.terrain === 'flat') return;
-  // sample the height field into a coarse mesh (steps get vertical risers from the sharp sampling)
+  // 将高度场采样成粗糙网格（锐利采样使台阶产生垂直踢面）
   const x0 = -1.6, x1 = 1.6, z0 = 1.4, z1 = 10.2, nx = 32, nz = 352;
   const g = new THREE.PlaneGeometry(x1 - x0, z1 - z0, nx, nz); g.rotateX(-Math.PI / 2); g.translate((x0 + x1) / 2, 0, (z0 + z1) / 2);
   const pa = g.attributes.position;
@@ -121,21 +121,21 @@ const labPhys = {
     out.hit = true; out.dist = o.y - h; out.point.set(o.x, h, o.z);
     const e = 0.004, hx = terrainH(o.x + e, o.z) - terrainH(o.x - e, o.z), hz = terrainH(o.x, o.z + e) - terrainH(o.x, o.z - e);
     out.normal.set(-hx / (2 * e), 1, -hz / (2 * e)).normalize();
-    if (out.normal.y < 0.5) out.normal.set(0, 1, 0); // stair riser edge: treat the tread as flat
+    if (out.normal.y < 0.5) out.normal.set(0, 1, 0); // 楼梯踢面边缘：将踏板视为平面
     out.face = -1; out.block = -1; out.u = 0; out.v = 0;
     return out;
   },
 };
 G.scene = scene; G.physics = labPhys; G.actors = [];
 
-// post: bloom (threshold ~0.9 like the game)
+// 后处理：泛光（阈值约 0.9，与游戏一致）
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.4, 1.25);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
-// ---------------------------------------------------------------- characters
+// ---------------------------------------------------------------- 角色
 const muzzleDot = new THREE.Mesh(new THREE.SphereGeometry(0.012, 12, 8), new THREE.MeshBasicMaterial({ color: '#ff0044', depthTest: false }));
 muzzleDot.renderOrder = 10; muzzleDot.visible = params.get('muzzle') === '1'; scene.add(muzzleDot);
 
@@ -145,7 +145,7 @@ const L = {
   loco: 'idle', dance: null, hurt: 0, lineup: false, frozen: false, circle: false, isLocal: true,
   terrain: 'flat', travel: false, follow: false,
 };
-// the lab plays the actor's WeaponRunner for the new kinds (splatling spin-up/stream, dualies hands + dodge lock)
+// 实验室为新武器类型驱动角色的 WeaponRunner（旋转枪预热/持续射击、双枪双手 + 闪避锁定）
 const RUN = { charging: false, charge: 0, streaming: false, burstFrac: 0, lockT: 0, dodge: null, rollsLeft: 2, hand: 1, sinceHand: [99, 99] };
 const S = { time: 0, speed: 0, localMove: { x: 0, z: 0 }, grounded: true, vy: 0, aimPitch: 0, firing: false, charge: 0, rolling: false, form: 'kid', wallNormal: new THREE.Vector3(0, 0, -1), ink: 0.8, lowInk: false, special: 0, invuln: false, runner: RUN };
 const DG = { t: -1, x: 0, z: 1, dur: 0.3, dist: 2.8, done: 0 };
@@ -188,7 +188,7 @@ function makeCrowd() {
   });
 }
 
-// ---------------------------------------------------------------- locomotion presets
+// ---------------------------------------------------------------- 移动预设
 const LOCO = {
   idle: [0, 0, 0], walk: [1.8, 0, 1], run: [PLAYER.runSpeed, 0, 1], strafeL: [4.6, -1, 0], strafeR: [4.6, 1, 0], back: [4.2, 0, -1], diag: [PLAYER.runSpeed, 0.7, 0.7],
 };
@@ -207,10 +207,10 @@ function setForm(f) {
   setLoco(L.loco);
 }
 
-// ---------------------------------------------------------------- simulation
-// Travel mode plays the engine's role (actor.js): input → velocity with the same accel/decel, root motion, facing
-// (toward travel, or held for strafing/aiming), terrain height, jumps with gravity. Otherwise the lab stands the
-// hero still and feeds speed/localMove (the character treats that as a treadmill).
+// ---------------------------------------------------------------- 模拟
+// 移动模式扮演引擎的角色（actor.js）：输入 → 速度，使用相同的加速/减速、根骨运动、朝向
+// （朝向行进方向，或为横移/瞄准而保持）、地形高度、带重力的跳跃。否则实验室让
+// 主角原地站立，并输入 speed/localMove（角色会将其视为跑步机）。
 const E = { vel: new THREE.Vector3(), move: new THREE.Vector2(), spd: PLAYER.runSpeed, face: 'move', faceYaw: 0, vy: 0, air: false, turn: 0 };
 function engineStep(dt) {
   const r = hero.root;
@@ -226,7 +226,7 @@ function engineStep(dt) {
     E.vy -= PLAYER.gravity * (E.vy < 0 ? 1.18 : 1) * dt; r.position.y += E.vy * dt;
     if (r.position.y <= h && E.vy < 0) { const imp = -E.vy; r.position.y = h; E.air = false; E.vy = 0; hero.trigger('land', imp); }
   } else {
-    // capsule-ish ground follow: snap down, ease up over steps
+    // 类胶囊地面跟随：向下贴合，上台阶时平滑过渡
     r.position.y = h > r.position.y ? r.position.y + (h - r.position.y) * (1 - Math.exp(-dt * 40)) : h;
   }
   const hs = Math.hypot(E.vel.x, E.vel.z);
@@ -245,7 +245,7 @@ function stepSim(dt) {
   _lastRoot.copy(hero.root.position);
   if (L.travel) engineStep(dt);
   else if (jumpT >= 0) {
-    // jump arc in place (the lab plays the role of the engine and moves root.y)
+    // 原地跳跃弧线（实验室扮演引擎并移动 root.y）
     jumpT += dt;
     const vy = PLAYER.jumpVel - PLAYER.gravity * jumpT;
     const y = PLAYER.jumpVel * jumpT - 0.5 * PLAYER.gravity * jumpT * jumpT;
@@ -257,7 +257,7 @@ function stepSim(dt) {
   if (autoFire) {
     const W = L.weapon;
     if (W === 'splatling') {
-      // 0.85 s spin-up → 1.2 s stream at 15 Hz → a beat of rest → again
+      // 0.85 秒预热 → 1.2 秒以 15 Hz 持续射击 → 停顿一拍 → 重复
       RUN.cyc = (RUN.cyc || 0) + dt; const c = RUN.cyc % 2.5;
       RUN.charging = c < 0.85; RUN.charge = RUN.charging ? c / 0.85 : 0; S.charge = RUN.charge;
       RUN.streaming = c >= 0.85 && c < 2.05; RUN.burstFrac = RUN.streaming ? 1 - (c - 0.85) / 1.2 : 0;
@@ -275,7 +275,7 @@ function stepSim(dt) {
       if (W === 'charger') S.charge = Math.min(1, S.charge + dt / 1.0);
     }
   } else if (L.weapon === 'splatling') { RUN.charging = false; RUN.streaming = false; RUN.charge = 0; }
-  // dualies dodge roll: the lab plays the engine's fast-out root motion (~2.8 m over 0.3 s), then the lock
+  // 双枪闪避翻滚：实验室扮演引擎的快速外移根骨运动（0.3 秒约 2.8 m），然后锁定
   if (DG.t >= 0) {
     const u0 = Math.min(1, DG.t / DG.dur); DG.t += dt; const u1 = Math.min(1, DG.t / DG.dur);
     const f = (u) => 1 - Math.pow(1 - u, 2.2);
@@ -284,7 +284,7 @@ function stepSim(dt) {
     RUN.dodge = u1 < 1 ? DG : null;
     if (u1 >= 1) { DG.t = -1; RUN.lockT = 0.5; }
   }
-  // circle mode: root moves along a circle (tests turn lean / hair lag)
+  // 圆周模式：根骨沿圆周移动（测试转向倾斜 / 头发滞后）
   if (L.circle && hero) {
     const r = 2.2, w = S.speed / r;
     const a = labT * w;
@@ -297,7 +297,7 @@ function stepSim(dt) {
 }
 function simulate(seconds) { const h = 1 / 60; let t = 0; while (t < seconds - 1e-9) { stepSim(h); t += h; } }
 
-// ---------------------------------------------------------------- cameras
+// ---------------------------------------------------------------- 相机
 const CAMS = {
   front: { p: [1.35, 1.25, 2.35], t: [0, 0.78, 0] },
   back: { p: [-0.55, 2.05, -3.3], t: [0.05, 1.05, 1.2] },
@@ -333,7 +333,7 @@ function setCam(name) {
   L.cam = name; refreshUI();
 }
 
-// ---------------------------------------------------------------- render
+// ---------------------------------------------------------------- 渲染
 function drawCalls(obj) { let n = 0; obj.traverseVisible((o) => { if (o.isMesh) n++; }); return n; }
 const hud = document.getElementById('hud');
 let fpsAcc = 0, fpsN = 0, fps = 0;
@@ -422,7 +422,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); });
 
-// ---------------------------------------------------------------- scripting API (headless capture)
+// ---------------------------------------------------------------- 脚本 API（无头截帧）
 window.lab = {
   THREE, S, L, get hero() { return hero; }, get crowd() { return crowd; }, scene, camera, renderer,
   set(o) { for (const k in o) { if (k === 'localMove') Object.assign(S.localMove, o[k]); else S[k] = o[k]; } refreshUI(); },
@@ -437,19 +437,19 @@ window.lab = {
   freeze(on = true) { L.frozen = on; refreshUI(); },
   step(sec) { simulate(sec); render(); },
   render() { render(); },
-  /** dualies roll: root-space direction (+z forward, +x = the kid's left), the lab moves the root like the engine */
+  /** 双枪翻滚：根骨空间方向（+z 向前，+x = 角色的左侧），实验室像引擎一样移动根骨 */
   dodge(x = 1, z = 0, t = 0.3) { const l = Math.hypot(x, z) || 1; DG.x = x / l; DG.z = z / l; DG.dur = t; DG.t = 0; RUN.lockT = 0; hero.trigger('dodge', { x: DG.x, z: DG.z, t }); RUN.dodge = DG; },
   RUN, DG,
-  /** travel mode: world move direction (x,z) (0,0 = stop), speed; facing 'move' (turn toward travel) or a fixed yaw */
+  /** 移动模式：世界移动方向 (x,z)（0,0 = 停止）、速度；朝向 'move'（转向行进方向）或固定 yaw */
   move(x, z, spd) { L.travel = true; E.move.set(x, z); if (spd !== undefined) E.spd = spd; },
   face(mode, yaw = 0, turn = 0) { E.face = mode; E.faceYaw = yaw; E.turn = turn; },
   jump() { if (L.travel) { if (!E.air) { E.air = true; E.vy = PLAYER.jumpVel; hero.trigger('jump'); } } else { jumpT = 0; hero.trigger('jump'); } },
   terrain(name) { L.terrain = name; buildTerrain(); },
   follow(on = true) { L.follow = on; },
   E, terrainH,
-  /** foot/debug probe: world feet + planted state, IK errors */
+  /** 足部/调试探测：世界坐标脚部 + 着地状态、IK 误差 */
   probe() { const d = hero.dbg; return { t: +labT.toFixed(3), root: hero.root.position.toArray().map((v) => +v.toFixed(3)), moving: d.moving, gv: +d.gv.toFixed(2), feet: d.feet, ik: hero.ikErr.map((v) => +(v * 100).toFixed(2)) }; },
-  /** Reset everything, apply opts, simulate opts.t seconds at 60 Hz, freeze and render. */
+  /** 重置一切，应用 opts，以 60 Hz 模拟 opts.t 秒，冻结并渲染。 */
   go(o = {}) {
     L.frozen = true; labT = 0; jumpT = -1; chargeRamp = !!o.chargeRamp; autoFire = !!o.autoFire; fireTimer = 0;
     Object.assign(S, { speed: 0, localMove: { x: 0, z: 0 }, grounded: true, vy: 0, aimPitch: 0, firing: false, charge: 0, rolling: false, form: 'kid', ink: 0.8, lowInk: false, special: 0, invuln: false, hp: 1, inEnemyInk: false, subAim: false, runner: RUN });
@@ -481,7 +481,7 @@ window.lab = {
   },
 };
 
-// ---------------------------------------------------------------- boot
+// ---------------------------------------------------------------- 启动
 makeHero();
 setCam(params.get('cam') || 'front');
 refreshUI();

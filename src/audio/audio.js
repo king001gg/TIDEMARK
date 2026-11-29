@@ -1,20 +1,20 @@
-// INKWAVE — procedural SFX engine (Web Audio). No audio files: every sound is synthesized per play.
+// TIDEMARK — 程序化音效引擎（Web Audio）。无音频文件：每个声音都在播放时实时合成。
 //
 //   import { audio } from './audio.js';
-//   audio.init()                                   // idempotent; call from a user gesture (also inits music)
-//   audio.setVolumes({ master, music, sfx })       // 0..1 each (perceptual taper)
-//   audio.setListener(pos, forward, up)            // THREE.Vector3-like {x,y,z}; every frame
-//   audio.play(name, { pos, volume = 1, pitch = 1 })   // one-shot; pos → 3D (HRTF, inverse distance) else 2D
+//   audio.init()                                   // 幂等；在用户手势中调用（同时初始化音乐）
+//   audio.setVolumes({ master, music, sfx })       // 各 0..1（按感知曲线衰减）
+//   audio.setListener(pos, forward, up)            // 类似 THREE.Vector3 的 {x,y,z}；每帧调用
+//   audio.play(name, { pos, volume = 1, pitch = 1 })   // 一次性播放；提供 pos → 3D（HRTF，反距离衰减），否则 2D
 //   const h = audio.loop(name, { pos, volume, pitch }); h.set({ volume, pitch, pos }); h.stop(fade = 0.15)
-//   audio.duck(amount = 0.5, seconds = 1.2)        // temporarily lowers the music bus
+//   audio.duck(amount = 0.5, seconds = 1.2)        // 临时压低音乐总线
 //
-// Loop pitch conventions: charger_charge pitch = 1 + 1.5 * charge (0..1); roll / swim / climb pitch ≈ 0.7 + speed
-// factor (≈0.6..1.6), volume ≈ speed / maxSpeed. judge_drumroll works as a 3 s one-shot (play) or open loop (loop).
+// 循环音高约定：charger_charge 的 pitch = 1 + 1.5 * charge（0..1）；roll / swim / climb 的 pitch ≈ 0.7 + speed
+// 系数（≈0.6..1.6），volume ≈ speed / maxSpeed。judge_drumroll 可作为 3 秒一次性音（play）或开放循环（loop）。
 //
-// Graph: voices → [lowpass(distance) → panner] → sfxIn → sfxBus ─┐
-//        voices → reverb send → convolver (plaza IR) → sfxBus     ├→ master → glue comp → limiter → destination
+// 信号图：voices → [lowpass(distance) → panner] → sfxIn → sfxBus ─┐
+//        voices → reverb send → convolver（广场 IR）→ sfxBus     ├→ master → glue comp → limiter → destination
 //        music.js → musicBus → duck ─────────────────────────────┘
-// Every builder works on any BaseAudioContext so tools/audio-test.mjs renders them through OfflineAudioContext.
+// 每个构建器都基于任意 BaseAudioContext 工作，因此 tools/audio-test.mjs 可通过 OfflineAudioContext 渲染它们。
 
 import { DEFAULT_SETTINGS } from '../config.js';
 import {
@@ -22,14 +22,14 @@ import {
   kick, snare, crash, tom, brass, bell, pad, bass,
 } from './music.js';
 
-const MAX_VOICES = 48;   // one-shots alive at once (oldest stolen beyond this)
+const MAX_VOICES = 48;   // 同时存活的 one-shot 数量上限（超出后抢占最旧的）
 const MAX_LOOPS = 24;
 const taper = (v) => Math.pow(Math.min(1, Math.max(0, +v || 0)), 1.5);
 const validPos = (p) => !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 const distCut = (d) => (d < 10 ? 22000 : Math.max(900, 22000 * Math.pow(0.5, (d - 10) / 13)));
 
 /* ------------------------------------------------------------------------------------------------------------
- * Grain textures for wet loops (bubbles, squelch, rain, sizzle): JS-rendered, seamlessly looping buffers.
+ * 湿润循环音的颗粒纹理（气泡、吧唧声、雨声、滋滋声）：由 JS 渲染、无缝循环的缓冲区。
  * ----------------------------------------------------------------------------------------------------------*/
 const TEX = {
   bubbles: { dur: 3, rate: 46, f: [230, 950], d: [0.018, 0.065], amp: [0.25, 1], rise: [1.35, 2.3] },
@@ -79,13 +79,13 @@ export function texture(ctx, kind) {
 }
 
 /* ------------------------------------------------------------------------------------------------------------
- * Engine
+ * 引擎
  * ----------------------------------------------------------------------------------------------------------*/
 const NOOP_HANDLE = Object.freeze({ set() {}, stop() {}, playing: false });
 
 export class AudioEngine {
-  // opts: { context (use an existing/offline ctx), seed (deterministic randomness), music: false (don't attach
-  //         the music singleton), raw: true (no master dynamics — used by the test to measure raw levels), hrtf }
+  // opts: { context（使用现有/离线 ctx）、seed（确定性随机）、music: false（不挂载
+  //         音乐单例）、raw: true（不做主输出动态处理 — 供测试测量原始电平）、hrtf }
   constructor(opts = {}) {
     this.opts = opts;
     this.ctx = null; this.ready = false; this.offline = false;
@@ -117,14 +117,14 @@ export class AudioEngine {
     this.sfxIn = g(1);
     this.sfxIn.connect(this.sfxBus); this.sfxBus.connect(this.master);
     this.musicBus.connect(this.duckG); this.duckG.connect(this.master);
-    // shared plaza reverb
+    // 共享广场混响
     this.revSend = g(1);
     this.conv = ctx.createConvolver();
     this.conv.buffer = makeImpulse(ctx, 1.5, 3.4, { pre: 0.012, seed: 3 });
     this.revRet = g(0.6);
     this.revSend.connect(this.conv); this.conv.connect(this.revRet); this.revRet.connect(this.sfxBus);
-    // master dynamics: gentle glue then a safety limiter
-    // sub-sonic / DC safety high-pass on everything
+    // 主输出动态：先温和粘合，再经安全限幅器
+    // 对所有信号做次声/直流安全高通
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 25; hp.Q.value = 0.707;
     this.master.connect(hp);
     if (this.opts.raw) hp.connect(ctx.destination);
@@ -154,7 +154,7 @@ export class AudioEngine {
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) h(); });
   }
 
-  // pre-render grain textures in idle slices so the first swim/roll doesn't hitch
+  // 利用空闲时间片预渲染颗粒纹理，避免首次游泳/翻滚时卡顿
   _warm() {
     const kinds = Object.keys(TEX);
     const step = () => { const k = kinds.shift(); if (!k || !this.ctx) return; texture(this.ctx, k); setTimeout(step, 40); };
@@ -259,13 +259,13 @@ export class AudioEngine {
     o = o || {};
     const now = this.ctx.currentTime;
     const t = Math.max(now, o.at ?? now) + (o.delay || 0);
-    // same sound within a few ms (e.g. 8 droplets landing together) collapses into one
+    // 几毫秒内的同名声音（例如 8 个水滴同时落地）合并为一个
     const lt = this.last.get(name);
     if (lt !== undefined && t >= lt && t - lt < (d.minGap ?? 0.018)) { this.counts.dropped++; return null; }
     const vol = Math.max(0, o.volume ?? 1) * (d.gain ?? 0.5);
     if (vol < 1e-4) return null;
     this.last.set(name, t);
-    // per-name voice limit (drop oldest) + global cap
+    // 每个名称的声部上限（丢弃最旧的）+ 全局上限
     let list = this.byName.get(name);
     if (!list) this.byName.set(name, (list = []));
     for (let i = list.length - 1; i >= 0; i--) if (list[i].v.dead || list[i].stolen) list.splice(i, 1);
@@ -280,7 +280,7 @@ export class AudioEngine {
     try {
       if (d.build) d.build(v, pitch, o);
       else if (d.loop) {
-        // loop sound fired as a one-shot: short burst with a fade out
+        // 以一次性方式触发循环音：短促爆发并淡出
         const len = d.oneShot ?? 1.2;
         voice.burst = true;
         d.loop(v, pitch, o);
@@ -349,7 +349,7 @@ export class AudioEngine {
     return h;
   }
 
-  // duck envelope is tracked in JS (linear points) so overlapping ducks always continue from the exact current value
+  // duck 包络在 JS 中跟踪（线性插值点），使重叠的 duck 始终从当前精确值继续
   _duckAt(t) {
     const P = this._duckPts;
     if (!P || !P.length || t >= P[P.length - 1][0]) return P && P.length ? P[P.length - 1][1] : 1;
@@ -388,14 +388,14 @@ export class AudioEngine {
 }
 
 /* ------------------------------------------------------------------------------------------------------------
- * Sound definitions. build(v, pitch, opts) for one-shots; loop(v, pitch, opts) → { pitch(q, now) } for loops.
- * v.t = start time, v.out = voice output. gain = voice level, max = voices per name, jitter = random pitch ±,
- * reverb = plaza send, minGap = merge window.
+ * 声音定义。一次性音用 build(v, pitch, opts)；循环音用 loop(v, pitch, opts) → { pitch(q, now) }。
+ * v.t = 起始时间，v.out = 声部输出。gain = 声部电平，max = 每个名称的声部数，jitter = 随机音高 ±，
+ * reverb = 广场发送量，minGap = 合并窗口。
  * ----------------------------------------------------------------------------------------------------------*/
 export const SFX = {};
 const def = (name, o) => { SFX[name] = o; };
 
-// shared wet layers
+// 共享的湿润层
 function bloops(v, t0, n, spread, fr, peak, p = 1) {
   for (let i = 0; i < n; i++) {
     const f = v.r(fr[0], fr[1]) * p;
@@ -418,7 +418,7 @@ function uiNote(v, t, m, p, peak) {
   v.tone({ t, type: 'triangle', f: f * 2, a: 0.001, d: 0.07, peak: peak * 0.18 });
 }
 
-/* ---- UI (quiet, pleasant) ---- */
+/* ---- UI（安静、悦耳） ---- */
 def('ui_hover', {
   gain: 0.14, max: 3, jitter: 0.02, reverb: 0, minGap: 0.03,
   build(v, p) {
@@ -464,65 +464,65 @@ def('ui_error', {
   },
 });
 
-/* ---- Weapons ---- */
+/* ---- 武器 ---- */
 def('shoot_shooter', {
   gain: 0.72, max: 8, jitter: 0.05, reverb: 0.07, minGap: 0.02,
   build(v, p) {
-    // three voicings (+ the engine's pitch jitter) so a 10-shot/s stream never machine-guns one sample
+    // 三种音色（加上引擎的音高抖动），使每秒 10 发的连射不会像机关枪一样重复同一个采样
     const vo = v.pick([[1, 1], [1.12, 0.93], [0.9, 1.08]]);
     const k = vo[0] * p, w = vo[1] * p;
-    v.nz({ f: 4200 * k, q: 1.6, a: 0.0004, d: 0.018, peak: 0.66 });                                       // snap (presence)
-    v.tone({ f: 2600 * k, f1: 820 * k, sw: 0.014, a: 0.0005, d: 0.02, peak: 0.26 });                       // "pew" chirp
+    v.nz({ f: 4200 * k, q: 1.6, a: 0.0004, d: 0.018, peak: 0.66 });                                       // 脆响（存在感）
+    v.tone({ f: 2600 * k, f1: 820 * k, sw: 0.014, a: 0.0005, d: 0.02, peak: 0.26 });                       // “pew” 啁啾声
     const bp = v.r(2500, 3100) * k;
-    v.nz({ f: bp, f1: bp * 0.62, sw: 0.05, q: 1.4, a: 0.0008, d: 0.05, peak: 0.8 });                       // pneumatic "pshk"
-    v.tone({ f: 175 * w, f1: 62 * w, sw: 0.05, a: 0.001, d: 0.055, peak: 0.52 });                          // thump
-    v.nz({ t: 0.01, f: v.r(1500, 1900) * w, f1: v.r(520, 680) * w, sw: 0.09, q: v.r(4.5, 7), a: 0.004, d: 0.09, peak: 0.72 }); // wet splort
-    v.bub(v.t + v.r(0.018, 0.035), v.r(900, 1400) * w, 0.12, 0.022, 1.8);                                  // droplet plip
-    v.nz({ ft: 'highpass', f: 5200, a: 0.001, d: 0.06, peak: 0.2 });                                      // air
+    v.nz({ f: bp, f1: bp * 0.62, sw: 0.05, q: 1.4, a: 0.0008, d: 0.05, peak: 0.8 });                       // 气动 “pshk” 声
+    v.tone({ f: 175 * w, f1: 62 * w, sw: 0.05, a: 0.001, d: 0.055, peak: 0.52 });                          // 闷响
+    v.nz({ t: 0.01, f: v.r(1500, 1900) * w, f1: v.r(520, 680) * w, sw: 0.09, q: v.r(4.5, 7), a: 0.004, d: 0.09, peak: 0.72 }); // 湿润的噗溅声
+    v.bub(v.t + v.r(0.018, 0.035), v.r(900, 1400) * w, 0.12, 0.022, 1.8);                                  // 水滴的滴答声
+    v.nz({ ft: 'highpass', f: 5200, a: 0.001, d: 0.06, peak: 0.2 });                                      // 空气声
   },
 });
 def('shoot_blaster', {
   gain: 0.55, max: 4, jitter: 0.04, reverb: 0.1,
   build(v, p) {
-    v.nz({ ft: 'highpass', f: 3800, a: 0.0003, d: 0.008, peak: 0.5 });                                   // valve click
-    v.nz({ f: 1500 * p, f1: 900 * p, sw: 0.02, q: 2.2, a: 0.0006, d: 0.022, peak: 0.75 });                // "chunk"
-    v.tone({ f: 150 * p, f1: 40 * p, sw: 0.16, a: 0.002, d: 0.3, peak: 1 });                             // thoomp
+    v.nz({ ft: 'highpass', f: 3800, a: 0.0003, d: 0.008, peak: 0.5 });                                   // 阀门咔嗒声
+    v.nz({ f: 1500 * p, f1: 900 * p, sw: 0.02, q: 2.2, a: 0.0006, d: 0.022, peak: 0.75 });                // “chunk” 声
+    v.tone({ f: 150 * p, f1: 40 * p, sw: 0.16, a: 0.002, d: 0.3, peak: 1 });                             // 低沉闷响
     v.tone({ type: 'triangle', f: 300 * p, f1: 88 * p, sw: 0.08, a: 0.002, d: 0.1, peak: 0.35 });
     v.nz({ kind: 'pink', ft: 'lowpass', f: 1600, f1: 280, sw: 0.12, q: 2, a: 0.002, d: 0.14, peak: 0.9 });
-    v.nz({ t: 0.008, f: 320 * p, f1: 950 * p, sw: 0.06, q: 6, a: 0.004, d: 0.08, peak: 0.55 });          // the ink ball: a big rising gloop
+    v.nz({ t: 0.008, f: 320 * p, f1: 950 * p, sw: 0.06, q: 6, a: 0.004, d: 0.08, peak: 0.55 });          // 墨水球：一记上扬的大咕嘟声
     v.tone({ t: 0.01, f: 190 * p, f1: 430 * p, sw: 0.07, a: 0.003, d: 0.075, peak: 0.4 });
-    v.nz({ f: 700 * p, f1: 2400 * p, sw: 0.22, q: 1.4, a: 0.03, d: 0.18, peak: 0.26 });                  // projectile whoosh
-    v.nz({ t: 0.05, ft: 'highpass', f: 5000, a: 0.02, d: 0.16, peak: 0.08 });                            // vent hiss
+    v.nz({ f: 700 * p, f1: 2400 * p, sw: 0.22, q: 1.4, a: 0.03, d: 0.18, peak: 0.26 });                  // 弹丸呼啸声
+    v.nz({ t: 0.05, ft: 'highpass', f: 5000, a: 0.02, d: 0.16, peak: 0.08 });                            // 排气嘶声
   },
 });
-// Blaster pump rack: slide back → back-stop clack, slide forward → front-stop clack + re-pressurise puff. weapons.js
-// schedules it 0.27 s after the shot so the clacks land on the pump animation's stops (+0.29 s and +0.46 s).
+// Blaster 泵动机构：后拉 → 后端止位咔嗒，前推 → 前端止位咔嗒 + 重新加压的噗声。weapons.js
+// 在射击后 0.27 秒调度，让咔嗒声正好落在泵动动画的止位点（+0.29 秒和 +0.46 秒）。
 def('blaster_pump', {
   gain: 0.62, max: 3, jitter: 0.03, reverb: 0.06,
   build(v, p) {
     const clack = (t, hard) => {
-      v.nz({ t, f: 3100 * p, q: 2.4, a: 0.0003, d: 0.009, peak: 0.8 * hard });                          // click
-      v.tone({ t, f: 1870 * p, a: 0.0005, d: 0.045, peak: 0.12 * hard });                               // metal ring
+      v.nz({ t, f: 3100 * p, q: 2.4, a: 0.0003, d: 0.009, peak: 0.8 * hard });                          // 咔嗒声
+      v.tone({ t, f: 1870 * p, a: 0.0005, d: 0.045, peak: 0.12 * hard });                               // 金属余响
       v.tone({ t, f: 3050 * p, a: 0.0005, d: 0.03, peak: 0.07 * hard });
-      v.tone({ t, f: 230 * p, f1: 120 * p, sw: 0.025, a: 0.001, d: 0.03, peak: 0.5 * hard });           // body thunk
+      v.tone({ t, f: 230 * p, f1: 120 * p, sw: 0.025, a: 0.001, d: 0.03, peak: 0.5 * hard });           // 枪身闷响
     };
-    v.nz({ f: 1200 * p, f1: 2200 * p, sw: 0.02, q: 1.2, a: 0.008, d: 0.014, peak: 0.12 });              // slide back
+    v.nz({ f: 1200 * p, f1: 2200 * p, sw: 0.02, q: 1.2, a: 0.008, d: 0.014, peak: 0.12 });              // 后拉
     clack(0.02, 0.85);
-    v.nz({ t: 0.08, f: 2000 * p, f1: 1300 * p, sw: 0.1, q: 1.2, a: 0.03, d: 0.08, peak: 0.1 });         // slide forward
+    v.nz({ t: 0.08, f: 2000 * p, f1: 1300 * p, sw: 0.1, q: 1.2, a: 0.03, d: 0.08, peak: 0.1 });         // 前推
     clack(0.19, 1);
-    v.nz({ t: 0.2, f: 900 * p, f1: 500 * p, sw: 0.08, q: 1.5, a: 0.01, d: 0.09, peak: 0.25 });          // re-pressurise
+    v.nz({ t: 0.2, f: 900 * p, f1: 500 * p, sw: 0.08, q: 1.5, a: 0.01, d: 0.09, peak: 0.25 });          // 重新加压
   },
 });
 def('blaster_boom', {
   gain: 0.55, max: 4, jitter: 0.05, reverb: 0.22,
   build(v, p) {
     v.tone({ f: 110 * p, f1: 34 * p, sw: 0.3, a: 0.002, d: 0.45, peak: 1 });
-    v.nz({ ft: 'highpass', f: 2500, a: 0.0005, d: 0.03, peak: 0.7 });                                   // crack
-    v.tone({ t: 0.004, f: 950 * p, f1: 210 * p, sw: 0.03, a: 0.0006, d: 0.03, peak: 0.28 });             // pop
+    v.nz({ ft: 'highpass', f: 2500, a: 0.0005, d: 0.03, peak: 0.7 });                                   // 爆裂声
+    v.tone({ t: 0.004, f: 950 * p, f1: 210 * p, sw: 0.03, a: 0.0006, d: 0.03, peak: 0.28 });             // 啪声
     v.nz({ kind: 'pink', ft: 'lowpass', f: 3500, f1: 250, sw: 0.35, q: 1, a: 0.002, d: 0.4, peak: 1 });
     v.nz({ t: 0.03, f: 1400 * p, f1: 450 * p, sw: 0.4, q: 3.5, a: 0.004, d: 0.45, peak: 0.7 });
     bloops(v, 0.04, 3, 0.1, [400, 700], 0.25, p);
-    // the shell of droplets raining back down: a patter that thins out
+    // 落回的水滴外壳：逐渐变稀疏的啪嗒声
     let t = 0.09;
     for (let i = 0; i < 9; i++) { t += v.r(0.022, 0.05); v.bub(v.t + t, v.r(700, 1900) * p, 0.16 * (1 - i / 11), v.r(0.012, 0.026), v.r(1.5, 2.1)); }
     v.nz({ t: 0.05, ft: 'highpass', f: 3500, a: 0.02, d: 0.4, peak: 0.2 });
@@ -563,13 +563,13 @@ def('charger_full', {
 def('shoot_charger', {
   gain: 0.55, max: 4, jitter: 0.03, reverb: 0.18,
   build(v, p) {
-    v.nz({ ft: 'highpass', f: 2600, a: 0.0002, d: 0.03, peak: 1 });                                     // crack
-    v.tone({ f: 5200 * p, a: 0.0002, d: 0.006, peak: 0.22 });                                           // bite
-    v.nz({ f: 6000 * p, f1: 900 * p, sw: 0.14, q: 3, a: 0.001, d: 0.16, peak: 0.5 });                   // "pshew" whistle-whoosh
+    v.nz({ ft: 'highpass', f: 2600, a: 0.0002, d: 0.03, peak: 1 });                                     // 爆裂声
+    v.tone({ f: 5200 * p, a: 0.0002, d: 0.006, peak: 0.22 });                                           // 起音
+    v.nz({ f: 6000 * p, f1: 900 * p, sw: 0.14, q: 3, a: 0.001, d: 0.16, peak: 0.5 });                   // “pshew” 哨音呼啸
     const lp = v.filter('lowpass', 6000, 1, v.out);
-    v.tone({ type: 'sawtooth', f: 2600 * p, f1: 260 * p, sw: 0.13, a: 0.0008, d: 0.15, peak: 0.16, to: lp }); // zap
-    v.tone({ f: 140 * p, f1: 46 * p, sw: 0.12, a: 0.001, d: 0.2, peak: 0.85 });                          // sub thump (pitch < 1 = full charge)
-    v.nz({ t: 0.03, f: 1700 * p, f1: 420 * p, sw: 0.5, q: 2.5, a: 0.01, d: 0.55, peak: 0.5 });          // ink streak splash
+    v.tone({ type: 'sawtooth', f: 2600 * p, f1: 260 * p, sw: 0.13, a: 0.0008, d: 0.15, peak: 0.16, to: lp }); // 电击声
+    v.tone({ f: 140 * p, f1: 46 * p, sw: 0.12, a: 0.001, d: 0.2, peak: 0.85 });                          // 低频重击（pitch < 1 = 满蓄力）
+    v.nz({ t: 0.03, f: 1700 * p, f1: 420 * p, sw: 0.5, q: 2.5, a: 0.01, d: 0.55, peak: 0.5 });          // 墨水轨迹溅射声
     v.nz({ t: 0.04, ft: 'highpass', f: 3000, a: 0.03, d: 0.45, peak: 0.2 });
     bloops(v, 0.05, 2, 0.12, [500, 800], 0.2, p);
   },
@@ -580,10 +580,10 @@ def('roller_flick', {
     const T = v.t, g = v.gain(0, v.out), bp = v.filter('bandpass', 350, 1.8, g);
     bp.frequency.setValueAtTime(320 * p, T); bp.frequency.exponentialRampToValueAtTime(1700 * p, T + 0.15); bp.frequency.exponentialRampToValueAtTime(600 * p, T + 0.32);
     pts(g.gain, T, [[0, 0], [0.13, 0.7], [0.2, 0.5], [0.34, 0]]);
-    v.noise('pink', T, T + 0.36, bp);                                                                     // heavy whoosh
+    v.noise('pink', T, T + 0.36, bp);                                                                     // 沉重的呼啸声
     v.tone({ t: 0.12, f: 120 * p, f1: 45 * p, sw: 0.18, a: 0.002, d: 0.25, peak: 0.9 });
     v.nz({ t: 0.14, kind: 'pink', ft: 'lowpass', f: 1100, f1: 220, sw: 0.2, q: 1.5, a: 0.002, d: 0.2, peak: 0.6 });
-    // the sheet leaves the drum as a ripple of overlapping slaps (centre heavy, edges lighter)
+    // 墨片离开滚筒时化作一圈重叠的拍击声（中心重、边缘轻）
     for (let i = 0; i < 4; i++) v.nz({ t: 0.145 + i * 0.018 + v.r(0, 0.006), f: v.r(1100, 1500) * p, f1: v.r(350, 480) * p, sw: 0.3 + i * 0.05, q: v.r(2.5, 3.5), a: 0.003, d: 0.34, peak: 0.55 - i * 0.08 });
     bloops(v, 0.16, 4, 0.2, [350, 700], 0.3, p);
     v.nz({ t: 0.16, ft: 'highpass', f: 3500, a: 0.01, d: 0.5, peak: 0.25 });
@@ -595,10 +595,10 @@ def('roll', {
     const T = v.t;
     const lp = v.filter('lowpass', 1200 + 600 * p, 0.8, v.out);
     const tex = v.buffer(texture(v.ctx, 'squelch'), T, null, v.gain(0.9, lp), p);
-    v.noise('brown', T, null, v.filter('lowpass', 220, 1, v.gain(0.55, v.out)));                        // rumble
+    v.noise('brown', T, null, v.filter('lowpass', 220, 1, v.gain(0.55, v.out)));                        // 隆隆声
     const sq = v.gain(0.1, v.out);
     v.noise('pink', T, null, v.filter('bandpass', 750, 3, sq));
-    const l = v.lfo(5 * p, 0.09, sq.gain, T, null);                                                      // drum rotation squish
+    const l = v.lfo(5 * p, 0.09, sq.gain, T, null);                                                      // 滚筒转动的挤压声
     return {
       pitch(q, now) {
         tex.playbackRate.setTargetAtTime(q, now, 0.05); l.osc.frequency.setTargetAtTime(5 * q, now, 0.05);
@@ -608,72 +608,72 @@ def('roll', {
   },
 });
 
-// ---- Arsenal: dualies · slosher · splatling
-// Dualies: lighter, snappier than the shooter (smaller nozzle) — a tight "tik-pff" with a slide clack; weapons.js
-// alternates the pitch per hand (0.97 / 1.05) so the rhythm reads left-right.
+// ---- 武器库：dualies · slosher · splatling
+// Dualies：比射击枪更轻快（喷嘴更小）— 紧凑的 “tik-pff” 声加滑轨咔嗒；weapons.js
+// 左右手交替音高（0.97 / 1.05），让节奏呈现出左右感。
 def('shoot_dualies', {
   gain: 0.8, max: 10, jitter: 0.04, reverb: 0.06, minGap: 0.018,
   build(v, p) {
-    v.nz({ f: 4800 * p, q: 1.8, a: 0.0003, d: 0.01, peak: 0.6 });                                        // snap
-    v.nz({ t: 0.002, f: 3200 * p, q: 3, a: 0.0003, d: 0.006, peak: 0.35 });                              // slide clack
+    v.nz({ f: 4800 * p, q: 1.8, a: 0.0003, d: 0.01, peak: 0.6 });                                        // 脆响
+    v.nz({ t: 0.002, f: 3200 * p, q: 3, a: 0.0003, d: 0.006, peak: 0.35 });                              // 滑轨咔嗒
     const bp = v.r(2700, 3300) * p;
-    v.nz({ f: bp, f1: bp * 0.6, sw: 0.04, q: 1.5, a: 0.0006, d: 0.04, peak: 0.72 });                     // pneumatic "pff"
-    v.tone({ f: 210 * p, f1: 80 * p, sw: 0.04, a: 0.001, d: 0.042, peak: 0.45 });                        // small thump
-    v.nz({ t: 0.008, f: v.r(1700, 2100) * p, f1: v.r(600, 760) * p, sw: 0.07, q: v.r(5, 7), a: 0.003, d: 0.07, peak: 0.55 }); // wet
+    v.nz({ f: bp, f1: bp * 0.6, sw: 0.04, q: 1.5, a: 0.0006, d: 0.04, peak: 0.72 });                     // 气动 “pff” 声
+    v.tone({ f: 210 * p, f1: 80 * p, sw: 0.04, a: 0.001, d: 0.042, peak: 0.45 });                        // 轻微闷响
+    v.nz({ t: 0.008, f: v.r(1700, 2100) * p, f1: v.r(600, 760) * p, sw: 0.07, q: v.r(5, 7), a: 0.003, d: 0.07, peak: 0.55 }); // 湿声
     v.nz({ ft: 'highpass', f: 5600, a: 0.001, d: 0.045, peak: 0.16 });
   },
 });
-// Dodge roll: a body whoosh, a rubbery skid across the deck, a wet smear, and the plant.
+// 闪避翻滚：身体呼啸、橡胶在甲板上的摩擦、湿润涂抹，以及落地站稳。
 def('dualies_roll', {
   gain: 0.55, max: 3, jitter: 0.05, reverb: 0.08,
   build(v, p) {
     const T = v.t, g = v.gain(0, v.out), bp = v.filter('bandpass', 500, 1.2, g);
     sweep(bp.frequency, T, 450 * p, 1900 * p, 0.12); pts(g.gain, T, [[0, 0], [0.05, 0.6], [0.16, 0.35], [0.3, 0]]);
-    v.noise('pink', T, T + 0.32, bp);                                                                     // whoosh
-    v.nz({ t: 0.04, f: 900 * p, f1: 1400 * p, sw: 0.2, q: 4, a: 0.02, d: 0.2, peak: 0.3 });               // rubber skid
-    v.nz({ t: 0.06, kind: 'pink', ft: 'lowpass', f: 1400, f1: 400, sw: 0.25, q: 1.5, a: 0.01, d: 0.22, peak: 0.45 }); // ink smear
+    v.noise('pink', T, T + 0.32, bp);                                                                     // 呼啸声
+    v.nz({ t: 0.04, f: 900 * p, f1: 1400 * p, sw: 0.2, q: 4, a: 0.02, d: 0.2, peak: 0.3 });               // 橡胶摩擦
+    v.nz({ t: 0.06, kind: 'pink', ft: 'lowpass', f: 1400, f1: 400, sw: 0.25, q: 1.5, a: 0.01, d: 0.22, peak: 0.45 }); // 墨水涂抹
     plips(v, 0.08, 3, 0.18, [800, 1500], 0.14, p);
-    v.tone({ t: 0.29, f: 140 * p, f1: 60 * p, sw: 0.06, a: 0.002, d: 0.09, peak: 0.7 });                 // plant
+    v.tone({ t: 0.29, f: 140 * p, f1: 60 * p, sw: 0.06, a: 0.002, d: 0.09, peak: 0.7 });                 // 落脚
     v.nz({ t: 0.29, f: 700 * p, f1: 380 * p, sw: 0.06, q: 3, a: 0.002, d: 0.07, peak: 0.4 });
   },
 });
-// Slosher heave: the weight coming round (a rising air swing) and the wave leaving the lip (a deep "shloop").
+// Slosher 抡起：重量甩出（上扬的空气挥扫声）与墨浪离开桶沿（低沉的 “shloop”）。
 def('slosh_throw', {
   gain: 0.6, max: 3, jitter: 0.05, reverb: 0.14,
   build(v, p) {
     const T = v.t, g = v.gain(0, v.out), bp = v.filter('bandpass', 300, 1.6, g);
     bp.frequency.setValueAtTime(260 * p, T); bp.frequency.exponentialRampToValueAtTime(1400 * p, T + 0.13); bp.frequency.exponentialRampToValueAtTime(500 * p, T + 0.3);
     pts(g.gain, T, [[0, 0], [0.11, 0.65], [0.17, 0.4], [0.32, 0]]);
-    v.noise('pink', T, T + 0.34, bp);                                                                     // swing
-    v.tone({ t: 0.12, f: 180 * p, f1: 420 * p, sw: 0.09, a: 0.004, d: 0.12, peak: 0.55 });               // shloop (rising gloop)
+    v.noise('pink', T, T + 0.34, bp);                                                                     // 挥击声
+    v.tone({ t: 0.12, f: 180 * p, f1: 420 * p, sw: 0.09, a: 0.004, d: 0.12, peak: 0.55 });               // shloop（上扬的咕嘟声）
     v.nz({ t: 0.12, f: 380 * p, f1: 1100 * p, sw: 0.1, q: 6, a: 0.006, d: 0.12, peak: 0.5 });
-    v.tone({ t: 0.125, f: 110 * p, f1: 48 * p, sw: 0.14, a: 0.003, d: 0.2, peak: 0.7 });                 // body
-    v.nz({ t: 0.14, f: 1500 * p, f1: 500 * p, sw: 0.35, q: 2.5, a: 0.01, d: 0.4, peak: 0.45 });          // sheet of ink tearing away
+    v.tone({ t: 0.125, f: 110 * p, f1: 48 * p, sw: 0.14, a: 0.003, d: 0.2, peak: 0.7 });                 // 主体
+    v.nz({ t: 0.14, f: 1500 * p, f1: 500 * p, sw: 0.35, q: 2.5, a: 0.01, d: 0.4, peak: 0.45 });          // 墨片撕裂剥离
     bloops(v, 0.15, 3, 0.18, [350, 650], 0.22, p);
   },
 });
-// Slosher wave landing: a heavy wet slap with a spray and a patter of globs.
+// Slosher 墨浪落地：沉重湿润的拍击，伴随喷雾与墨块的啪嗒声。
 def('slosh_land', {
   gain: 0.58, max: 4, jitter: 0.06, reverb: 0.15, minGap: 0.05,
   build(v, p) {
     bigSplat(v, 0, p * 0.9, 0.95);
-    v.nz({ ft: 'highpass', f: 2800, a: 0.0005, d: 0.025, peak: 0.45 });                                  // slap
+    v.nz({ ft: 'highpass', f: 2800, a: 0.0005, d: 0.025, peak: 0.45 });                                  // 拍击声
     let t = 0.06;
     for (let i = 0; i < 6; i++) { t += v.r(0.02, 0.045); v.bub(v.t + t, v.r(650, 1500) * p, 0.14 * (1 - i / 8), v.r(0.014, 0.028), v.r(1.5, 2)); }
   },
 });
-// Splatling spin loop: motor whine + gear rattle + air; pitch = 0.6 (idle spin) … ~1.45 (full) … 1.5 streaming.
+// Splatling 旋转循环音：电机啸叫 + 齿轮咔哒 + 气流；pitch = 0.6（空转）… ~1.45（满速）… 1.5（连射）。
 def('splatling_spin', {
   gain: 0.21, max: 3, jitter: 0, reverb: 0.05, oneShot: 1.2,
   loop(v, p) {
     const T = v.t, base = 180;
     const amp = v.gain(0.6, v.out);
     const lp = v.filter('lowpass', 1800 * p, 0.9, amp);
-    const o1 = v.osc('sawtooth', base * p, T, null, lp);                                                 // motor
+    const o1 = v.osc('sawtooth', base * p, T, null, lp);                                                 // 马达声
     const o2 = v.osc('square', base * 2.02 * p, T, null, v.filter('bandpass', base * 6 * p, 3, v.gain(0.08, amp)));
     const rat = v.gain(0.06, v.out), rbp = v.filter('bandpass', 2400, 2.5, rat);
     const rn = v.noise('white', T, null, rbp);
-    const trem = v.lfo(base * p / 6, 0.05, rat.gain, T, null, 'square');                                  // barrel/gear rattle
+    const trem = v.lfo(base * p / 6, 0.05, rat.gain, T, null, 'square');                                  // 枪管/齿轮咔哒声
     const air = v.gain(0.04 * p, v.out); v.noise('pink', T, null, v.filter('highpass', 3000, 0.7, air));
     return {
       pitch(q, now) {
@@ -686,7 +686,7 @@ def('splatling_spin', {
     };
   },
 });
-// Splatling full charge: a hard mechanical clunk under a bright two-note chime (distinct from the charger's ting).
+// Splatling 满蓄力：明亮的两音铃声中一记硬质机械闷响（区别于蓄能枪的叮声）。
 def('splatling_ready', {
   gain: 0.3, max: 2, jitter: 0, reverb: 0.18,
   build(v, p) {
@@ -695,18 +695,18 @@ def('splatling_ready', {
     for (const [t, m] of [[0.02, 91], [0.075, 96]]) { const f = mtof(m) * p; v.tone({ t, f, a: 0.001, d: 0.5, peak: 0.34 }); v.tone({ t, f: f * 2.76, a: 0.001, d: 0.14, peak: 0.08 }); }
   },
 });
-// Splatling round (15/s): very short and tight so the stream reads as a buzzing torrent, not a wall of clicks.
+// Splatling 单发（15/秒）：极短而紧实，使连射听起来像嗡鸣的洪流，而不是一堵咔嗒声墙。
 def('shoot_splatling', {
   gain: 1.0, max: 10, jitter: 0.05, reverb: 0.05, minGap: 0.03,
   build(v, p) {
     v.nz({ f: 3600 * p, q: 1.6, a: 0.0003, d: 0.012, peak: 0.75 });
     v.nz({ f: 2400 * p, f1: 1300 * p, sw: 0.03, q: 1.6, a: 0.0005, d: 0.04, peak: 0.85 });
     v.tone({ f: 160 * p, f1: 70 * p, sw: 0.03, a: 0.001, d: 0.04, peak: 0.42 });
-    v.nz({ t: 0.006, f: v.r(1500, 1900) * p, f1: 600 * p, sw: 0.06, q: 5, a: 0.002, d: 0.075, peak: 0.6 });   // wet
-    v.nz({ t: 0.01, f: 2100 * p, f1: 1500 * p, sw: 0.08, q: 1.2, a: 0.004, d: 0.08, peak: 0.28 });             // fizz tail
+    v.nz({ t: 0.006, f: v.r(1500, 1900) * p, f1: 600 * p, sw: 0.06, q: 5, a: 0.002, d: 0.075, peak: 0.6 });   // 湿声
+    v.nz({ t: 0.01, f: 2100 * p, f1: 1500 * p, sw: 0.08, q: 1.2, a: 0.004, d: 0.08, peak: 0.28 });             // 嘶嘶尾音
   },
 });
-// Splatling spin-down after a stream: the motor winding down + a vent sigh.
+// Splatling 连射后的减速：电机转速回落 + 排气叹息。
 def('splatling_wind', {
   gain: 0.34, max: 2, jitter: 0.03, reverb: 0.08,
   build(v, p) {
@@ -718,14 +718,14 @@ def('splatling_wind', {
   },
 });
 
-/* ---- Ink ---- */
+/* ---- 墨水 ---- */
 def('splat_small', {
   gain: 0.42, max: 8, jitter: 0.07, reverb: 0.08, minGap: 0.03,
   build(v, p) {
-    v.tone({ f: 170 * p, f1: 65 * p, sw: 0.06, a: 0.001, d: 0.08, peak: 0.8 });                         // thump
-    v.nz({ f: v.r(2200, 3000) * p, f1: v.r(800, 1100) * p, sw: 0.09, q: v.r(2, 3.5), a: 0.001, d: 0.1, peak: 0.9 }); // wet spray
+    v.tone({ f: 170 * p, f1: 65 * p, sw: 0.06, a: 0.001, d: 0.08, peak: 0.8 });                         // 闷响
+    v.nz({ f: v.r(2200, 3000) * p, f1: v.r(800, 1100) * p, sw: 0.09, q: v.r(2, 3.5), a: 0.001, d: 0.1, peak: 0.9 }); // 湿润喷雾
     const f = v.r(550, 750) * p;
-    v.tone({ t: 0.006, f, f1: f * 0.32, sw: 0.05, a: 0.0015, d: 0.06, peak: 0.45 });                     // bloop
+    v.tone({ t: 0.006, f, f1: f * 0.32, sw: 0.05, a: 0.0015, d: 0.06, peak: 0.45 });                     // 咕嘟声
     plips(v, 0.03, 1 + (v.rng() < 0.5 ? 1 : 0), 0.05, [700, 1300], 0.15, p);
   },
 });
@@ -767,7 +767,7 @@ def('bomb_explode', {
   },
 });
 
-/* ---- Squid ---- */
+/* ---- 鱿鱼 ---- */
 def('squid_in', {
   gain: 0.4, max: 3, jitter: 0.06, reverb: 0.05,
   build(v, p) {
@@ -834,9 +834,9 @@ def('land', {
   },
 });
 
-/* ---- Combat feedback ---- */
-// Consecutive hits climb 1.5 semitones a step (up to an octave) and swell slightly — the rhythm of landing a stream.
-// Combo state is per AudioContext, so offline renders (tools/audio-test) stay independent.
+/* ---- 战斗反馈 ---- */
+// 连续命中每步升高 1.5 个半音（最多一个八度）并略微增强 — 连射命中的节奏感。
+// 连击状态按 AudioContext 隔离，因此离线渲染（tools/audio-test）保持独立。
 const _hitCombo = new WeakMap();
 def('hit_marker', {
   gain: 0.48, max: 4, jitter: 0, reverb: 0, minGap: 0.035,
@@ -845,19 +845,19 @@ def('hit_marker', {
     if (!st) _hitCombo.set(v.ctx, (st = { t: -9, n: 0 }));
     st.n = v.t - st.t < 0.55 ? Math.min(st.n + 1, 8) : 0; st.t = v.t;
     const q = p * Math.pow(2, (st.n * 1.5) / 12), lift = 1 + st.n * 0.05;
-    v.nz({ ft: 'highpass', f: 4500, a: 0.0003, d: 0.007, peak: 0.42 });                                 // tick
-    v.nz({ f: 3400 * q, q: 4, a: 0.0006, d: 0.022, peak: 0.32 });                                      // wet "tsk"
-    v.tone({ f: 1650 * q, f1: 1250 * q, sw: 0.02, a: 0.0008, d: 0.05, peak: 0.62 * lift });           // plink
+    v.nz({ ft: 'highpass', f: 4500, a: 0.0003, d: 0.007, peak: 0.42 });                                 // 滴答声
+    v.nz({ f: 3400 * q, q: 4, a: 0.0006, d: 0.022, peak: 0.32 });                                      // 湿润的 “tsk” 声
+    v.tone({ f: 1650 * q, f1: 1250 * q, sw: 0.02, a: 0.0008, d: 0.05, peak: 0.62 * lift });           // 叮铃声
     v.tone({ type: 'triangle', f: 3300 * q, a: 0.0005, d: 0.025, peak: 0.16 * lift });
   },
 });
-// Ink smacking a body — diegetic, 3D at the victim (weapons.js), under the UI tick. pitch < 1 = a heavy hit.
+// 墨水击打身体 — 叙事内音效，在受击者处 3D 播放（weapons.js），位于 UI 提示音之下。pitch < 1 = 重击。
 def('ink_hit_body', {
   gain: 0.5, max: 5, jitter: 0.07, reverb: 0.06, minGap: 0.03,
   build(v, p) {
     const lp = v.filter('lowpass', 2600, 0.8, v.out);
-    v.tone({ f: 190 * p, f1: 70 * p, sw: 0.05, a: 0.001, d: 0.06, peak: 0.85, to: lp });                // smack
-    v.nz({ f: 1300 * p, f1: 520 * p, sw: 0.07, q: 3, a: 0.001, d: 0.08, peak: 0.8 });                  // wet slap
+    v.tone({ f: 190 * p, f1: 70 * p, sw: 0.05, a: 0.001, d: 0.06, peak: 0.85, to: lp });                // 拍击声
+    v.nz({ f: 1300 * p, f1: 520 * p, sw: 0.07, q: 3, a: 0.001, d: 0.08, peak: 0.8 });                  // 湿润拍击
     v.nz({ kind: 'pink', ft: 'lowpass', f: 900, a: 0.001, d: 0.05, peak: 0.5, to: lp });
     v.bub(v.t + v.r(0.015, 0.03), v.r(700, 1100) * p, 0.14, 0.025, 1.7);
   },
@@ -874,12 +874,12 @@ def('hurt', {
 def('splat_enemy', {
   gain: 0.45, max: 3, jitter: 0, reverb: 0.18,
   build(v, p) {
-    v.nz({ ft: 'highpass', f: 3000, a: 0.0003, d: 0.02, peak: 0.45 });                                 // crack
-    v.tone({ f: 780 * p, f1: 170 * p, sw: 0.06, a: 0.001, d: 0.09, peak: 0.9 });                         // pop
+    v.nz({ ft: 'highpass', f: 3000, a: 0.0003, d: 0.02, peak: 0.45 });                                 // 爆裂声
+    v.tone({ f: 780 * p, f1: 170 * p, sw: 0.06, a: 0.001, d: 0.09, peak: 0.9 });                         // 啪声
     v.nz({ f: 2000, f1: 700, sw: 0.1, q: 2, a: 0.001, d: 0.1, peak: 0.6 });
     v.tone({ f: 110, f1: 45, sw: 0.1, a: 0.001, d: 0.15, peak: 0.6 });
-    v.nz({ t: 0.005, kind: 'pink', ft: 'lowpass', f: 2400, f1: 300, sw: 0.2, q: 1.2, a: 0.002, d: 0.22, peak: 0.5 }); // the splat itself
-    [88, 92, 95, 100].forEach((m, i) => {                                                                 // sparkle chime E maj
+    v.nz({ t: 0.005, kind: 'pink', ft: 'lowpass', f: 2400, f1: 300, sw: 0.2, q: 1.2, a: 0.002, d: 0.22, peak: 0.5 }); // 击倒本身
+    [88, 92, 95, 100].forEach((m, i) => {                                                                 // 闪亮铃声 E 大调
       const f = mtof(m) * p, t = 0.03 + i * 0.045;
       v.tone({ t, f, a: 0.001, d: 0.35, peak: 0.26 });
       v.tone({ t, f: f * 2.76, a: 0.001, d: 0.12, peak: 0.07 });
@@ -897,7 +897,7 @@ def('splatted_self', {
     lp.frequency.setValueAtTime(2000, T); lp.frequency.exponentialRampToValueAtTime(700, T + 1.0);
     v.lfo(5, 300, lp.frequency, T, end);
     const o = v.osc('square', 620 * p, T, end + 0.01, lp);
-    sweep(o.frequency, T, 620 * p, 150 * p, 0.95);                                                      // descending sad tone
+    sweep(o.frequency, T, 620 * p, 150 * p, 0.95);                                                      // 下行的悲伤音调
     v.lfo(6, 30, o.detune, T, end);
   },
 });
@@ -924,7 +924,7 @@ def('enemy_ink_sizzle', {
   },
 });
 
-/* ---- Status / specials ---- */
+/* ---- 状态 / 特殊武器 ---- */
 def('low_ink', {
   gain: 0.38, max: 1, jitter: 0, reverb: 0.04, minGap: 0.4,
   build(v, p) {
@@ -940,8 +940,8 @@ def('empty_click', {
     v.nz({ f: 2400 * p, q: 2, a: 0.0003, d: 0.006, peak: 0.8 });
     v.tone({ type: 'square', f: 190 * p, a: 0.0005, d: 0.018, peak: 0.3, to: v.filter('lowpass', 900, 1, v.out) });
     v.nz({ t: 0.028, f: 3200 * p, q: 2, a: 0.0003, d: 0.005, peak: 0.4 });
-    v.nz({ t: 0.035, f: 2800 * p, f1: 1600 * p, sw: 0.06, q: 1.4, a: 0.004, d: 0.06, peak: 0.2 });    // tank dry: a thin sputter of air
-    v.bub(v.t + 0.05, 1300 * p, 0.06, 0.02, 1.6);                                                       // …and a last spit of ink
+    v.nz({ t: 0.035, f: 2800 * p, f1: 1600 * p, sw: 0.06, q: 1.4, a: 0.004, d: 0.06, peak: 0.2 });    // 墨罐耗尽：一阵稀薄的气流喷吐
+    v.bub(v.t + 0.05, 1300 * p, 0.06, 0.02, 1.6);                                                       // ……以及最后一啐墨水
   },
 });
 def('refill_full', {
@@ -985,7 +985,7 @@ def('special_slam', {
     v.nz({ ft: 'highpass', f: 1800, a: 0.0003, d: 0.05, peak: 1 });
     const sh = v.shaper(2.5, v.gain(0.7, v.out));
     v.nz({ kind: 'pink', ft: 'lowpass', f: 6000, f1: 150, sw: 0.8, q: 0.8, a: 0.002, d: 1.0, peak: 1, to: sh });
-    v.nz({ t: 0.05, f: 900, f1: 250, sw: 0.9, q: 2, a: 0.01, d: 1.0, peak: 0.6 });                     // rushing wave
+    v.nz({ t: 0.05, f: 900, f1: 250, sw: 0.9, q: 2, a: 0.01, d: 1.0, peak: 0.6 });                     // 奔涌的浪声
     bloops(v, 0.06, 6, 0.4, [300, 700], 0.3, p);
     v.nz({ t: 0.08, ft: 'highpass', f: 3000, a: 0.05, d: 0.9, peak: 0.3 });
   },
@@ -1033,7 +1033,7 @@ def('super_jump', {
   },
 });
 
-/* ---- Match flow ---- */
+/* ---- 对局流程 ---- */
 def('ready', {
   gain: 0.4, max: 1, jitter: 0, reverb: 0.25,
   build(v, p) {
@@ -1093,17 +1093,17 @@ def('times_up', {
   gain: 0.27, max: 1, jitter: 0, reverb: 0.3,
   build(v, p) {
     const T = v.t;
-    const g = v.gain(0, v.out);                                                                          // referee whistle
+    const g = v.gain(0, v.out);                                                                          // 裁判哨声
     ahr(g.gain, T, 0.02, 0.35, 0.55, 0.08);
     const o = v.osc('sine', 2600, T, T + 0.7, g);
     v.lfo(28, 160, o.frequency, T, T + 0.7);
     v.nz({ f: 2600, q: 3, a: 0.02, h: 0.55, d: 0.08, peak: 0.12 });
-    const t2 = T + 0.72;                                                                                 // stinger
+    const t2 = T + 0.72;                                                                                 // 强调音
     for (const [m, pan] of [[58, -0.3], [62, 0.3], [65, -0.1], [70, 0.2]]) brass(v, t2, mtof(m) * p, 0.14, 0.38, { to: v.pan(pan, v.out), bright: 3800, a: 0.01, r: 0.45 });
     crash(v, t2, 0.4); tom(v, t2, 70, 0.8); kick(v, t2, 0.7);
   },
 });
-// snare roll: noise + body amplitude-modulated by a decaying-stroke waveform (~22 strokes/s), hand accents at half rate
+// 军鼓滚奏：噪声 + 鼓身由衰减击打波形调幅（约 22 击/秒），手部重音为一半速率
 function snareRoll(v, T, t1, p, to) {
   const am = v.gain(0, to);
   const st = v.osc(strokeWave(v.ctx, 7), 22 * p, T, t1);
@@ -1139,11 +1139,11 @@ def('victory_fanfare', {
   gain: 0.28, max: 1, jitter: 0, reverb: 0.3,
   build(v, p) {
     const T = v.t, b = 60 / 132;
-    // melody (beat, midi, beats)
+    // 旋律（beat, midi, beats）
     for (const [bt, m, len] of [[0, 67, 0.3], [0.333, 72, 0.3], [0.667, 76, 0.3], [1, 79, 0.9], [2, 76, 0.45], [2.5, 79, 0.45], [3, 81, 0.7], [3.75, 83, 0.22], [4, 84, 2.6]]) {
       brass(v, T + bt * b, mtof(m) * p, len * b, 0.5, { bright: 4500, a: 0.012, r: 0.25 });
     }
-    // harmony: C | Am | F G | C
+    // 和声：C | Am | F G | C
     for (const [bt, ms, len] of [[1, [60, 64, 67], 0.9], [2, [57, 60, 64], 0.9], [3, [53, 57, 60], 0.45], [3.5, [55, 59, 62], 0.45], [4, [48, 55, 60, 64, 67], 2.6]]) {
       ms.forEach((m, i) => brass(v, T + bt * b, mtof(m) * p, len * b, 0.2, { to: v.pan(i % 2 ? 0.35 : -0.35, v.out), bright: 2600, a: 0.02, r: 0.3 }));
     }
@@ -1164,7 +1164,7 @@ def('defeat_jingle', {
     for (const [t, m, len] of [[0, 72, 0.22], [0.28, 67, 0.22], [0.56, 68, 0.26], [0.9, 67, 1.1]]) {
       const T0 = T + t, f = mtof(m) * p, g = v.gain(0, v.out);
       const end = adsr(g.gain, T0, 0.03, 0.2, 0.8, 0.3, len, 0.2);
-      const lp = v.filter('lowpass', 300, 5, g);                                                         // muted-horn "wah"
+      const lp = v.filter('lowpass', 300, 5, g);                                                         // 弱音号 “wah” 声
       lp.frequency.setValueAtTime(300, T0);
       lp.frequency.exponentialRampToValueAtTime(1500, T0 + Math.min(0.12, len * 0.5));
       lp.frequency.exponentialRampToValueAtTime(700, T0 + len + 0.1);
@@ -1196,11 +1196,11 @@ def('level_up', {
   },
 });
 
-/* ---- Footsteps + world ambience (lead additions) ---- */
+/* ---- 脚步声 + 世界环境音（补充新增） ---- */
 def('step_dry', {
   gain: 0.16, max: 6, jitter: 0.08, reverb: 0.02, minGap: 0.05,
   build(v, p) {
-    // rubber sole on concrete: short low thump + soft grit scuff
+    // 橡胶鞋底踩在混凝土上：短促低频闷响 + 轻柔的砂砾摩擦
     v.tone({ f: 120 * p, f1: 70 * p, sw: 0.03, a: 0.001, d: 0.045, peak: 0.55 });
     v.nz({ f: 2600 * p, q: 0.9, a: 0.002, d: 0.035, peak: 0.28 });
     v.nz({ ft: 'highpass', f: 5200, a: 0.001, d: 0.012, peak: 0.12 });
@@ -1209,7 +1209,7 @@ def('step_dry', {
 def('step_ink', {
   gain: 0.2, max: 6, jitter: 0.08, reverb: 0.03, minGap: 0.05,
   build(v, p) {
-    // wet squelch: filtered noise sweep + a couple of tiny plips
+    // 湿润的吧唧声：滤波噪声扫频 + 几个极小的滴答声
     v.nz({ f: 1300 * p, f1: 520 * p, sw: 0.05, q: 3.5, a: 0.002, d: 0.07, peak: 0.6 });
     v.tone({ f: 190 * p, f1: 110 * p, sw: 0.04, a: 0.001, d: 0.05, peak: 0.35 });
     plips(v, 0.01, 2, 0.05, [900, 1900], 0.12, p);
@@ -1218,7 +1218,7 @@ def('step_ink', {
 def('step_enemy', {
   gain: 0.2, max: 6, jitter: 0.06, reverb: 0.02, minGap: 0.06,
   build(v, p) {
-    // sticky: slower, lower squelch with a tacky release click
+    // 黏稠：更慢更低沉的吧唧声，带一记黏滞的脱离咔嗒
     v.nz({ f: 700 * p, f1: 330 * p, sw: 0.09, q: 5, a: 0.004, d: 0.1, peak: 0.6 });
     v.tone({ f: 140 * p, f1: 85 * p, sw: 0.06, a: 0.002, d: 0.08, peak: 0.35 });
     v.nz({ t: 0.07, ft: 'highpass', f: 3500, a: 0.001, d: 0.015, peak: 0.25 });
@@ -1231,7 +1231,7 @@ def('ink_drip', {
 def('gull', {
   gain: 0.2, max: 2, jitter: 0.1, reverb: 0.35,
   build(v, p) {
-    // two-syllable gull cry: bright glide with a nasal band-pass formant
+    // 两音节海鸥叫声：明亮的滑音，带鼻音带通共振峰
     const bp = v.filter('bandpass', 2300 * p, 2.2, v.out);
     v.tone({ type: 'sawtooth', f: 1450 * p, f1: 980 * p, sw: 0.18, a: 0.02, d: 0.2, peak: 0.35, to: bp });
     v.tone({ t: 0.26, type: 'sawtooth', f: 1320 * p, f1: 900 * p, sw: 0.22, a: 0.02, d: 0.26, peak: 0.3, to: bp });
@@ -1240,8 +1240,8 @@ def('gull', {
 def('ferry_horn', {
   gain: 0.3, max: 1, jitter: 0.02, reverb: 0.55,
   build(v, p) {
-    // a ship's horn out in the channel: a low major-third chord, brassy harmonics under a lowpass, slight wobble;
-    // one long blast then a short one
+    // 航道远处传来的船笛：低沉的大三度和弦，低通滤波下的铜管泛音，轻微摇晃；
+    // 先一声长鸣，再一声短鸣
     const lp = v.filter('lowpass', 820 * p, 0.9, v.out);
     for (const [t, h] of [[0, 1.35], [2.05, 0.55]]) {
       v.tone({ t, type: 'sawtooth', f: 98 * p, f1: 97 * p, sw: h, a: 0.14, h, d: 0.65, peak: 0.42, to: lp });
@@ -1253,7 +1253,7 @@ def('ferry_horn', {
 def('halyard_clink', {
   gain: 0.07, max: 6, jitter: 0.12, reverb: 0.3, minGap: 0.03,
   build(v, p) {
-    // a halyard slapping an aluminium mast: inharmonic metal partials, a quick bounce
+    // 升降索拍打铝制桅杆：非谐金属分音，一次快速的弹跳
     const f = 1850 * p;
     for (const [t, k] of [[0, 1], [0.07 + v.r(0, 0.05), 0.45]]) {
       for (const [r, a, d] of [[1, 0.5, 0.2], [2.76, 0.26, 0.1], [5.4, 0.12, 0.05], [8.93, 0.06, 0.03]]) v.tone({ t, f: f * r, a: 0.0008, d, peak: a * k });
@@ -1263,7 +1263,7 @@ def('halyard_clink', {
 def('harbor_ambience', {
   gain: 0.12, max: 1, jitter: 0, reverb: 0.1, oneShot: 3,
   loop(v, p) {
-    // sea wash against the pilings: brown noise swells + a brighter hiss riding the crests
+    // 海水冲刷桩柱：布朗噪声涌动 + 波峰上更明亮的嘶声
     const T = v.t;
     const lp = v.filter('lowpass', 520, 0.7, v.out);
     const wash = v.gain(0.9, lp);

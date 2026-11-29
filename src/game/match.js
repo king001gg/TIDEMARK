@@ -1,4 +1,4 @@
-// Match: turf-war rules, lifecycle (intro → countdown → play → time's up → judge → results), team setup.
+// 对局：涂地战规则、生命周期（开场 → 倒计时 → 对战 → 时间到 → 判定 → 结算）、队伍设置。
 import * as THREE from 'three';
 import { G, emit, on, clamp } from '../core/ctx.js';
 import { MATCH, PLAYER, WEAPON_ORDER, BOT_NAMES, TEAM_NAMES } from '../config.js';
@@ -32,7 +32,7 @@ export class Match {
   setup() {
     const o = this.opts;
     const CharacterClass = o.CharacterClass;
-    // weapons: each team gets a balanced mix
+    // 武器：每队获得均衡搭配
     const pickTeam = (first) => {
       const pool = [...WEAPON_ORDER];
       const out = [];
@@ -52,7 +52,7 @@ export class Match {
         const a = new Actor({
           team, slot: s, weapon: weapons[s], isLocal, isBot: !isLocal,
           name: isLocal ? (o.playerName || 'You') : names[ni++ % names.length],
-          // the local player wears their locker look; everyone else is rolled (outfit/eyes derive from the name seed)
+          // 本地玩家使用其更衣室外观；其他人随机生成（服装/眼睛由名字种子推导）
           style: isLocal && o.style ? { ...o.style } : randomStyle(), CharacterClass,
         });
         G.scene.add(a.character.root);
@@ -64,7 +64,7 @@ export class Match {
     this.local = this.actors.find((a) => a.isLocal) || null;
     G.local = this.local;
     if (this.local && !o.autopilot) this.controller = new PlayerController(this.local, o.rig, o.input);
-    // initial placement on the spawn decks (standing, no drop)
+    // 在出生点甲板上的初始放置（站立，不下落）
     for (const a of this.actors) {
       const pad = G.level.spawnPads[a.team];
       const ang = (a.slot / 4) * Math.PI * 2 + 0.6;
@@ -122,7 +122,7 @@ export class Match {
         if (this.stateT > 2.6) this._judge();
         break;
     }
-    // actors (the local controller runs once per rendered frame via updateController)
+    // 角色（本地控制器通过 updateController 每个渲染帧运行一次）
     const live = this.state === 'playing';
     for (const a of this.actors) {
       if (a.bot) {
@@ -131,7 +131,7 @@ export class Match {
       }
     }
     for (const a of this.actors) a.update(dt);
-    // soft push between actors
+    // 角色之间的柔性推挤
     for (let i = 0; i < this.actors.length; i++) for (let j = i + 1; j < this.actors.length; j++) {
       const a = this.actors[i], b = this.actors[j];
       if (!a.alive || !b.alive) continue;

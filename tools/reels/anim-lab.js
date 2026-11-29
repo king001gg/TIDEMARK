@@ -1,4 +1,4 @@
-// Animation-system reel, recorded in tools/character-lab.html (page-side spec for tools/reel.mjs).
+// 动画系统集锦，在 tools/character-lab.html 中录制（tools/reel.mjs 的页面侧配置）。
 (() => {
   const lab = window.lab;
   const THREE = lab.THREE, S = lab.S;
@@ -9,7 +9,7 @@
   const fidget = (id) => { const h = hero(); h.fidget = id; h.fidgetT = 0; h.lastFidget = id; h.nextFidget = 99; };
   const hit = (x, z, amp) => lab.trigger('hit', { x, z, amp, valueOf() { return amp; } });
   const setDance = (name, v) => { lab.dance(null); lab.dance(name); hero().danceVar = v; };
-  // damped follow of the hero root (reset per segment)
+  // 对主角根节点的阻尼跟随（每段重置）
   const C = { x: 0, y: 0, z: 0, ty: 0, on: false };
   function track(dt, k = 5) {
     const p = hero().root.position;
@@ -76,7 +76,7 @@
       setup() { still({ weapon: 'shooter', style: { hair: 2, skin: 0, outfit: 2 }, isLocal: true }); C.ty = 1; C.x = 0; },
       events: [[0.45, () => lab.form('squid')], [1.3, () => lab.loco('run')], [2.75, () => { lab.form('swim'); lab.loco('run'); }], [3.9, () => lab.loco('idle')], [4.1, () => { lab.form('kid'); lab.loco('idle'); }]],
       cam(t, dt) {
-        // blend three framings: kid (1,0) · dry squid (0,0) · swimming (0,1)
+        // 混合三种取景：人形态 (1,0) · 干燥鱿鱼形态 (0,0) · 游动 (0,1)
         const k = (C.ty = damp(C.ty, S.form === 'kid' ? 1 : 0, 3.5, dt));
         const w = (C.x = damp(C.x || 0, S.form === 'swim' ? 1 : 0, 3.0, dt));
         const px = 1.1 + 0.85 * k + 0.2 * w, py = 1.05 + 0.1 * k + 1.2 * w, pz = 1.3 + 0.95 * k + 0.7 * w;

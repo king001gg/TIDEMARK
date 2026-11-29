@@ -1,4 +1,4 @@
-// Offline ambient-occlusion bake for a map layout → assets/lightmaps/<id>.png (+ .json with the layout hash).
+// 针对地图布局的离线环境光遮蔽烘焙 → assets/lightmaps/<id>.png（+ 含布局哈希的 .json）。
 // usage: node tools/bake-ao.mjs <layoutId> [--ppm 5] [--rays 48] [--dist 3.5]
 import { writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -17,7 +17,7 @@ while (!level.layoutLightmap(PPM, size)) size *= 2;
 const phys = new Physics(level);
 console.log(`${id}: ${level.faces.length} faces, lightmap ${size}² (used ${level.lightUsed}), ${RAYS} rays`);
 
-// Hammersley cosine-weighted hemisphere directions (tangent space), shared by every texel with a per-texel rotation
+// Hammersley 余弦加权半球方向（切线空间），所有纹素共享并做逐纹素旋转
 const dirs = [];
 for (let i = 0; i < RAYS; i++) {
   let b = i, r = 0, f = 0.5; while (b) { if (b & 1) r += f; b >>= 1; f *= 0.5; }
@@ -38,7 +38,7 @@ for (const f of level.faces) {
   for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
     const cu = Math.min(f.su - 0.01, (i + 0.5) / PPM), cv = Math.min(f.sv - 0.01, (j + 0.5) / PPM);
     P.copy(f.origin).addScaledVector(f.u, cu).addScaledVector(f.v, cv).addScaledVector(f.n, 0.02);
-    // texel buried inside other geometry: leave dark-neutral (never visible)
+    // 埋在其他几何体内部的纹素：保留暗中性色（永远不可见）
     if (level.pointInside(P, 0, f.block)) { img[(L.y + L.pad + j) * size + (L.x + L.pad + i)] = 0.6; continue; }
     const rot = ((i * 7 + j * 13) % 16) / 16 * Math.PI * 2, cr = Math.cos(rot), sr = Math.sin(rot);
     let occ = 0;
@@ -53,7 +53,7 @@ for (const f of level.faces) {
     texels++;
   }
 }
-// dilate into padding / unset texels (so bilinear + bevel lookups never read black)
+// 膨胀到填充 / 未设置纹素（使双线性和倒角采样不会读到黑色）
 for (let pass = 0; pass < 3; pass++) {
   const src = img.slice();
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
@@ -68,7 +68,7 @@ for (let pass = 0; pass < 3; pass++) {
     if (n) img[k] = s / n;
   }
 }
-// grayscale PNG (row 0 = v 0 → flip so WebGL's uv origin matches)
+// 灰度 PNG（第 0 行 = v 0 → 翻转以匹配 WebGL 的 uv 原点）
 const raw = Buffer.alloc((size + 1) * size);
 for (let y = 0; y < size; y++) {
   raw[y * (size + 1)] = 0;

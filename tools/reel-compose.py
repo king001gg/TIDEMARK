@@ -1,14 +1,14 @@
-# Compose reel captures (tools/reel.mjs) into a captioned MP4.
-# usage: python3 tools/reel-compose.py <out.mp4> <captureDir> [<captureDir> ...] [--title T] [--subtitle S] [--backend ffmpeg|avf]
-# Each capture dir holds seg-<order>.json + frames; segments play in `order`. Adds a title card, a caption per segment
-# (fade in/out), 10-frame crossfades between segments and an end card. 1280x720 @ 30 fps, H.264.
+# 将集锦截帧（tools/reel.mjs）合成为带字幕的 MP4。
+# 用法：python3 tools/reel-compose.py <out.mp4> <captureDir> [<captureDir> ...] [--title T] [--subtitle S] [--backend ffmpeg|avf]
+# 每个截图目录包含 seg-<order>.json + 帧；片段按 `order` 播放。添加片头卡、每段字幕
+# （淡入/淡出）、片段间 10 帧交叉淡化以及片尾卡。1280x720 @ 30 fps，H.264。
 import sys, os, glob, json, math, argparse
 import numpy as np, cv2
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ap = argparse.ArgumentParser()
 ap.add_argument('out'); ap.add_argument('dirs', nargs='+')
-ap.add_argument('--title', default='INKWAVE'); ap.add_argument('--subtitle', default='Animation system')
+ap.add_argument('--title', default='TIDEMARK'); ap.add_argument('--subtitle', default='Animation system')
 ap.add_argument('--tagline', default='Work in progress · every frame captured from the live engine')
 ap.add_argument('--end', default='All animation is procedural and runs in real time')
 ap.add_argument('--backend', default='ffmpeg'); ap.add_argument('--fps', type=int, default=30)
@@ -57,13 +57,13 @@ def caption_overlay(idx, title, sub, top=False):
     d.text((x0 + 30, y0 + 13), f'{idx:02d} / {N:02d}', font=fn, fill=(255, 176, 90, 255))
     d.text((x0 + 30, y0 + 31), title, font=ft, fill=(255, 255, 255, 255))
     d.text((x0 + 31, y0 + 74), sub, font=fs, fill=(214, 222, 244, 255))
-    # watermark
-    wm = 'INKWAVE  ·  animation system  ·  work in progress'
+    # 水印
+    wm = 'TIDEMARK  ·  animation system  ·  work in progress'
     d.text((W - d.textlength(wm, font=fn) - 28, H - 30 if top else 22), wm, font=fn, fill=(255, 255, 255, 150))
     return pil_to_bgra(img)
 
 def card(bg_bgr, lines, t):
-    """Title/end card over a blurred, darkened frame. lines = [(text, font, color, gap)]."""
+    """在模糊、变暗的画面上绘制片头/片尾卡片。lines = [(text, font, color, gap)]。"""
     base = Image.fromarray(cv2.cvtColor(np.clip(bg_bgr, 0, 255).astype(np.uint8), cv2.COLOR_BGR2RGB)).filter(ImageFilter.GaussianBlur(18))
     base = Image.blend(base, Image.new('RGB', (W, H), (10, 12, 26)), 0.62).convert('RGBA')
     blobs = Image.new('RGBA', (W, H), (0, 0, 0, 0)); bd = ImageDraw.Draw(blobs)
@@ -90,7 +90,7 @@ def emit(fr):
     global count
     vw.write(np.clip(fr, 0, 255).astype(np.uint8)); count += 1
 
-# ---- title card (fade in from black, hold, crossfade into segment 1)
+# ---- 片头卡（从黑色淡入、停留、交叉淡化进入第 1 段）
 first = load(segs[0]['files'][0])
 T_TITLE = int(2.8 * FPS)
 title_lines = [(a.title, font(BOLD, 112), (255, 255, 255), 6), (a.subtitle, font(BOLD, 44), (255, 196, 120), 26), (a.tagline, font(ROUND, 22), (205, 214, 240), 0)]
@@ -100,7 +100,7 @@ for i, fr in enumerate(title_frames[:-XF]):
     emit(fr * k)
 tail = title_frames[-XF:]
 
-# ---- segments with captions + crossfades
+# ---- 带字幕 + 交叉淡化的片段
 for si, s in enumerate(segs):
     top = s['order'] >= 90
     ov_rgb, ov_a = caption_overlay(si + 1, s['title'], s['sub'], top)
@@ -123,7 +123,7 @@ for si, s in enumerate(segs):
             if ca > 0: fr = fr * (1 - ov_a * ca) + ov_rgb * (ov_a * ca)
             tail.append(fr)
 
-# ---- end card (crossfade from the last frame, hold, fade to black)
+# ---- 片尾卡（从最后一帧交叉淡化、停留、淡出至黑色）
 last = load(segs[-1]['files'][-1])
 T_END = int(3.2 * FPS)
 end_lines = [(a.title, font(BOLD, 84), (255, 255, 255), 14), (a.end, font(ROUND, 26), (214, 222, 244), 0)]

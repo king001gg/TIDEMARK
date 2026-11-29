@@ -1,7 +1,7 @@
-// Swim wakes drawn into the ink surface itself (levelMaterial.js, "swim wakes"). Up to 4 swimmers near the camera —
-// the local player always first — each keep a 12-point trail of where they swam (a new point every ~0.75 m, the live
-// head as the last point, breaks where they left the ink). The shader turns every trail segment into an expanding
-// ripple (their envelope opens into the V-wake) and pushes a glossy mound up over the submerged body.
+// 游泳尾迹直接绘制到墨水表面（levelMaterial.js 的 "swim wakes"）。相机附近最多 4 名游泳者——
+// 本地玩家始终排第一——每人保留一条 12 点的游动轨迹（约每 0.75 m 一个新点，实时
+// 头部作为最后一点，离开墨水处断开）。着色器将每段轨迹变成不断扩散的
+// 涟漪（其包络展开为 V 形尾迹），并在没入水下的身体上方推起有光泽的隆起。
 import * as THREE from 'three';
 import { G, clamp, damp } from '../core/ctx.js';
 
@@ -22,7 +22,7 @@ export class SwimWake {
     if (!U || !U.uWake) return;
     const now = G.time;
     const m = G.match;
-    // who is in the ink near the camera
+    // 相机附近谁在墨水中
     const cand = this._cand; cand.length = 0;
     if (m && m.state !== 'results') {
       for (const a of m.actors || G.actors || []) {
@@ -39,7 +39,7 @@ export class SwimWake {
     for (const a of cand) {
       let s = this.slots.find((o) => o.actor === a);
       if (!s) s = this.slots.find((o) => !o.actor);
-      if (!s && a.isLocal) {   // the local player always gets one: take the farthest bot's
+      if (!s && a.isLocal) {   // 本地玩家一定占一个：占用最远机器人的槽位
         s = this.slots.reduce((w, o) => (!w || (o.actor && (o.actor._wakeD2 ?? 0) > (w.actor._wakeD2 ?? 0)) ? o : w), null);
         if (s) { s.pts.length = 0; s.last = null; s.k = 0; }
       }
@@ -50,14 +50,14 @@ export class SwimWake {
     for (const s of this.slots) {
       const a = s.actor;
       if (!a) continue;
-      // expire old points (a break marker at the front is meaningless)
+      // 让旧点过期（队首的断开标记没有意义）
       while (s.pts.length && (s.pts[0].t === BREAK ? true : now - s.pts[0].t > LIFE)) s.pts.shift();
       if (s.swimming) {
         const p = a.pos;
         const v = a.vel, sp = v.length();
         if (sp > 0.6) s.fwd.set(v.x, a.anim?.form === 'climb' ? v.y : 0, v.z).normalize();
         s.speedK = damp(s.speedK, clamp(sp / 11.8, 0, 1), 10, dt);
-        // teleports / re-entries start a new trail (never draw a ripple across a jump or a respawn)
+        // 传送 / 重新进入会开始新轨迹（绝不在跳跃或重生之间绘制涟漪）
         if (s.last && s.last.distanceToSquared(p) > 2.5 * 2.5) { if (s.pts.length && s.pts[s.pts.length - 1].t !== BREAK) s.pts.push({ x: 0, y: 0, z: 0, t: BREAK }); s.last = null; }
         if (!s.last || s.last.distanceToSquared(p) > SPACING * SPACING) {
           if (sp > 0.8 || !s.last) {
@@ -68,7 +68,7 @@ export class SwimWake {
         s.head.copy(p);
         s.k = damp(s.k, 1, 14, dt);
       } else {
-        // left the ink (jumped, emerged, splatted): the mound sinks away, the trail ages out, then the slot frees
+        // 离开墨水（跳跃、浮出、被击倒）：隆起下沉消失，轨迹逐渐老化，然后槽位释放
         if (s.pts.length && s.pts[s.pts.length - 1].t !== BREAK) s.pts.push({ x: 0, y: 0, z: 0, t: BREAK });
         s.last = null;
         s.k = damp(s.k, 0, 16, dt);
@@ -76,7 +76,7 @@ export class SwimWake {
       }
       while (s.pts.length > PTS - 1) s.pts.shift();
     }
-    // upload
+    // 上传
     const W = U.uWake.value, B = U.uWakeB.value, H = U.uSwimH.value, F = U.uSwimF.value;
     for (let si = 0; si < SLOTS; si++) {
       const s = this.slots[si], base = si * PTS;
@@ -87,7 +87,7 @@ export class SwimWake {
           W[base + n++].set(o.x, o.y, o.z, o.t);
           if (o.t !== BREAK) { cx += o.x; cy += o.y; cz += o.z; c++; }
         }
-        // the live head closes the trail while swimming (age 0 at the body)
+        // 游泳时实时头部闭合轨迹（在身体处年龄为 0）
         if (s.swimming) { W[base + n++].set(s.head.x, s.head.y, s.head.z, now); cx += s.head.x; cy += s.head.y; cz += s.head.z; c++; }
         if (c) {
           cx /= c; cy /= c; cz /= c;

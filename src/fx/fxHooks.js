@@ -1,17 +1,17 @@
-// INKWAVE — gameplay → VFX glue. main.js calls `initFxHooks(G)` once at boot and `hooks.update(dt)` every
-// unpaused frame. Discrete moments come from the event bus (docs/EVENTS.md); continuous effects poll actor / projectile
-// state. Every event has a state-polling fallback that switches itself off the first time the real event is seen, so
-// the effects work whether or not a given event is emitted yet. The recipes themselves live in fx.js.
+// TIDEMARK — 玩法 → 视觉特效胶水层。main.js 启动时调用一次 `initFxHooks(G)`，并在每个
+// 未暂停帧调用 `hooks.update(dt)`。离散时刻来自事件总线（docs/EVENTS.md）；持续效果轮询角色 / 投射物
+// 状态。每个事件都有状态轮询回退，首次看到真实事件时自动关闭，因此
+// 无论某事件是否已经发出，效果都能工作。具体配方本身位于 fx.js。
 //
-// Systems: footsteps (own ink / enemy ink / dry dust), landings, jump-off, kid⇄squid pops, dive/emerge splashes, swim
-// bubbles, wall-climb drips + ledge pops, enemy-ink sizzle, damage drips, hit splashes, splat ghosts + sea splashes,
-// shot mist trails, blaster / charger / roller-flick muzzle extras, charger charge glow + full-charge sparkle + laser dot
-// + beam trail/impact, roller spray, bomb trails / bounces / danger zones / beep pulses, Tidal Slam launch / charge /
-// fall streaks / shockwaves, Ink Tempest start / puddles / flashes, super-jump charge / launch / trail / landing marker /
-// landing splash, spawn-pad pulses, special-ready sparkles, dry-fire wisps, shots plopping into the sea; ambient sea
-// spray on the deck edges and drifting gull feathers (+ the GPU dust motes inside fx.js).
-// Ink stays ink: flying droplets that land leave a speck in the paint atlas (fx.onSpeck → paint.speck) and every
-// splash / footstep / dive ripples the ink surface itself (fx.onRipple → paint.ripple) instead of drawing decals.
+// 系统：脚步（己方墨水 / 敌方墨水 / 干燥尘土）、落地、起跳、人形态⇄鱿鱼形态变形、下潜/现身飞溅、游动
+// 气泡、爬墙滴墨 + 边缘弹出、敌方墨水嘶响、受伤滴墨、命中飞溅、击倒残影 + 海水飞溅、
+// 射击雾状拖尾、爆破枪 / 蓄能枪 / 滚筒甩墨的枪口附加效果、蓄能枪蓄力辉光 + 满蓄闪光 + 激光点
+// + 光束拖尾/命中、滚筒喷洒、炸弹拖尾 / 弹跳 / 危险区 / 蜂鸣脉冲、Tidal Slam 起跳 / 蓄力 /
+// 下落拖影 / 冲击波、Ink Tempest 启动 / 水洼 / 闪光、超级跳蓄力 / 起跳 / 拖尾 / 落点标记 /
+// 落地飞溅、出生台脉冲、特殊武器就绪闪光、空仓射击轻烟、子弹落入海中；环境海
+// 水雾拍打甲板边缘，还有飘落的海鸥羽毛（+ fx.js 内的 GPU 尘埃微粒）。
+// 墨水始终是墨水：落地的飞行墨滴会在涂装图集中留下斑点（fx.onSpeck → paint.speck），每次
+// 飞溅 / 脚步 / 下潜都在墨水表面上产生真实波纹（fx.onRipple → paint.ripple），而不是绘制贴花。
 import * as THREE from 'three';
 import { on } from '../core/ctx.js';
 import { PLAYER, SUB, SPECIALS, WEAPONS } from '../config.js';
@@ -31,21 +31,21 @@ const IMPACT_KEY = { shot: 'impact:shot', blast: 'impact:blast', drop: 'impact:d
 class FxHooks {
   constructor(G) {
     this.G = G;
-    this.seen = Object.create(null);     // events that actually fired → their polling fallbacks switch off
-    this.st = new Map();                 // actor → per-actor state
-    this.bombs = new Map();              // bomb record → { gp, gn, beepT, vy, stamp }
-    this.clouds = new Map();             // storm cloud → { stamp, puddleT, flashT }
+    this.seen = Object.create(null);     // 实际触发过的事件 → 其轮询回退关闭
+    this.st = new Map();                 // 角色 → 每个角色的状态
+    this.bombs = new Map();              // 炸弹记录 → { gp, gn, beepT, vy, stamp }
+    this.clouds = new Map();             // 风暴云 → { stamp, puddleT, flashT }
     this.seenBeams = new WeakSet();
     this.hit = new Hit(); this.hit2 = new Hit();
     this.time = 0; this.stamp = 0;
-    this.count = Object.create(null);    // per-system trigger counters (audits: __inkwave.fxHooks.stats())
+    this.count = Object.create(null);    // 各系统触发计数器（审计：__inkwave.fxHooks.stats()）
     this.edges = []; this.edgeLevel = null;
     this.sprayT = 0; this.featherT = 4 + rand() * 6;
     this.flickT = new Map();
     this.enabled = true;
     this._sp = new THREE.Vector3();
-    this.heads = new Map();              // slosh wave head globs in flight → last seen { x, y, z, vx, vz, t, team, color }
-    this.dropHits = [];                  // recent 'drop' impacts (pos, normal, time) — to find where a head glob landed
+    this.heads = new Map();              // 飞行中的涌浪波头墨团 → 最近一次看到的状态 { x, y, z, vx, vz, t, team, color }
+    this.dropHits = [];                  // 最近的 'drop' 撞击（位置、法线、时间）——用于查找波头墨团的落点
     if (G.fx) {
       G.fx.onSpeck = (p, n, col, size) => {
         const P = this.G.paint, t = this._teamOf(col);
@@ -76,10 +76,10 @@ class FxHooks {
     sub('weapon:impact', (e) => this._impact(e));
     sub('weapon:dodge', (e) => this._dodge(e));
     sub('storm:start', (e) => this._stormStart(e.pos, e.team));
-    sub('bomb:explode', () => {});   // explosion() is drawn by weapons.js; polling handles danger rings + beeps
+    sub('bomb:explode', () => {});   // explosion() 由 weapons.js 绘制；轮询负责危险环 + 蜂鸣
   }
 
-  // ------------------------------------------------------------------ helpers
+  // ------------------------------------------------------------------ 辅助函数
   get fx() { return this.G.fx; }
   _bump(k) { this.count[k] = (this.count[k] || 0) + 1; }
   _near(p, d) { const c = this.G.camera; return !!c && c.position.distanceToSquared(p) < d * d; }
@@ -109,7 +109,7 @@ class FxHooks {
   }
   _fresh(a) { const s = this._state(a); return this.time - s.born < 0.35 || !s.init; }
 
-  // ------------------------------------------------------------------ discrete moments
+  // ------------------------------------------------------------------ 离散时刻
   _footstep(a, pos, surface = 0, speed) {
     if (!a || !a.alive || !pos || !this._near(pos, surface ? 28 : 18)) return;
     const hs = speed ?? Math.hypot(a.vel.x, a.vel.z);
@@ -120,18 +120,18 @@ class FxHooks {
     if (!a || !a.alive || speed < 3.5) return;
     const s = this._state(a);
     if (a.specialActive || a.superJumpState || this.time - s.sjLand < 0.3 || !this._near(pos, 38)) return;
-    if (a.form === 'squid' && surface === 1) return;          // squid landing in own ink = a dive (actor:dive)
+    if (a.form === 'squid' && surface === 1) return;          // 鱿鱼落入己方墨水 = 下潜（actor:dive）
     this.fx.land?.(pos, this._inkColor(a, surface), surface, speed);
     this._bump('land');
   }
   _jump(a, surface = 0, swim = false) {
-    if (!a || swim || a.superJumpState || !this._near(a.pos, 30)) return;   // swim jumps: actor:emerge splashes
+    if (!a || swim || a.superJumpState || !this._near(a.pos, 30)) return;   // 游动跳跃：actor:emerge 飞溅
     this.fx.jumpOff?.(this._visual(a, _v), this._inkColor(a, surface), surface, false);
     this._bump('jump');
   }
   _form(a, form, surface = 0) {
     if (!a || !a.alive || this._fresh(a) || a.superJumpState || a.specialActive) return;
-    if (surface === 1) return;                                 // in own ink the dive / emerge splash covers it
+    if (surface === 1) return;                                 // 在己方墨水中时，下潜 / 现身的飞溅已覆盖
     if (!this._near(a.pos, 26)) return;
     this.fx.formPop?.(this._visual(a, _v), a.color, form === 'squid', false);
     this._bump('form');
@@ -147,7 +147,7 @@ class FxHooks {
     const s = this._state(a);
     if (s.climb || this.time - s.climbEnd < 0.25) { this.fx.climbPop?.(pos, this._heading(a, _dir), a.color); this._bump('climbPop'); return; }
     this.fx.emerge?.(pos, a.color, speed);
-    s.emergeT = this.time;   // the kid comes up wet: a few drips run off for half a second
+    s.emergeT = this.time;   // 人形态出水时是湿的：半秒内有几滴墨流下
     this._bump('emerge');
   }
   _climb(a, onWall) {
@@ -248,8 +248,8 @@ class FxHooks {
     if (!e.pos || !this._near(e.pos, 32)) return;
     const col = this.G.teamColors[e.team] || _c.set(0xffffff);
     const n = e.normal || UP;
-    // shots / flick drops: weapons.js already bursts the splash (fx.burst) and the paint system ripples the ink —
-    // nothing is stacked on top here (no decal blots)
+    // 射击 / 甩墨滴：weapons.js 已触发飞溅（fx.burst），涂装系统已让墨水泛起波纹——
+    // 此处不再叠加任何东西（不绘制贴花墨斑）
     if (e.kind === 'charger') this.fx.beamImpact?.(e.pos, n, col, 1);
     if (e.kind === 'drop' && !e.victim) {
       const H = this.dropHits;
@@ -274,7 +274,7 @@ class FxHooks {
     this._bump('flick');
   }
 
-  // dualies dodge roll: push-off splash (the skid + plant are driven per frame from the runner's dodge state)
+  // 双枪闪避翻滚：蹬地飞溅（滑行 + 落定由 runner 的闪避状态逐帧驱动）
   _dodge(e) {
     const a = e.actor;
     if (!a || !a.alive || !e.pos || !e.dir) return;
@@ -287,7 +287,7 @@ class FxHooks {
     this._bump('dodge');
   }
 
-  // ------------------------------------------------------------------ per frame
+  // ------------------------------------------------------------------ 每帧
   update(dt) {
     const G = this.G, fx = G.fx;
     if (!fx || !this.enabled || !(dt > 0)) return;
@@ -315,7 +315,7 @@ class FxHooks {
     const form = an.form || 'kid';
     if (!s.init) { s.init = true; s.grounded = a.grounded; s.vy = a.vel.y; s.form = form; s.sub = form === 'swim' || form === 'climb'; s.born = this.time; return; }
 
-    // ---- polling fallbacks for events that may not be emitted (each disables itself once the event is seen)
+    // ---- 针对可能未发出事件的轮询回退（每个在见到事件后自行禁用）
     if (!this.seen['actor:land'] && a.grounded && !s.grounded && s.vy < -3.5) this._land(a, a.pos, -s.vy, a.groundTeam);
     if (!this.seen['actor:jump'] && !a.grounded && s.grounded && a.vel.y > 4 && !a.superJumpState) this._jump(a, a.groundTeam, s.form === 'swim');
     const sub = form === 'swim' || form === 'climb';
@@ -324,7 +324,7 @@ class FxHooks {
     if (!this.seen['actor:climb'] && (form === 'climb') !== s.climb) this._climb(a, form === 'climb');
     const kidForm = form === 'kid' ? 'kid' : 'squid', prevKid = s.form === 'kid' ? 'kid' : 'squid';
     if (!this.seen['actor:form'] && kidForm !== prevKid) this._form(a, kidForm, a.groundTeam);
-    // footsteps from stride distance until character.js emits real foot plants
+    // 在 character.js 发出真实落脚事件前，按步幅距离生成脚步
     if (!this.seen['actor:footstep'] && form === 'kid' && a.grounded && hs > 1.2 && !a.superJumpState && !a.specialActive && near) {
       s.stepAcc += hs * dt;
       const stride = 0.45 + 0.12 * hs;
@@ -337,15 +337,15 @@ class FxHooks {
       }
     } else if (hs <= 1.2) s.stepAcc = 0.3;
 
-    // ---- continuous effects
+    // ---- 持续效果
     if (near) {
       const col = a.color;
-      // wall climb drips
+      // 爬墙滴墨
       if (form === 'climb' && an.wallNormal) {
         s.climbT += dt;
         if (s.climbT > 0.07) { s.climbT = 0; _v.copy(pos); _v.y += 0.3; fx.climbDrip?.(_v, an.wallNormal, col); }
       }
-      // carving a hard turn in the ink: throw a fan off the outside of the turn
+      // 在墨水中急转：从弯道外侧甩出扇形墨
       if (form === 'swim' && hs > 4.5) {
         const yaw = Math.atan2(a.vel.x, a.vel.z);
         if (s.swimYaw !== null && dt > 0) {
@@ -355,14 +355,14 @@ class FxHooks {
           if (s.carveT >= 1) {
             s.carveT = 0;
             _dir.set(a.vel.x / hs, 0, a.vel.z / hs);
-            const sg = rate > 0 ? -1 : 1;   // positive yaw rate turns toward the right vector: spray flies left
+            const sg = rate > 0 ? -1 : 1;   // 正偏航角速度表示朝右向量转：墨雾向左侧飞出
             _v.set(_dir.z * sg, 0, -_dir.x * sg);
             this.fx.swimCarve?.(pos, _dir, _v, col, clamp(hs / 11.8, 0, 1));
           }
         }
         s.swimYaw = yaw;
       } else { s.swimYaw = null; s.carveT = 0; }
-      // just emerged: drips run off the body
+      // 刚刚现身：墨滴从身体流下
       if (form === 'kid' && this.time - s.emergeT < 0.5) {
         s.wetT += dt * 26 * (1 - (this.time - s.emergeT) / 0.5);
         while (s.wetT >= 1) {
@@ -372,18 +372,18 @@ class FxHooks {
           fx.hurtDrip?.(_v, col, 0.03);
         }
       } else s.wetT = 0;
-      // idle swimming: bubbles
+      // 静止游动：气泡
       if (form === 'swim' && hs < 2) {
         s.bubbleT += dt;
         if (s.bubbleT > 0.35) { s.bubbleT = 0; fx.bubbles?.(pos, col, 1); }
       }
-      // enemy ink under a kid: sticky sizzle
+      // 人形态脚下的敌方墨水：黏稠嘶响
       const onEnemy = a.onEnemy !== undefined ? a.onEnemy : (a.grounded && a.groundTeam === 2 && form === 'kid');
       if (onEnemy && this._near(pos, 22)) {
         s.sizzleT += dt;
         if (s.sizzleT > 0.11) { s.sizzleT = 0; fx.enemyInkSizzle?.(pos, this.G.teamColors[a.enemyTeam]); }
       }
-      // damage: enemy-ink drips off the body
+      // 受伤：敌方墨水从身体滴落
       const hurt = 1 - a.hp / PLAYER.hp;
       if (hurt > 0.08 && !a.superJumpState) {
         s.dripT += dt * hurt * 7;
@@ -395,16 +395,16 @@ class FxHooks {
           fx.hurtDrip?.(_v, this.G.teamColors[a.enemyTeam], 0.026 + hurt * 0.02);
         }
       } else s.dripT = 0;
-      // special gauge full: sparkles swirl around the character
+      // 特殊武器槽满：角色周围环绕闪光
       if (a.specialReady && a.specialReady() && !a.superJumpState) {
         s.sparkT += dt * (a.isLocal ? 12 : 9);
         while (s.sparkT >= 1) { s.sparkT -= 1; fx.specialSparkle?.(pos, col, form === 'kid' ? 1.55 : 0.55); }
       }
-      // weapons: charger glow / laser / roller spray
+      // 武器：蓄能枪辉光 / 激光 / 滚筒喷洒
       const wr = a.weaponRunner;
       if (wr) {
         const wk = a.weapon?.kind ?? 'charger';
-        // charger only — the splatling's spin-up also sets `charging` but has its own tells
+        // 仅蓄能枪——旋转枪的预转也会设置 `charging`，但有自己的提示
         if (wr.charging && form === 'kid' && wk === 'charger') {
           a.character?.getMuzzle?.(_v);
           if (Number.isFinite(_v.x)) {
@@ -412,8 +412,8 @@ class FxHooks {
             if (wr.charge >= 0.999 && !s.full) { s.full = true; fx.chargeFull?.(_v, col); this._bump('chargeFull'); }
           }
         } else s.full = false;
-        // splatling: glow + ink slung off the barrels while spinning up, one crisp "full" cue, a steady sling while
-        // streaming (burstFrac = stream left)
+        // 旋转枪：预转时辉光 + 从枪管甩出墨水，一声清脆的“满蓄”提示，持续射击时稳定甩墨
+        // （burstFrac = 剩余连射量）
         if (wk === 'splatling' && form === 'kid' && (wr.charging || wr.streaming)) {
           a.character?.getMuzzle?.(_v);
           if (Number.isFinite(_v.x)) {
@@ -424,7 +424,7 @@ class FxHooks {
             } else fx.spinUp?.(_v, aim, col, 0.35 + 0.65 * (wr.burstFrac || 0), true);
           }
         } else if (!wr.charging) s.spinFull = false;
-        // dualies: skid spray + body fling through the roll, a squelch when it plants
+        // 双枪：翻滚中滑行喷洒 + 身体甩出，落定时一声噗响
         if (wr.dodge) {
           if (!s.dodging) { s.dodging = true; if (s.dodgeDir.lengthSq() < 0.5) s.dodgeDir.set(Math.sin(a.yaw), 0, Math.cos(a.yaw)); }
           fx.dodgeSkid?.(pos, s.dodgeDir, col, wr.dodge.dur ? wr.dodge.t / wr.dodge.dur : 0);
@@ -441,7 +441,7 @@ class FxHooks {
         }
       }
     }
-    // ---- specials (drawn at any distance: they are big readable moments)
+    // ---- 特殊武器（任意距离都绘制：它们是重要且易读的时刻）
     const sa = a.specialActive;
     if (sa && sa.id === 'slam') {
       if (sa.phase === 'hang') { _v.copy(pos); _v.y += 0.8; this.fx.slamCharge?.(_v, a.color, clamp(sa.t / (SPECIALS.slam.hang || 0.25), 0, 1)); }
@@ -452,7 +452,7 @@ class FxHooks {
       s.slamPending = false;
       this._slam(a, a.pos, SPECIALS.slam.radius);
     }
-    // ---- super jump
+    // ---- 超级跳跃
     const sj = a.superJumpState;
     if (sj) {
       if (sj.phase === 'charge') {
@@ -471,7 +471,7 @@ class FxHooks {
     s.grounded = a.grounded; s.vy = a.vel.y; s.form = form; s.sub = sub;
   }
 
-  // shots: mist trails, muzzle extras for new projectiles (until weapon:fire exists), plops into the sea
+  // 射击：雾状拖尾、新投射物的枪口附加效果（在 weapon:fire 事件存在之前）、落入海中的扑通
   _projectiles(P, dt) {
     const list = P.list;
     if (!list) return;
@@ -482,7 +482,7 @@ class FxHooks {
       const p = list[i];
       if (!p.owner) continue;
       if (p._fxAge === undefined || p.age < p._fxAge) {
-        // new (or recycled) projectile
+        // 新的（或回收的）投射物
         p._fxD = 0; p._fxY = p.pos.y;
         if (fireFallback && p.age < 0.1) {
           if (p.type === 'blast' && this._near(p.pos, 34)) { _dir.copy(p.vel).normalize(); fx.muzzle?.(p.start || p.pos, _dir, p.owner.color, 'blaster'); this._bump('fire:blaster'); }
@@ -511,7 +511,7 @@ class FxHooks {
       }
       p._fxY = p.pos.y;
     }
-    // slosh wave heads that landed since last frame: the heavy slap where their impact was reported
+    // 上一帧以来落地的涌浪波头：在其报告撞击处产生沉重拍击
     if (this.heads.size) {
       this.heads.forEach(this._headFn || (this._headFn = (h, p) => {
         if (h.stamp === this.stamp && p.type === 'slosh' && p.head) return;
@@ -534,7 +534,7 @@ class FxHooks {
     }
   }
 
-  // bombs: flight drips, bounce splashes, danger zone under an armed bomb, a pulse on every beep
+  // 炸弹：飞行滴墨、弹跳飞溅、已激活炸弹下方的危险区、每次蜂鸣一次脉冲
   _bombs(P, dt) {
     const bombs = P.bombs;
     if (!bombs) return;
@@ -568,7 +568,7 @@ class FxHooks {
     if (this.bombs.size) this.bombs.forEach(this._bombGC || (this._bombGC = (r, b) => { if (r.stamp !== this.stamp) this.bombs.delete(b); }));
   }
 
-  // Ink Tempest clouds: start puff, puddle ripples + splash crowns under the rain, flickers inside
+  // Ink Tempest 云团：启动喷烟、雨下水洼波纹 + 溅起水冠、内部闪烁
   _clouds(P, dt) {
     const clouds = P.clouds;
     if (!clouds) return;
@@ -602,7 +602,7 @@ class FxHooks {
     if (this.clouds.size) this.clouds.forEach(this._cloudGC || (this._cloudGC = (r, c) => { if (r.stamp !== this.stamp) this.clouds.delete(c); }));
   }
 
-  // charger: laser-sight dot on surfaces while charging, beam trail + impact when a shot is fired
+  // 蓄能枪：蓄力时表面上的激光瞄准点，开火时的光束拖尾 + 命中
   _beams(P) {
     const fx = this.fx;
     if (P.sights) P.sights.forEach(this._sightFn || (this._sightFn = (s, a) => {
@@ -638,13 +638,13 @@ class FxHooks {
     }
   }
 
-  // ------------------------------------------------------------------ ambient life
+  // ------------------------------------------------------------------ 环境生机
   _ambient(dt) {
     const G = this.G, fx = this.fx, cam = G.camera;
     if (!cam) return;
     if (G.level !== this.edgeLevel) this._buildEdges();
-    // sea spray bursting against the deck edges: waves slap the edge somewhere in view every ~0.3–0.8 s on the open
-    // sea; scaled by the environment's sea state (sheltered marina water ≈ 0.15 → no spray at all)
+    // 拍击甲板边缘的海浪水雾：开阔海面上，视野内的边缘每约 0.3–0.8 秒被浪拍打一次；
+    // 受环境海况缩放（有遮蔽的码头水域 ≈ 0.15 → 完全没有水雾）
     const sea = clamp(G.env?.seaState ?? 1, 0, 2);
     this.sprayT -= dt;
     if (sea < 0.3) this.sprayT = Math.max(this.sprayT, 0.3);
@@ -667,7 +667,7 @@ class FxHooks {
         this._bump('seaSpray');
       }
     }
-    // a gull feather now and then, drifting down through the view
+    // 偶尔一片海鸥羽毛，飘过视野落下
     this.featherT -= dt;
     if (this.featherT <= 0) {
       this.featherT = 7 + rand() * 9;
@@ -678,7 +678,7 @@ class FxHooks {
     }
   }
 
-  // open-water deck edges (from the environment's deck footprint): candidate points for sea spray
+  // 开阔水面的甲板边缘（来自环境的甲板轮廓）：海浪水雾的候选点
   _buildEdges() {
     const G = this.G;
     this.edgeLevel = G.level;

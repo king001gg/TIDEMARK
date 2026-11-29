@@ -1,4 +1,4 @@
-// INKWAVE audio lab: every SFX, loops with live params, 3D panning radar, music tracks + intensity, bus volumes.
+// TIDEMARK 音频实验室：每个音效、带实时参数的循环、3D 声像雷达、音乐轨道 + 强度、总线音量。
 import { audio, SFX, SFX_GROUPS, LOOP_NAMES } from '../src/audio/audio.js';
 import { music, TRACKS } from '../src/audio/music.js';
 
@@ -14,7 +14,7 @@ function ensure() {
 }
 $('#start').onclick = () => { ensure(); $('#start').textContent = 'Audio on'; $('#start').classList.remove('primary'); };
 
-// range with live output
+// 带实时输出的范围滑块
 function slider(input, fmt, on) {
   const out = input.parentElement.querySelector('output');
   const upd = () => { out.textContent = fmt(+input.value); on(+input.value); };
@@ -22,7 +22,7 @@ function slider(input, fmt, on) {
   upd();
 }
 
-// ---------------- bus volumes ----------------
+// ---------------- 总线音量 ----------------
 for (const k of ['master', 'music', 'sfx']) {
   const lab = el('label', { className: 'sl' });
   const inp = el('input', { type: 'range', min: 0, max: 1, step: 0.01, value: audio.vol[k] });
@@ -35,7 +35,7 @@ const stopAll = () => { for (const [, l] of st.loops) l.h.stop(0.2); refreshLoop
 $('#stopall').onclick = stopAll;
 addEventListener('keydown', (e) => { if (e.key === 'Escape') stopAll(); });
 
-// ---------------- music ----------------
+// ---------------- 音乐 ----------------
 const trackBtns = {};
 function refreshTracks() { for (const [id, b] of Object.entries(trackBtns)) b.classList.toggle('on', music.track === id); }
 for (const [id, t] of Object.entries(TRACKS)) {
@@ -50,7 +50,7 @@ $('#tracks').append(stopBtn);
 slider($('#intensity'), (v) => v.toFixed(2), (v) => music.setIntensity(v));
 slider($('#fade'), (v) => v.toFixed(1), (v) => { st.fade = v; });
 
-// ---------------- one-shots ----------------
+// ---------------- 单次音效 ----------------
 slider($('#osvol'), (v) => v.toFixed(2), (v) => { st.osVol = v; });
 slider($('#ospitch'), (v) => v.toFixed(2), (v) => { st.osPitch = v; });
 function fire(name, threeD) {
@@ -75,7 +75,7 @@ for (const [g, names] of Object.entries(SFX_GROUPS)) {
   $('#sfx').append(el('div', { className: 'group' }, [el('h2', { textContent: g }), grid]));
 }
 
-// ---------------- loops ----------------
+// ---------------- 循环 ----------------
 const loopUI = new Map();
 function refreshLoops() { for (const [n, u] of loopUI) u.btn.classList.toggle('on', !!(st.loops.get(n) && st.loops.get(n).h.playing)); }
 function startLoop(n) {
@@ -107,14 +107,14 @@ for (const n of LOOP_NAMES) {
   td.onchange = () => {
     u.threeD = td.checked;
     const cur = st.loops.get(n);
-    if (cur && cur.h.playing) { cur.h.stop(0.08); startLoop(n); }   // 2D ↔ 3D needs a new voice (panner is per voice)
+    if (cur && cur.h.playing) { cur.h.stop(0.08); startLoop(n); }   // 2D ↔ 3D 需要新的发声单元（声像器按发声单元独立）
   };
   $('#loops').append(card);
 }
 
-// ---------------- 3D radar ----------------
+// ---------------- 3D 雷达 ----------------
 const cv = $('#radar'), cx = cv.getContext('2d');
-const RANGE = 30; // metres from centre to edge
+const RANGE = 30; // 从中心到边缘的米数
 const toPx = (m) => (m / RANGE) * (cv.width / 2 - 14);
 slider($('#radius'), (v) => v.toFixed(1), (v) => { st.radius = v; });
 slider($('#speed'), (v) => v.toFixed(2), (v) => { st.speed = v; });
@@ -142,17 +142,17 @@ function drawRadar() {
   for (const r of [3, 10, 20, 30]) { cx.beginPath(); cx.arc(0, 0, toPx(r), 0, Math.PI * 2); cx.stroke(); }
   cx.fillStyle = muted; cx.font = '20px Rubik, sans-serif';
   for (const r of [3, 10, 20]) cx.fillText(r + ' m', toPx(r) + 6, -6);
-  // listener
+  // 监听器
   cx.fillStyle = acc2;
   cx.beginPath(); cx.moveTo(0, -18); cx.lineTo(12, 12); cx.lineTo(0, 5); cx.lineTo(-12, 12); cx.closePath(); cx.fill();
-  // source
+  // 音源
   const sx = toPx(src.x), sz = toPx(src.z);
   cx.strokeStyle = acc; cx.setLineDash([6, 8]); cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(sx, sz); cx.stroke(); cx.setLineDash([]);
   cx.fillStyle = acc; cx.beginPath(); cx.arc(sx, sz, 13, 0, Math.PI * 2); cx.fill();
   cx.restore();
 }
 
-// ---------------- meters ----------------
+// ---------------- 电平表 ----------------
 let an = null, buf = null;
 const sc = $('#scope'), sx2 = sc.getContext('2d');
 function meters() {
@@ -170,7 +170,7 @@ function meters() {
   sx2.stroke();
 }
 
-// ---------------- frame loop ----------------
+// ---------------- 帧循环 ----------------
 let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;

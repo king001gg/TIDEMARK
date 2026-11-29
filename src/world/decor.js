@@ -1,11 +1,11 @@
-// Non-colliding arena dressing: spawn launch pads + spawn barriers, team flags, harbour lamp posts, palms.
+// 不参与碰撞的场地装饰：出生点发射台 + 出生点屏障、队伍旗帜、港口路灯柱、棕榈树。
 //
 //   const decor = new Decor(scene, level);   decor.group · decor.setTeamColors([colA, colB]) · decor.update(dt)
-//   decor.pulse(team, strength = 1)          // spawn-pad flare (respawns / super jumps home): ring wave + brighter barrier
+//   decor.pulse(team, strength = 1)          // 出生点闪光（重生 / 超级跳跃回城）：环形波 + 更亮的屏障
 //
-// Everything static is merged per material (all lamps = 2 meshes, all palms = 2 meshes, all flag poles = 1 mesh, both
-// flags' cloth = 1 instanced mesh), so the whole decor set costs ≈ 12 draw calls + its shadow casters. update() only
-// writes uniforms (allocation-free).
+// 所有静态物体按材质合并（全部路灯 = 2 个网格，全部棕榈 = 2 个网格，全部旗杆 = 1 个网格，两面
+// 旗帜的布料 = 1 个实例化网格），因此整套装饰只花费约 12 次绘制调用 + 其阴影投射体。update() 仅
+// 写入 uniform（不分配内存）。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { G } from '../core/ctx.js';
@@ -21,8 +21,8 @@ float dNoise(vec2 p){ vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
   return mix(mix(dHash(i), dHash(i+vec2(1.0,0.0)), u.x), mix(dHash(i+vec2(0.0,1.0)), dHash(i+vec2(1.0,1.0)), u.x), u.y); }
 `;
 
-// ---------------------------------------------------------------------------------------------- shared helpers
-// Paint a geometry with a flat vertex colour (for merging into one vertex-coloured mesh).
+// ---------------------------------------------------------------------------------------------- 共享辅助函数
+// 用纯色顶点色绘制几何体（便于合并为一个顶点着色网格）。
 function tint(g, color, k = 1) {
   const c = new THREE.Color(color).multiplyScalar(k);
   const n = g.attributes.position.count, a = new Float32Array(n * 3);
@@ -41,7 +41,7 @@ function merge(list) {
   const clean = list.map((g) => { const x = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(x.attributes)) if (!['position', 'normal', 'color', 'uv'].includes(k)) x.deleteAttribute(k); return x; });
   return mergeGeometries(clean, false);
 }
-// Original squid emblem (white on transparent) — mantle with fins, round head, four tentacles, eye holes.
+// 原创鱿鱼徽标（透明底白色）——带鳍的外套膜、圆头、四条触手、眼部镂空。
 function emblemCanvas(size = 256, ring = true) {
   const cv = document.createElement('canvas'); cv.width = cv.height = size;
   const x = cv.getContext('2d'), c = size / 2, s = size / 256;
@@ -66,7 +66,7 @@ function emblemCanvas(size = 256, ring = true) {
   return cv;
 }
 
-// ---------------------------------------------------------------------------------------------- spawn pad shaders
+// ---------------------------------------------------------------------------------------------- 出生点发射台着色器
 const PAD_FRAG = /* glsl */`
 ${HASH}
 uniform vec3 uColor;
@@ -80,20 +80,20 @@ void main(){
   vec2 q = vUv * 2.0 - 1.0; float r = length(q); float a = atan(q.y, q.x + 1e-5);
   if (r > 1.0) discard;
   vec3 V = normalize(cameraPosition - vW);
-  // glossy dark base with a soft sky reflection band and a moving sun glint
+  // 带柔和天空反射带和移动太阳反光的亮泽深色底座
   vec3 base = mix(vec3(0.035, 0.04, 0.055), vec3(0.075, 0.085, 0.11), smoothstep(1.0, 0.0, r));
   float fres = pow(max(1.0 - clamp(V.y, 0.0, 1.0), 0.0), 3.0);
   base += vec3(0.16, 0.2, 0.26) * fres;
-  // pooled ink in the centre: slow liquid swirl, wet highlight
+  // 中央的墨水积池：缓慢的液体漩涡、湿润高光
   float n = dNoise(q * 3.2 + vec2(uTime * 0.25, -uTime * 0.18)) * 0.6 + dNoise(q * 7.0 - uTime * 0.3) * 0.4;
   float pool = smoothstep(0.58, 0.5, r + (n - 0.5) * 0.06);
   vec3 ink = uColor * (0.42 + 0.3 * n) + vec3(0.9) * pow(n, 7.0) * 1.4;
   base = mix(base, ink, pool);
-  // emblem (white squid) in the pool
+  // 池中的徽标（白色鱿鱼）
   vec2 eu = q / 0.46 * 0.5 + 0.5;
   float em = (eu.x > 0.0 && eu.x < 1.0 && eu.y > 0.0 && eu.y < 1.0) ? texture2D(uEmblem, eu).a : 0.0;
   base = mix(base, vec3(1.0) * (0.9 + 0.2 * uPulse), em * pool);
-  // rings: bright outer rim, inner rim, dashed rotating track, radial ticks, chevrons pointing out
+  // 圆环：明亮外圈、内圈、旋转虚线轨道、径向刻度、向外的 V 形箭头
   float glow = 0.0;
   glow += smoothstep(0.022, 0.0, abs(r - 0.955)) * 1.3;
   glow += smoothstep(0.014, 0.0, abs(r - 0.6)) * 0.95;
@@ -105,12 +105,12 @@ void main(){
   vec2 pc = vec2(r - 0.7, sa * 0.7);
   float chev = smoothstep(0.02, 0.0, abs(pc.x - abs(pc.y) * 0.9)) * step(abs(pc.y), 0.07) * step(-0.06, pc.x);
   glow += chev * 0.9;
-  // breathing idle + spawn pulse wave
+  // 呼吸式待机 + 出生脉冲波
   glow *= 0.85 + 0.15 * sin(uTime * 2.2);
   float wave = uPulse * smoothstep(0.09, 0.0, abs(r - uPulseT * 1.35)) * (1.0 - smoothstep(0.7, 1.35, uPulseT * 1.35));
   vec3 col = base + uColor * glow * 2.6 + (uColor * 2.2 + vec3(1.2)) * wave * 2.2;
   col += uColor * pool * uPulse * 0.8;
-  // metal lip just inside the rim
+  // 边缘内侧的金属唇边
   col = mix(col, vec3(0.5, 0.52, 0.56) * (0.6 + 0.6 * fres), smoothstep(0.975, 0.99, r));
   gl_FragColor = vec4(col, 1.0);
   ${OUT}
@@ -120,7 +120,7 @@ uniform vec3 uColor; uniform float uTime; uniform float uAlpha; uniform float uP
 varying vec2 vUv; varying vec3 vW; varying vec3 vN;
 void main(){
   float h = vUv.y;
-  // hex lattice on the cylinder
+  // 圆柱上的六边形网格
   vec2 p = vec2(vUv.x * 64.0, h * 9.0);
   p.x += step(1.0, mod(floor(p.y), 2.0)) * 0.5;
   vec2 f = fract(p) - 0.5;
@@ -139,7 +139,7 @@ const WORLD_VERT = /* glsl */`
 varying vec2 vUv; varying vec3 vW; varying vec3 vN;
 void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vN = mat3(modelMatrix) * normal; gl_Position = projectionMatrix * viewMatrix * w; }`;
 
-// ---------------------------------------------------------------------------------------------- flag cloth
+// ---------------------------------------------------------------------------------------------- 旗帜布料
 const FLAG_W = 1.7, FLAG_H = 1.06;
 const FLAG_PARS = /* glsl */`uniform float uTime;\n`;
 const FLAG_DISP = /* glsl */`
@@ -171,7 +171,7 @@ function flagMaterial(emblemTex, uTime) {
         #if defined( USE_COLOR )
           diffuseColor.rgb *= vColor.rgb;
         #endif
-        // hoist sleeve + fly-end hem stripes and the white emblem
+        // 旗杆侧套管 + 旗尾端下摆条纹和白色徽标
         float sleeve = smoothstep(0.075, 0.065, vMapUv.x);
         float hem = smoothstep(0.955, 0.965, vMapUv.x);
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93), max(fTx.a, sleeve));
@@ -190,7 +190,7 @@ function flagDepthMaterial(uTime) {
   return m;
 }
 
-// ---------------------------------------------------------------------------------------------- palm fronds (wind sway)
+// ---------------------------------------------------------------------------------------------- 棕榈叶（随风摆动）
 function frondMaterial(uTime) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0, side: THREE.DoubleSide });
   m.onBeforeCompile = (sh) => {
@@ -221,10 +221,10 @@ export class Decor {
     this._buildFlags();
   }
 
-  // ------------------------------------------------------------------ spawn pads
+  // ------------------------------------------------------------------ 出生点发射台
   _buildPads() {
     const L = this.level;
-    // bevelled glossy base ring with a metal lip, recessed face and 24 lip bolts (one merged geometry, vertex colours)
+    // 带金属唇边的倒角光泽底环、内凹面和 24 颗唇边螺栓（一个合并几何体，顶点色）
     const parts = [];
     parts.push(tint(lathe([[1.93, 0.072], [1.97, 0.074], [2.01, 0.1], [2.1, 0.104], [2.17, 0.078], [2.2, 0.04], [2.22, 0.0]], 72), 0x2b2f3a));
     parts.push(tint(at(new THREE.TorusGeometry(2.055, 0.016, 6, 96), 0, 0.104, 0, Math.PI / 2), 0x9aa3ad));
@@ -260,7 +260,7 @@ export class Decor {
     }
   }
 
-  // Flare a team's spawn pad (respawn / super jump home). strength 0..1+.
+  // 让某队伍的出生点发射台闪光（重生 / 超级跳跃回城）。strength 取值 0..1+。
   pulse(team, strength = 1) {
     const p = this.pads[team];
     if (!p) return;
@@ -268,7 +268,7 @@ export class Decor {
     p.pulseT = 0;
   }
 
-  // ------------------------------------------------------------------ lamps (all merged: body + glass)
+  // ------------------------------------------------------------------ 路灯（全部合并：灯体 + 玻璃）
   _buildLamps() {
     const L = this.level.layout;
     const pts = [...L.decor.lamps, ...L.decor.lamps.map(([x, z]) => [-x, -z])];
@@ -276,17 +276,17 @@ export class Decor {
     const IRON = 0x2f3947, GOLD = 0xd9b45a, CREAM = 0xf1ece0;
     for (const [x, z] of pts) {
       const y = Math.max(0, this.level.groundHeight(x, z));
-      const dir = x > 0 ? -1 : 1;     // arm reaches toward the arena centre
+      const dir = x > 0 ? -1 : 1;     // 灯臂伸向场地中心
       const put = (g, c, k) => { g.translate(x, y, z); body.push(tint(g, c, k)); };
       put(lathe([[0, 0], [0.27, 0], [0.28, 0.04], [0.24, 0.1], [0.24, 0.16], [0.2, 0.2], [0.19, 0.42], [0.21, 0.46], [0.15, 0.52], [0.12, 0.62], [0.1, 0.7], [0, 0.7]], 20), IRON);
-      // fluted shaft: slender lathe with a slight taper
+      // 凹槽灯柱：略带锥度的细长车削体
       put(lathe([[0.1, 0.7], [0.085, 0.9], [0.075, 3.6], [0.068, 5.05], [0, 5.05]], 14), IRON);
       for (const yy of [0.9, 2.6, 4.55]) put(at(new THREE.TorusGeometry(0.088, 0.018, 6, 20), 0, yy, 0, Math.PI / 2), GOLD);
-      // swan-neck arm with a scroll brace
+      // 天鹅颈灯臂，带涡卷支撑
       put(tube([[0, 4.9, 0], [0.18 * dir, 5.18, 0], [0.55 * dir, 5.22, 0], [0.9 * dir, 5.08, 0]], 0.032, 7), IRON);
       put(tube([[0.02 * dir, 4.45, 0], [0.22 * dir, 4.62, 0], [0.4 * dir, 4.95, 0], [0.5 * dir, 5.18, 0]], 0.016, 5), IRON);
       put(at(new THREE.SphereGeometry(0.06, 10, 8), 0, 5.12, 0), GOLD);
-      // lantern: hood, cage bars, finial, bottom cup
+      // 灯罩：罩顶、笼条、顶饰、底杯
       const hx = 0.92 * dir;
       put(at(lathe([[0, 0.3], [0.08, 0.29], [0.26, 0.12], [0.3, 0.08], [0.29, 0.06], [0.1, 0.06], [0, 0.06]], 20), hx, 4.92, 0), IRON);
       put(at(new THREE.SphereGeometry(0.05, 10, 8), hx, 5.26, 0), GOLD);
@@ -307,7 +307,7 @@ export class Decor {
     this.group.add(bodyMesh, glassMesh);
   }
 
-  // ------------------------------------------------------------------ palms (trunks + coconuts merged, fronds merged with sway)
+  // ------------------------------------------------------------------ 棕榈树（树干 + 椰子合并，叶片带摆动合并）
   _buildPalms() {
     const L = this.level.layout;
     const pts = [...L.decor.palms, ...L.decor.palms.map(([x, z]) => [-x, -z])];
@@ -320,7 +320,7 @@ export class Decor {
       const lean = rnd() * TAU, lx = Math.cos(lean), lz = Math.sin(lean);
       const H = 4.7 + rnd() * 0.5, bend = 1.0 + rnd() * 0.4;
       const curve = new THREE.CubicBezierCurve3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(lx * bend * 0.1, H * 0.4, lz * bend * 0.1), new THREE.Vector3(lx * bend * 0.55, H * 0.75, lz * bend * 0.55), new THREE.Vector3(lx * bend, H, lz * bend));
-      // ringed trunk: radius tapers, each ring gets a darker lip → banded look
+      // 环纹树干：半径逐渐收细，每环带更暗的唇边 → 形成环带外观
       const segs = 44, radial = 12;
       const tg = new THREE.TubeGeometry(curve, segs, 1, radial, false);
       const P = tg.attributes.position, N = tg.attributes.normal, cols = new Float32Array(P.count * 3);
@@ -339,10 +339,10 @@ export class Decor {
       tg.translate(x, y, z);
       trunks.push(tg);
       const top = curve.getPoint(1).add(new THREE.Vector3(x, y, z));
-      // crown boss + coconuts
+      // 树冠凸台 + 椰子
       trunks.push(tint(at(new THREE.SphereGeometry(0.2, 12, 8), top.x, top.y + 0.02, top.z), 0x6f5236));
       for (let k = 0; k < 4; k++) { const a = (k / 4) * TAU + rnd(); trunks.push(tint(at(new THREE.SphereGeometry(0.11, 10, 8), top.x + Math.cos(a) * 0.15, top.y - 0.14, top.z + Math.sin(a) * 0.15), 0x5b4a2c)); }
-      // fronds: arching rib with ~36 narrow drooping leaflets each (V-folded), dark at the base → light at the tips
+      // 叶片：拱形叶轴，每片约有 36 片狭窄下垂的小叶（V 形折叠），基部深色 → 叶尖浅色
       const nf = 12;
       const pos = [], col = [], sway = [], idx = [];
       const vtx = (px, py, pz, c, s) => { pos.push(px, py, pz); col.push(c.r, c.g, c.b); sway.push(s); return pos.length / 3 - 1; };
@@ -356,7 +356,7 @@ export class Decor {
           const t = s / S;
           rib.push([top.x + dx * len * t, top.y + 0.05 + lift * t - (lower ? 1.7 : 1.35) * t * t, top.z + dz * len * t, t]);
         }
-        // rib: thin two-sided strip
+        // 叶轴：薄的双面条带
         let pa = -1, pb = -1;
         for (const [px, py, pz, t] of rib) {
           cc.copy(dark).lerp(light, t * 0.5);
@@ -365,7 +365,7 @@ export class Decor {
           if (pa >= 0) idx.push(pa, a, b, pa, b, pb);
           pa = a; pb = b;
         }
-        // leaflets
+        // 小叶
         for (let s = 2; s < S; s++) {
           const [px, py, pz, t] = rib[s];
           const [qx, qy, qz] = rib[s + 1];
@@ -401,7 +401,7 @@ export class Decor {
     this.group.add(trunkMesh, frondMesh);
   }
 
-  // ------------------------------------------------------------------ team flags (poles merged, cloth instanced)
+  // ------------------------------------------------------------------ 队伍旗帜（旗杆合并，布料实例化）
   _buildFlags() {
     const L = this.level.layout;
     const pts = [...L.decor.flags.map((p) => ({ p, team: 0 })), ...L.decor.flags.map(([x, y, z]) => ({ p: [-x, y, -z], team: 1 }))];
@@ -423,10 +423,10 @@ export class Decor {
     const poleMesh = new THREE.Mesh(merge(poles), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.38, metalness: 0.55 }));
     poleMesh.castShadow = true; poleMesh.receiveShadow = true; poleMesh.name = 'flags:poles';
     this.group.add(poleMesh);
-    // cloth: hoisted at the pole top, flies toward +X (local)
+    // 布料：升至杆顶，朝 +X 方向飘动（局部坐标）
     const geo = new THREE.PlaneGeometry(FLAG_W, FLAG_H, 26, 14);
     geo.translate(FLAG_W / 2 + 0.05, -FLAG_H / 2, 0);
-    // emblem UVs: the canvas is square → centre it on the cloth with its aspect preserved
+    // 徽标 UV：画布为正方形 → 保持宽高比居中放到布料上
     const uv = geo.attributes.uv, Pp = geo.attributes.position;
     for (let i = 0; i < uv.count; i++) {
       const u = (Pp.getX(i) - 0.05) / FLAG_W, v = (Pp.getY(i) + FLAG_H) / FLAG_H;
@@ -436,7 +436,7 @@ export class Decor {
       const cv = document.createElement('canvas'); cv.width = 512; cv.height = 320;
       const x = cv.getContext('2d'); x.clearRect(0, 0, 512, 320);
       x.drawImage(emblemCanvas(256, true), 256 - 120, 160 - 120, 240, 240);
-      // two thin wave stripes under the emblem
+      // 徽标下方的两道细波浪条纹
       x.strokeStyle = '#fff'; x.lineWidth = 7; x.lineCap = 'round';
       for (const yy of [276, 298]) { x.beginPath(); for (let i = 0; i <= 24; i++) { const px = 120 + (i / 24) * 272; x.lineTo(px, yy + Math.sin(i * 0.9) * 6); } x.stroke(); }
       return cv;
@@ -453,7 +453,7 @@ export class Decor {
     this.flags = pts.map(({ team }, i) => ({ team, index: i }));
   }
 
-  // lamp bulbs: a dim warm glass by day, properly lit at dusk (k = environment night factor 0…1)
+  // 灯泡：白天是黯淡的暖色玻璃，黄昏时正常点亮（k = 环境夜晚系数 0…1）
   setNight(k = 0) { if (this.bulbMat) this.bulbMat.emissiveIntensity = 0.22 + 0.68 * Math.min(1, Math.max(0, k)); }
 
   setTeamColors(colors) {
@@ -473,7 +473,7 @@ export class Decor {
       const u = p.padMat.uniforms, b = p.barMat.uniforms;
       u.uTime.value = this.time; u.uPulse.value = p.pulse; u.uPulseT.value = p.pulseT;
       b.uTime.value = this.time; b.uPulse.value = p.pulse;
-      // barrier brightens when an enemy approaches it
+      // 敌人靠近时屏障变亮
       let near = 0;
       for (const a of G.actors) {
         if (a.team === p.team || !a.alive) continue;

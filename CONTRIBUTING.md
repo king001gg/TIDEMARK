@@ -1,6 +1,6 @@
-# Contributing to INKWAVE
+# Contributing to TIDEMARK-《潮痕》
 
-Thanks for your interest! INKWAVE is a plain ES-module three.js project with no build step, so getting started takes a minute.
+Thanks for your interest! TIDEMARK-《潮痕》 is a plain ES-module three.js project with no build step, so getting started takes a minute.
 
 ## Running locally
 

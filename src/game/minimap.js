@@ -1,19 +1,19 @@
-// Top-down turf map. The HUD frames `canvas` (corner + TAB-expanded) and draws player dots / super-jump
-// beacons on top in normalised canvas space, so `w/h` === canvas size and `toCanvas` is the only projection.
+// 俯视涂地图。HUD 为 `canvas` 加框（角落 + TAB 展开），并在归一化 canvas 空间中
+// 于其上绘制玩家圆点 / 超级跳跃信标，因此 `w/h` === canvas 尺寸，`toCanvas` 是唯一的投影。
 //
-// Layers (all 2D canvas, allocation-free per frame):
-//   base   (per layout + viewer side)  sea with swell, height-tinted surfaces from each block's colour, hillshaded ramps,
-//                                      soft sun shadows cast by tall blocks, contact AO, crisp rims, grates, props
-//   ink    (≤ 6 Hz, on paint.version)  bilinear team field → smooth anti-aliased blobs, glossy embossed rims
-//   flash  (with ink)                  freshly claimed pixels, faded out over ~0.4 s
-//   live   (every frame)               spawn pads, bombs (arming blink), tempest clouds + rain radius, slam shock rings,
-//                                      super-jump landing targets, respawn pulses, splat bursts
+// 图层（全部为 2D canvas，每帧零分配）：
+//   base   （按布局 + 观察方）  带涌浪的海面、按各块颜色着色的高度表面、山体阴影的斜坡、
+//                                      高块投下的柔和阳光阴影、接触 AO、清晰边缘、格栅、道具
+//   ink    （≤ 6 Hz，基于 paint.version）  双线性队伍场 → 平滑抗锯齿团块、光泽浮雕边缘
+//   flash  （随墨水）                  新占领的像素，在约 0.4 s 内淡出
+//   live   （每帧）               出生点、炸弹（引信闪烁）、风暴云 + 降雨半径、砸地冲击环、
+//                                      超级跳跃落点、重生脉冲、墨斑爆发
 import { G, on } from '../core/ctx.js';
 import { SPECIALS, SUB } from '../config.js';
 
 const TAU = Math.PI * 2;
-let CURRENT = null;          // the live Minimap (a new one is built per stage layout)
-const fxList = [];           // transient map effects (shared; cleared when the layout changes)
+let CURRENT = null;          // 实时 Minimap（每个关卡布局构建一个新的）
+const fxList = [];           // 临时地图特效（共享；布局变化时清除）
 const live = () => { const m = G.match; return !!(m && !m.attract); };
 function pushFx(fx) { if (!CURRENT || !live()) return; if (fxList.length > 40) fxList.shift(); fxList.push(fx); }
 on('special:slam', ({ actor, pos, radius }) => pushFx({ kind: 'slam', x: pos.x, z: pos.z, team: actor ? actor.team : 0, r: radius || SPECIALS.slam.radius, t: 0, life: 0.9 }));
@@ -23,7 +23,7 @@ on('superjump:land', ({ actor }) => { for (const f of fxList) if (f.kind === 'ju
 on('respawn', ({ actor }) => { const p = G.level?.spawnPads?.[actor.team]; if (p) pushFx({ kind: 'spawn', x: p.x, z: p.z, team: actor.team, t: 0, life: 0.8 }); });
 on('splatted', ({ victim, attacker }) => { if (victim && victim.pos) pushFx({ kind: 'splat', x: victim.pos.x, z: victim.pos.z, team: attacker ? attacker.team : 1 - victim.team, t: 0, life: 1.6 }); });
 
-// linear → sRGB 0..255
+// 线性 → sRGB 0..255
 function lin2s(c) { return Math.round(255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * Math.pow(c, 1 / 2.4) - 0.055)); }
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -52,7 +52,7 @@ export class Minimap {
     fxList.length = 0;
     this._built = false;
     this._band = 0;
-    // the raster + shading pass (~0.1–0.3 s) runs when the browser is idle after loading; a match forces it early
+    // 光栅化 + 着色阶段（约 0.1–0.3 s）在加载后浏览器空闲时运行；对局则会强制其提前执行
     const idle = typeof requestIdleCallback === 'function' ? (fn) => requestIdleCallback(fn, { timeout: 1500 }) : (fn) => setTimeout(fn, 60);
     idle(() => { if (!this._built && CURRENT === this) this._build(); });
   }
@@ -66,7 +66,7 @@ export class Minimap {
   }
   ensure() { if (!this._built) this._build(); }
 
-  // world → canvas px (float)
+  // 世界 → canvas 像素（浮点）
   toCanvas(x, z, out = { x: 0, y: 0 }) {
     const B = this.level.bounds;
     let cx = (B.maxX - x) * this.s, cy = (B.maxZ - z) * this.s;
@@ -77,14 +77,14 @@ export class Minimap {
   _worldX(px) { const B = this.level.bounds; const c = this.flip ? this.w - px : px; return B.maxX - c / this.s; }
   _worldZ(py) { const B = this.level.bounds; const c = this.flip ? this.h - py : py; return B.maxZ - c / this.s; }
 
-  // ------------------------------------------------------------------------------------------ static layers
+  // ------------------------------------------------------------------------------------------ 静态图层
   _build() {
     const W = this.w, H = this.h, N = W * H, lvl = this.level, s = this.s;
     const hgt = (this.hgt = new Float32Array(N).fill(-99));
     const top = (this.topBlock = new Int32Array(N).fill(-1));
     const nrm = (this.nrm = new Float32Array(N * 2));
     const tc = { x: 0, y: 0 };
-    // 1) rasterise every solid block's top surface (ramps included) → height + owning block + normal
+    // 1) 光栅化每个实体块的顶面（含斜坡）→ 高度 + 所属块 + 法线
     for (const b of lvl.blocks) {
       if (!b.solid) continue;
       const n = b.axes[1];
@@ -95,7 +95,7 @@ export class Minimap {
       if (x0 > x1) [x0, x1] = [x1, x0]; if (y0 > y1) [y0, y1] = [y1, y0];
       const px0 = Math.max(0, Math.floor(x0)), px1 = Math.min(W - 1, Math.ceil(x1)), py0 = Math.max(0, Math.floor(y0)), py1 = Math.min(H - 1, Math.ceil(y1));
       const a0 = b.axes[0], a2 = b.axes[2];
-      const cnx = this.flip ? n.x : -n.x, cny = this.flip ? n.z : -n.z;   // normal in canvas space
+      const cnx = this.flip ? n.x : -n.x, cny = this.flip ? n.z : -n.z;   // canvas 空间中的法线
       for (let py = py0; py <= py1; py++) {
         const z = this._worldZ(py + 0.5);
         for (let px = px0; px <= px1; px++) {
@@ -108,7 +108,7 @@ export class Minimap {
         }
       }
     }
-    // 2) turf pixels → paint cells (bilinear field: base cell + fractions + neighbour steps)
+    // 2) 涂地像素 → 涂色单元（双线性场：基础单元 + 小数部分 + 邻接步长）
     const P = this.paint;
     const faces = P.paintFaces.filter((f) => f.turf).sort((a, b) => a.origin.y - b.origin.y);
     const cell = (this.pixCell = new Int32Array(N).fill(-1));
@@ -119,7 +119,7 @@ export class Minimap {
       const ux = f.u.x, uz = f.u.z, vx = f.v.x, vz = f.v.z;
       const uh = ux * ux + uz * uz, vh = vx * vx + vz * vz;
       if (uh < 1e-4 || vh < 1e-4) continue;
-      // canvas bbox of the face
+      // 该面的 canvas 包围盒
       let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
       for (const [a, c] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
         this.toCanvas(f.origin.x + ux * f.su * a + vx * f.sv * c, f.origin.z + uz * f.su * a + vz * f.sv * c, tc);
@@ -131,10 +131,10 @@ export class Minimap {
         const z = this._worldZ(py + 0.5);
         for (let px = px0; px <= px1; px++) {
           const i = py * W + px;
-          if (hgt[i] > faceTop + 0.05) continue;             // something taller covers this face here
+          if (hgt[i] > faceTop + 0.05) continue;             // 此处有更高的东西遮住该面
           const x = this._worldX(px + 0.5);
           const dx = x - f.origin.x, dz = z - f.origin.z;
-          const a = (dx * ux + dz * uz) / uh, c = (dx * vx + dz * vz) / vh;   // metres along u / v
+          const a = (dx * ux + dz * uz) / uh, c = (dx * vx + dz * vz) / vh;   // 沿 u / v 的米数
           if (a < 0 || c < 0 || a >= f.su || c >= f.sv) continue;
           const cu = a / f.cu - 0.5, cv = c / f.cv - 0.5;
           let iu = Math.floor(cu), iv = Math.floor(cv);
@@ -159,16 +159,16 @@ export class Minimap {
     const img = this.bctx.createImageData(W, H), d = img.data;
     const theme = G.game?.theme || G.game?.mapDef?.theme || 'day';
     const dusk = theme === 'sunset';
-    // sun from the top-left of the map; shadows fall toward the bottom-right
+    // 太阳来自地图左上角；阴影投向右下
     const Lx = -0.62, Ly = -0.78;
-    const shadowSlope = 0.11;           // metres of height per pixel of shadow length
+    const shadowSlope = 0.11;           // 每像素阴影长度对应的米数
     const blockCol = new Map();
     const colOf = (id) => {
       let c = blockCol.get(id);
       if (c) return c;
       const b = lvl.blocks[id];
       const cr = lin2s(b.color.r), cg = lin2s(b.color.g), cb = lin2s(b.color.b);
-      // map palette: the block's own tint, lifted toward warm paper so ink stays the loudest thing
+      // 地图调色板：块自身的色调，向暖纸色提亮，使墨水始终是最醒目的元素
       const k = b.hidden ? 0.35 : 0.52;
       const paper = dusk ? [236, 214, 196] : [242, 236, 222];
       c = [cr + (paper[0] - cr) * k, cg + (paper[1] - cg) * k, cb + (paper[2] - cb) * k];
@@ -182,7 +182,7 @@ export class Minimap {
       for (let px = 0; px < W; px++) {
         const i = py * W + px, o = i * 4, h = hgt[i];
         if (top[i] < 0) {
-          // sea: gradient + soft swell bands + foam hugging the dock
+          // 海面：渐变 + 柔和涌浪带 + 贴合码头的泡沫
           const wave = 0.5 + 0.5 * Math.sin((px * 0.9 + py * 0.55) * 0.13) * Math.sin(py * 0.05 + px * 0.012);
           let near = 0;
           for (let r = 1; r <= 6 && !near; r++) {
@@ -197,12 +197,12 @@ export class Minimap {
         }
         const b = lvl.blocks[top[i]];
         const c = colOf(top[i]);
-        // height tint: trenches darker, raised decks lighter
+        // 高度着色：沟槽更深，抬高的甲板更亮
         let lum = 0.9 + Math.max(-0.14, Math.min(0.16, h * 0.035));
-        // hillshade for tilted surfaces (ramps)
+        // 倾斜表面（斜坡）的山体阴影
         const nx = nrm[i * 2], ny = nrm[i * 2 + 1];
         if (nx * nx + ny * ny > 0.002) lum *= 1 + (nx * Lx + ny * Ly) * 1.6;
-        // soft cast shadow from taller geometry toward the light
+        // 较高几何体朝向光照投下的柔和阴影
         let sh = 0;
         for (let k = 3; k <= 27; k += 3) {
           const qx = Math.round(px + Lx * k), qy = Math.round(py + Ly * k);
@@ -211,7 +211,7 @@ export class Minimap {
           if (dh > 0) sh = Math.max(sh, Math.min(1, dh / 0.5) * (1 - k / 30));
         }
         lum *= 1 - sh * 0.3;
-        // contact AO at the foot of walls + crisp rims on raised edges
+        // 墙脚的接触 AO + 抬高边缘的清晰描边
         let hi = 0, lo = 0;
         for (let oy = -2; oy <= 2; oy++) for (let ox = -2; ox <= 2; ox++) {
           if ((!ox && !oy) || Math.abs(ox) + Math.abs(oy) > 2) continue;
@@ -225,7 +225,7 @@ export class Minimap {
         }
         lum *= 1 - Math.min(0.28, hi * 0.07);
         let r = c[0] * lum, g = c[1] * lum, bl = c[2] * lum;
-        if (lo) { r *= 0.42; g *= 0.4; bl *= 0.48; }               // dark rim where this surface drops away
+        if (lo) { r *= 0.42; g *= 0.4; bl *= 0.48; }               // 该表面下落处的深色边缘
         if (b.grate) {
           const hatch = ((px + py) % 4 < 1.5) || ((px - py + 4000) % 4 < 1.5);
           if (hatch) { r *= 0.62; g *= 0.64; bl *= 0.7; }
@@ -234,7 +234,7 @@ export class Minimap {
       }
     }
     this.bctx.putImageData(img, 0, 0);
-    // subtle map grid (5 m) over the deck for scale
+    // 甲板上细微的地图网格（5 m）用于比例参考
     const c = this.bctx;
     c.save();
     c.globalAlpha = 0.07; c.strokeStyle = '#1b1830'; c.lineWidth = 1;
@@ -246,15 +246,15 @@ export class Minimap {
     c.restore();
   }
 
-  // ------------------------------------------------------------------------------------------ ink
+  // ------------------------------------------------------------------------------------------ 墨水
   _teamRGB() {
     const ca = G.teamColors?.[0], cb = G.teamColors?.[1];
     if (!ca || !cb) return [[255, 138, 20], [47, 91, 255]];
     return [[lin2s(ca.r), lin2s(ca.g), lin2s(ca.b)], [lin2s(cb.r), lin2s(cb.g), lin2s(cb.b)]];
   }
 
-  // Ink refresh for rows [y0, y1). The full map is refreshed over INK_BANDS consecutive frames so no single frame
-  // pays for the whole bilinear field + emboss (≈ 1/3 of the work per frame).
+  // 刷新行 [y0, y1) 的墨水。整张地图在 INK_BANDS 个连续帧内刷新完毕，因此没有单帧
+  // 需要承担整个双线性场 + 浮雕（每帧约 1/3 的工作量）。
   _drawInk(y0 = 0, y1 = this.h) {
     const W = this.w, H = this.h, N = W * H;
     const grid = this.paint.grid, cell = this.pixCell, fxA = this.pixFx, fyA = this.pixFy, sxA = this.pixSx, syA = this.pixSy;
@@ -270,7 +270,7 @@ export class Minimap {
       if (k < 0) { al[i] = 0; continue; }
       const sx = sxA[i], sy = syA[i];
       const g00 = grid[k], g10 = grid[k + sx], g01 = grid[k + sy], g11 = grid[k + sx + sy];
-      if (g00 === g10 && g00 === g01 && g00 === g11) {           // uniform cell block: no edge here (fast path)
+      if (g00 === g10 && g00 === g01 && g00 === g11) {           // 均匀的单元块：此处无边缘（快速路径）
         al[i] = g00 ? 1 : 0; tm[i] = g00; tt[i] = g00 || 1;
         continue;
       }
@@ -288,11 +288,11 @@ export class Minimap {
         const i = py * W + px, o = i * 4, a = al[i];
         if (a <= 0.003) { d[o + 3] = 0; fd[o + 3] = 0; own[i] = 0; continue; }
         const c = tt[i] === 2 ? Bc : A;
-        // emboss: highlight on the lit (top-left) rim, soft shade on the far rim → reads as thick glossy ink
+        // 浮雕：受光（左上）边缘高光，远端边缘柔和阴影 → 看起来像厚实有光泽的墨水
         const up = px > 0 && py > 0 ? al[i - W - 1] : a, dn = px < W - 1 && py < H - 1 ? al[i + W + 1] : a;
         const lit = a - up > 0 ? a - up : 0, dark = a - dn > 0 ? a - dn : 0;
         const k = 0.94 - dark * 0.32, add = lit * 150;
-        d[o] = c[0] * k + add; d[o + 1] = c[1] * k + add; d[o + 2] = c[2] * k + add;   // Uint8Clamped clamps
+        d[o] = c[0] * k + add; d[o + 1] = c[1] * k + add; d[o + 2] = c[2] * k + add;   // Uint8Clamped 会自动钳制
         d[o + 3] = a * 255;
         const now = tm[i];
         if (now && own[i] !== now) { fd[o] = 255; fd[o + 1] = 255; fd[o + 2] = 255; fd[o + 3] = 170; flashes++; }
@@ -305,7 +305,7 @@ export class Minimap {
     if (flashes && !this._quiet) this.flashT = 0;
   }
 
-  // ------------------------------------------------------------------------------------------ per frame
+  // ------------------------------------------------------------------------------------------ 每帧
   update(dt, force = false) {
     if (!this._built) this._build();
     this.time += dt;
@@ -340,7 +340,7 @@ export class Minimap {
     const hex = G.teamHex || ['#ff8a14', '#2f5bff'];
     const t = this.time;
     const tc = this._tc || (this._tc = { x: 0, y: 0 });
-    // spawn pads
+    // 出生点
     const pads = this.level.spawnPads || [];
     for (let team = 0; team < 2; team++) {
       const p = pads[team]; if (!p) continue;
@@ -353,7 +353,7 @@ export class Minimap {
       c.beginPath(); c.arc(tc.x, tc.y, r * 0.45, 0, TAU); c.fillStyle = hex[team]; c.fill();
       c.lineWidth = 2.5; c.strokeStyle = '#15121c'; c.stroke();
     }
-    // transient effects
+    // 临时特效
     for (let i = fxList.length - 1; i >= 0; i--) {
       const f = fxList[i];
       f.t += dt;
@@ -384,7 +384,7 @@ export class Minimap {
         c.globalAlpha = 1;
       }
     }
-    // ink tempest clouds
+    // 墨水风暴云
     const P = G.projectiles;
     if (P && P.clouds) for (const cl of P.clouds) {
       const pos = cl.group && cl.group.position; if (!pos) continue;
@@ -397,7 +397,7 @@ export class Minimap {
       c.lineWidth = 3; c.strokeStyle = '#ffffff'; c.beginPath(); c.arc(tc.x, tc.y, r + 3, -Math.PI / 2, -Math.PI / 2 + left * TAU); c.stroke();
       this._cloud(c, tc.x, tc.y - 1, s * 1.1, col);
     }
-    // bombs: team orb; armed ones blink faster as the fuse runs out
+    // 炸弹：队伍球体；已布防的随引信耗尽闪烁加快
     if (P && P.bombs) for (const b of P.bombs) {
       this.toCanvas(b.pos.x, b.pos.z, tc);
       const col = hex[b.team] || '#fff';

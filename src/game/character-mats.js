@@ -1,13 +1,13 @@
-// INKWAVE — squidkid materials. Body materials are per-character (they carry per-character uniforms for
-// hurt splotches / invuln flash / special glow) but share one compiled program per kind. Weapon + glass
-// materials are shared and cached by colour hex.
+// TIDEMARK — 鱿鱼崽的材质。身体材质按角色独立（它们带有按角色的 uniform，用于
+// 受伤墨斑 / 无敌闪烁 / 特殊武器发光），但每种类型共享一个已编译程序。武器 + 玻璃
+// 材质按颜色十六进制共享并缓存。
 //
-// Per-vertex authoring contract (see character-geo.js):
-//  • cloth : aEx = colour source (CS_* below), aCloth = (part id, material class, param), uv = part coordinates.
-//  • skin  : aEx = sub-material (0 skin, 1 nail, 2 inner ear, 3 lip), aHead = unit head direction (face decals).
-//  • hair  : aTint (+ lighter / − darker team ink; ≤ −1.5 = "gear" accessory, class = −aTint − 2),
-//            colour = strand data (t, suckers, sinA) | cap flag (b ≥ 1.5) | gear rgb (r < 0 → team × g).
-//  • weapon plastic: aMat = material class (0 satin, 1 gloss, 2 rubber, 3 metal, 4 lens, 5 LED, 6 print).
+// 逐顶点创作约定（见 character-geo.js）：
+//  • cloth : aEx = 颜色来源（见下方 CS_*），aCloth = (部件 id, 材质类别, 参数)，uv = 部件坐标。
+//  • skin  : aEx = 子材质（0 皮肤, 1 指甲, 2 内耳, 3 嘴唇），aHead = 单位头部方向（面部贴花）。
+//  • hair  : aTint（+ 偏亮 / − 偏暗的队伍墨水；≤ −1.5 = “装备”配件，class = −aTint − 2），
+//            colour = 发丝数据（t, suckers, sinA）| 帽檐标志（b ≥ 1.5）| 装备 rgb（r < 0 → 队伍 × g）。
+//  • weapon plastic: aMat = 材质类别（0 缎面, 1 光泽, 2 橡胶, 3 金属, 4 镜片, 5 LED, 6 印花）。
 import * as THREE from 'three';
 
 const NOISE = /* glsl */`
@@ -19,19 +19,19 @@ float iwFbm(vec3 p){ return 0.56 * iwNoise(p) + 0.29 * iwNoise(p * 2.07 + 7.1) +
 float iwBand(float x, float a, float b){ float w = max(fwidth(x) * 0.8, 1e-4); return smoothstep(a - w, a + w, x) - smoothstep(b - w, b + w, x); }
 float iwHash2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
 float iwAAw(float d){ return max(fwidth(d), 1e-5); }
-// filled SDF (d < 0 inside) and stroke of half-width hw, both antialiased
+// 填充 SDF（内部 d < 0）与半宽 hw 的描边，两者均抗锯齿
 float iwFill(float d){ float w = iwAAw(d); return 1.0 - smoothstep(-w, w, d); }
 float iwStroke(float d, float hw){ float w = iwAAw(d); return 1.0 - smoothstep(hw - w, hw + w, abs(d)); }
-// 1 while a pattern of spatial period P (same units as coord) is resolvable (>= ~3 px), fading to 0 when sub-pixel
+// 当空间周期为 P（与 coord 同单位）的图案可分辨（>= 约 3 px）时为 1，小于一个像素时衰减为 0
 float iwLod(float coord, float P){ float px = fwidth(coord) / P; return 1.0 - smoothstep(0.22, 0.55, px); }
-// dashed stitch along s (period P, duty 0..1)
+// 沿 s 的虚线针脚（周期 P，占空比 0..1）
 float iwDash(float s, float P, float duty){ float x = s / P; float f = fract(x); float w = min(max(fwidth(x), 1e-4) * 1.2, 0.3); return smoothstep(0.0, w, f) * (1.0 - smoothstep(duty - w, duty, f)); }
 float iwSdBox(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 float iwSdSeg(vec2 p, vec2 a, vec2 b){ vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
 float iwSmin(float a, float b, float k){ float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
 `;
 
-// screen-space bump: perturb the view-space shading normal by a scalar height field (metres)
+// 屏幕空间凹凸：用标量高度场（米）扰动视图空间的着色法线
 const BUMP = /* glsl */`
 vec3 iwBumpN(vec3 n, float h, vec3 pos){
   vec3 dpx = dFdx(pos), dpy = dFdy(pos);
@@ -73,7 +73,7 @@ function inject(shader, o) {
   shader.vertexShader = v; shader.fragmentShader = f;
 }
 
-/** Per-character uniform bundle (shared by that character's body materials). */
+/** 按角色的 uniform 包（该角色身体材质共享）。 */
 export function makeCharUniforms() {
   return {
     uTeam: { value: new THREE.Color('#ff8a14') },
@@ -92,7 +92,7 @@ export function makeCharUniforms() {
     uIris: { value: new THREE.Color('#ffb21c') },
     uIris2: { value: new THREE.Color('#ff6a00') },
     uTime: { value: 0 },
-    uWig: { value: new THREE.Vector3(0.012, 9, 0) }, // amp, freq, unused
+    uWig: { value: new THREE.Vector3(0.012, 9, 0) }, // 幅度、频率、未使用
     uOpacity: { value: 1 },
     uMouth: { value: new THREE.Vector4(0.75, 1, 0, 0) },
     uFreckle: { value: 0 },
@@ -115,10 +115,10 @@ ${BUMP}
 `;
 
 // ================================================================================================
-// SKIN — face decals live in the skin shader: the goggle visor (analytic SDF in the head's az/el
-// parametrisation, with a height field for a bevelled, raised lip) and the mouth (smile line / frown /
-// open "D" with teeth + tongue) driven by uMouth = (curve, width, open, tilt). Pixel-crisp at any
-// distance and zero extra triangles. Sub-materials via aEx: 1 nail, 2 inner ear, 3 knuckle crease.
+// 皮肤 — 面部贴花位于皮肤着色器中：护目镜面罩（头部 az/el
+// 参数化中的解析 SDF，并带高度场以形成倒角、凸起的边沿）和嘴（微笑线 / 皱眉 /
+// 张嘴的“D”形，含牙齿 + 舌头），由 uMouth = (曲线, 宽度, 开口, 倾斜) 驱动。任意
+// 距离下都像素锐利，且零额外三角形。子材质通过 aEx：1 指甲，2 内耳，3 指节褶皱。
 // ================================================================================================
 const FACE_GLSL = /* glsl */`
 float iwSmax(float a, float b, float k){ float h = clamp(0.5 + 0.5 * (a - b) / k, 0.0, 1.0); return mix(b, a, h) + k * h * (1.0 - h); }
@@ -143,7 +143,7 @@ export function makeSkinMaterial(u, skinHex) {
   });
   const tone = new THREE.Color(skinHex);
   const lum = tone.r * 0.3 + tone.g * 0.59 + tone.b * 0.11;
-  // freckles on the second-lightest tone only (a character trait, not noise on everyone)
+  // 雀斑仅出现在第二浅的肤色上（是角色特征，不是人人都有的噪点）
   if (u.uFreckle && Math.abs(lum - 0.5) < 0.2 && tone.r > 0.8) u.uFreckle.value = 1;
   m.userData.iwLum = lum;
   m.onBeforeCompile = (shader) => {
@@ -155,15 +155,15 @@ export function makeSkinMaterial(u, skinHex) {
       fColor: /* glsl */`
         float iwVisor = 0.0; float iwVisorH = 0.0; float iwHairP = 0.0; float iwH = 0.0; float iwNail = 0.0; float iwMouthIn = 0.0; float iwAO = 1.0;
         float iwSub = floor(vEx + 0.5);
-        // subtle skin mottling (breaks the plastic look up close; invisible at range)
+        // 细微的皮肤斑驳（近看打破塑料感；远处不可见）
         {
           float mott = iwFbm(vBindPos * 60.0);
           diffuseColor.rgb *= 1.0 + (mott - 0.5) * 0.06 * iwLod(vBindPos.y * 60.0, 1.0);
         }
-        if (iwSub > 0.5 && iwSub < 1.5) {        // fingernail
+        if (iwSub > 0.5 && iwSub < 1.5) {        // 指甲
           iwNail = 1.0;
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0, 0.86, 0.84), 0.45);
-        } else if (iwSub > 1.5 && iwSub < 2.5) { // inner ear: warmer, darker
+        } else if (iwSub > 1.5 && iwSub < 2.5) { // 内耳：更暖、更深
           diffuseColor.rgb *= vec3(1.0, 0.8, 0.78);
           iwAO = 0.72;
         }
@@ -172,14 +172,14 @@ export function makeSkinMaterial(u, skinHex) {
           if (hl > 0.5) {
             vec3 d = vHead / hl;
             float az = atan(d.x, d.z), el = asin(clamp(d.y, -1.0, 1.0));
-            // ---- painted hairline under the cap edge (hides the cap/skin seam), soft shadow just below it
+            // ---- 帽檐下的绘制发际线（遮住帽子/皮肤的接缝），其下方有柔和阴影
             float hs = el - iwHairline(az) + 0.004;
             float hw = max(fwidth(hs), 1e-4);
             iwHairP = smoothstep(-hw, hw, hs);
             float capShadow = smoothstep(-0.09, 0.0, hs) * (1.0 - iwHairP);
             diffuseColor.rgb *= 1.0 - 0.22 * capShadow;
             diffuseColor.rgb = mix(diffuseColor.rgb, uTeam * 0.55, iwHairP);
-            // ---- freckles across the nose bridge + cheeks
+            // ---- 横跨鼻梁 + 脸颊的雀斑
             if (uFreckle > 0.5) {
               vec2 fp = vec2(az, el + 0.12) * 42.0;
               vec2 cell = floor(fp); vec2 fr = fract(fp) - 0.5;
@@ -190,31 +190,31 @@ export function makeSkinMaterial(u, skinHex) {
               float fk = iwFill(fd) * step(0.45, rnd) * region;
               diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.78, 0.6, 0.5), fk * 0.7);
             }
-            // ---- nose tip: slightly warmer
+            // ---- 鼻尖：略微偏暖
             float nose = exp(-pow(az / 0.06, 2.0) - pow((el + 0.125) / 0.06, 2.0));
             diffuseColor.rgb *= mix(vec3(1.0), vec3(1.0, 0.9, 0.88), nose * 0.6);
-            // ---- visor: raised, bevelled goggle mask
+            // ---- 面罩：凸起的斜面护目镜式面罩
             float sd = iwVisorSD(az, el);
             float w = max(fwidth(sd), 1e-4);
             iwVisor = smoothstep(-w, w, sd);
             iwVisorH = smoothstep(0.0, 0.03, sd);
             vec3 vc = mix(vec3(0.012, 0.014, 0.024), vec3(0.035, 0.042, 0.07), smoothstep(-0.1, 0.5, el));
-            float lip = smoothstep(0.034, 0.008, sd) * iwVisor;                  // rim band
-            float inner = smoothstep(0.05, 0.036, sd) * smoothstep(0.024, 0.036, sd); // fine inner groove
+            float lip = smoothstep(0.034, 0.008, sd) * iwVisor;                  // 边框环带
+            float inner = smoothstep(0.05, 0.036, sd) * smoothstep(0.024, 0.036, sd); // 细密的内侧凹槽
             vc += vec3(0.075, 0.08, 0.11) * lip;
             vc *= 1.0 - 0.45 * inner;
             diffuseColor.rgb = mix(diffuseColor.rgb, vc, iwVisor);
-            // contact shadow on the skin right outside the mask edge
+            // 面具边缘外侧皮肤上的接触阴影
             float ms = smoothstep(-0.035, 0.0, sd) * (1.0 - iwVisor);
             diffuseColor.rgb *= 1.0 - 0.25 * ms;
             iwH += iwVisorH * 0.0022 - inner * 0.0004;
-            // ---- mouth
+            // ---- 嘴
             float curve = uMouth.x, width = uMouth.y, open = uMouth.z, tilt = uMouth.w;
             float ca = cos(tilt), sa = sin(tilt);
             float mx = az * ca + (el + 0.45) * sa;
             float my = -az * sa + (el + 0.45) * ca;
             float mhw = 0.11 * width;
-            // closed mouth: tapered smile line with tucked corners and a soft lower-lip shadow
+            // 闭嘴：两端收拢的微笑曲线，带柔和的下唇阴影
             float xn = mx / max(mhw, 1e-3);
             float ly = curve * 0.05 * (mx / 0.11) * (mx / 0.11);
             float along = max(abs(mx) - mhw, 0.0);
@@ -223,7 +223,7 @@ export function makeSkinMaterial(u, skinHex) {
             float lw = max(fwidth(dl), 1e-4);
             float closedK = 1.0 - smoothstep(0.15, 0.4, open);
             float line = (1.0 - smoothstep(0.0105 * taper - lw, 0.0105 * taper + lw, dl)) * closedK * step(0.001, width);
-            // corner tucks (short upward ticks when smiling)
+            // 嘴角收拢（微笑时短促向上的笔画）
             float tuckK = clamp(curve, 0.0, 1.2) * closedK;
             for (int s = -1; s <= 1; s += 2) {
               vec2 c0 = vec2(float(s) * mhw, ly * 0.0 + curve * 0.05 * (mhw / 0.11) * (mhw / 0.11));
@@ -232,7 +232,7 @@ export function makeSkinMaterial(u, skinHex) {
             }
             float lowerLip = exp(-pow(mx / (mhw * 0.7), 2.0) - pow((my - ly + 0.03) / 0.014, 2.0)) * closedK;
             diffuseColor.rgb *= 1.0 - 0.08 * lowerLip;
-            // open mouth: D shape (flat-ish top, round bottom), throat gradient, teeth, tongue
+            // 张嘴：D 形（顶部略平、底部圆），喉部渐变、牙齿、舌头
             float ow = 0.13 * width * (0.85 + 0.15 * open);
             float u2 = mx / max(ow, 1e-3);
             float top = 0.012 + max(curve, 0.0) * 0.03 * u2 * u2;
@@ -275,20 +275,20 @@ export function makeSkinMaterial(u, skinHex) {
 }
 
 // ================================================================================================
-// CLOTH — tee, shorts, socks, sneakers, tank harness. One program; per-vertex colour source (aEx),
-// part id + material class (aCloth.xy) and part coordinates (uv) drive seams, stitching, graphics,
-// ribbing, weave micro-normals, tread and per-class roughness / metalness / sheen / clearcoat.
+// 布料 — T 恤、短裤、袜子、运动鞋、背心安全带。单一程序；逐顶点颜色来源（aEx）、
+// 部件 id + 材质类别（aCloth.xy）和部件坐标（uv）驱动接缝、缝线、图案、
+// 罗纹、编织微法线、鞋底纹以及各类别的粗糙度 / 金属度 / 光泽 / 清漆。
 // ================================================================================================
-// colour sources (aEx)
+// 颜色来源（aEx）
 export const CS = { white: 0, team: 1, shirt: 2, shorts: 3, shoe: 4, sock: 5, sole: 6, strap: 7, shoe2: 8, outsole: 9, metal: 10, darkPlastic: 11, lace: 12, teamDark: 13, trim: 14 };
-// material classes (aCloth.y)
+// 材质类别（aCloth.y）
 export const MC = { jersey: 0, twill: 1, rib: 2, leather: 3, foam: 4, rubber: 5, plastic: 6, metal: 7, webbing: 8, mesh: 9, lace: 10, padding: 11, print: 12 };
-// part ids (aCloth.x)
+// 部件 id（aCloth.x）
 export const PART = { none: 0, tee: 1, sleeve: 2, collar: 3, shorts: 4, shortLeg: 5, sock: 6, upper: 7, midsole: 8, outsole: 9, strap: 10, tongue: 11, tankCap: 12, gauge: 13, hem: 14, cuff: 15, cord: 16, collarPad: 17, plate: 18, heelTab: 19, toeCap: 20 };
 
-// squid badge shared by the cloth prints and the headgear embroidery
+// 布料印花和头饰刺绣共用的鱿鱼徽章
 const EMBLEM = /* glsl */`
-// squid badge: ink splat with a white squid glyph; returns (splat coverage, glyph coverage)
+// 鱿鱼徽章：带白色鱿鱼图形的墨斑；返回（墨斑覆盖度，图形覆盖度）
 vec2 iwEmblem(vec2 q, float R) {
   float a = atan(q.y, q.x); float r = length(q);
   float wob = 1.0 + 0.1 * sin(5.0 * a + 0.6) + 0.06 * sin(9.0 * a + 2.1) + 0.035 * sin(14.0 * a + 1.0);
@@ -296,7 +296,7 @@ vec2 iwEmblem(vec2 q, float R) {
   splat = min(splat, length(q - vec2(R * 1.18, R * 0.62)) - R * 0.13);
   splat = min(splat, length(q - vec2(-R * 1.12, -R * 0.7)) - R * 0.1);
   splat = min(splat, length(q - vec2(R * 0.5, -R * 1.22)) - R * 0.08);
-  // glyph: one silhouette — arrowhead mantle with swept fins flowing into a tall body, low oval eyes, four tentacles
+  // 图形：单一剪影——箭头状外套膜带后掠鳍并过渡为高挑身体、低位的椭圆眼睛、四条触手
   vec2 g = q / R;
   float fins = max(abs(g.x) * 1.02 + (g.y - 0.7) * 0.95, -(g.y - 0.22));
   float body = iwSdBox(g - vec2(0.0, 0.06), vec2(0.17, 0.3), 0.15);
@@ -322,44 +322,44 @@ uniform vec3 uTeam; uniform vec3 uShirt; uniform vec3 uShorts; uniform vec3 uSho
 varying vec3 vCloth; varying vec2 vIwUv;
 float iwLum(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
 vec3 iwContrast(vec3 c){ return iwLum(c) > 0.42 ? c * 0.74 : c * 1.55 + 0.05; }
-// ---- tee graphics -------------------------------------------------------------------------------
+// ---- T 恤图案 -------------------------------------------------------------------------------
 float iwShirtPattern(vec3 p) {
   float ax = abs(p.x);
   float m = 0.0;
-  if (uPattern < 0.5) {            // ringer: no body pattern (trim + big emblem)
+  if (uPattern < 0.5) {            // 滚边款：衣身无图案（滚边 + 大徽标）
     m = 0.0;
-  } else if (uPattern < 1.5) {     // double pinstripe
+  } else if (uPattern < 1.5) {     // 双细条纹
     m = iwBand(p.y, 0.842, 0.852) + iwBand(p.y, 0.866, 0.876);
-  } else if (uPattern < 2.5) {     // raglan sleeves + side panel
+  } else if (uPattern < 2.5) {     // 插肩袖 + 侧片
     float sleeve = smoothstep(0.108, 0.115, ax) * step(0.86, p.y);
     m = max(sleeve, iwBand(ax, 0.098, 0.2) * step(p.y, 0.86) * step(0.74, p.y) * step(abs(p.z + 0.012), 0.05));
-  } else {                         // chevron + hem band
+  } else {                         // 人字纹 + 下摆饰带
     float y0 = 0.925 - 0.55 * ax;
     m = iwBand(p.y - y0, -0.022, 0.0) * step(0.0, p.z);
     m = max(m, iwBand(p.y, 0.726, 0.738));
   }
   return clamp(m, 0.0, 1.0);
 }
-// ---- outfit patterns 4+ (appended; 0–3 above stay byte-identical so saved looks keep their graphics) -------------
-// collar rib / sleeve cuff colours per pattern
+// ---- 服装图案 4+（追加；上方的 0–3 保持字节一致，使已保存的外观保留其图形） -------------
+// 各图案的领口罗纹 / 袖口颜色
 vec3 iwTrimCol() {
   float pat = floor(uPattern + 0.5);
   if (pat < 0.5 || pat == 3.0) return uTeam;
   if (pat < 2.5) return iwContrast(uShirt);
-  if (pat == 6.0) return uShirt * 0.55;            // camo: dark olive rib
-  if (pat == 7.0) return uShirt;                   // dip-dye: undyed collar
-  return uTeam;                                    // breton, splatter, jersey, track
+  if (pat == 6.0) return uShirt * 0.55;            // 迷彩：深橄榄色罗纹
+  if (pat == 7.0) return uShirt;                   // 渐变扎染：未染色的领口
+  return uTeam;                                    // 布列塔尼条纹、泼墨、球衣、运动外套
 }
 vec3 iwCuffCol() {
   float pat = floor(uPattern + 0.5);
   if (pat < 0.5 || pat == 3.0) return uTeam;
   if (pat < 2.5) return iwContrast(uShirt);
-  if (pat == 4.0 || pat == 5.0) return uShirt;     // breton / splatter: plain cuff
+  if (pat == 4.0 || pat == 5.0) return uShirt;     // 布列塔尼条纹 / 泼墨：素色袖口
   if (pat == 6.0) return uShirt * 0.55;
-  if (pat == 7.0) return uTeam * 0.9;              // dip-dyed ends
-  return uTeam;                                    // jersey, track
+  if (pat == 7.0) return uTeam * 0.9;              // 渐变扎染的末端
+  return uTeam;                                    // 球衣、运动外套
 }
-// ink splat stamped on the (roughly cylindrical) torso/sleeve around surface point c: wobbly rim + satellite drops
+// 盖印在（近似圆柱的）躯干/袖子表面点 c 周围的墨斑：摇晃的边缘 + 卫星液滴
 float iwSplat3(vec3 p, vec3 c, float R, float seed) {
   vec3 d = p - c;
   vec3 n = normalize(vec3(c.x, 0.0, c.z + 0.012));
@@ -373,10 +373,10 @@ float iwSplat3(vec3 p, vec3 c, float R, float seed) {
     vec2 o = vec2(cos(aa), sin(aa)) * R * (1.28 + 0.4 * fract(fk * 0.37 + seed));
     sd = min(sd, length(q - o) - R * (0.08 + 0.07 * fract(fk * 0.71 + seed * 0.3)));
   }
-  sd = max(sd, abs(dot(d, n)) - 0.045);            // stay on this side of the body
+  sd = max(sd, abs(dot(d, n)) - 0.045);            // 保持在身体这一侧
   return iwFill(sd);
 }
-// athletic block digit (seven segments, rounded); q in digit units (half-width 0.5, half-height 1); SDF in units
+// 运动风格的块状数字（七段式、圆角）；q 以数字为单位（半宽 0.5，半高 1）；SDF 以单位计
 float iwDigitSD(vec2 q, int dgt) {
   const int SEG[10] = int[10](0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F);
   int bits = SEG[clamp(dgt, 0, 9)];
@@ -390,13 +390,13 @@ float iwDigitSD(vec2 q, int dgt) {
   if ((bits & 64) != 0) d = min(d, iwSdBox(q, vec2(0.36, 0.13), 0.07));
   return d;
 }
-/** Base colour of shirt-slot fragments (tee body = part 1, sleeves = part 2). */
+/** 衬衫槽位片元的基础颜色（T 恤主体 = 部件 1，袖子 = 部件 2）。 */
 vec3 iwShirtCol(vec3 p, vec2 uv, float part) {
   if (uPattern < 3.5) return mix(uShirt, uTeam, iwShirtPattern(p));
   float pat = floor(uPattern + 0.5);
   vec3 c = uShirt;
   float ax = abs(p.x), zc = p.z + 0.012;
-  if (pat == 4.0) {                        // BRETON: team stripes on the body and around the sleeves, plain yoke
+  if (pat == 4.0) {                        // 布列塔尼条纹：衣身和袖部环绕队伍色条纹，育克为素色
     float sy, P, lo, hi;
     if (part < 1.5) { sy = p.y; P = 0.026; lo = 0.703; hi = 0.938; }
     else { sy = uv.y; P = 0.0235; lo = 0.036; hi = vCloth.z - 0.024; }
@@ -404,7 +404,7 @@ vec3 iwShirtCol(vec3 p, vec2 uv, float part) {
     float band = iwFill((f - 0.21) * P) * step(lo, sy) * step(sy, hi);
     float m = mix(0.42 * step(lo, sy) * step(sy, hi), band, iwLod(sy, P));
     c = mix(uShirt, uTeam, m);
-  } else if (pat == 5.0) {                 // SPLATTER: team ink splats, drips and speckles on a dark tee
+  } else if (pat == 5.0) {                 // 泼墨：深色 T 恤上的队伍墨点、滴痕与斑点
     float m = 0.0;
     m = max(m, iwSplat3(p, vec3(0.062, 0.93, 0.072), 0.042, 1.3));
     m = max(m, iwSplat3(p, vec3(-0.058, 0.768, 0.086), 0.025, 4.1));
@@ -425,13 +425,13 @@ vec3 iwShirtCol(vec3 p, vec2 uv, float part) {
     float rnd = iwHash(cell);
     m = max(m, iwFill((length(fr) - 0.24 * rnd) / 75.0) * step(0.87, rnd) * iwLod(p.y * 75.0, 1.0));
     c = mix(uShirt, uTeam, m);
-  } else if (pat == 6.0) {                 // SPLAT CAMO: sand + shadow blobs over olive, with a few team-ink patches
+  } else if (pat == 6.0) {                 // 泼溅迷彩：橄榄色底上的沙色 + 阴影斑块，另带几处队伍墨迹
     vec3 q = p * vec3(15.0, 11.0, 15.0);
     float n1 = iwFbm(q + 3.1), n2 = iwFbm(q * 1.15 + 11.7), n3 = iwFbm(q * 0.85 + 27.3);
     c = mix(c, mix(uShirt, vec3(0.8, 0.76, 0.62), 0.5), iwFill(0.585 - n2));
     c = mix(c, uShirt * 0.5, iwFill(0.575 - n1));
     c = mix(c, uTeam, iwFill(0.655 - n3));
-  } else if (pat == 7.0) {                 // DIP-DYE: team dye soaked up from the hem with a bleeding waterline
+  } else if (pat == 7.0) {                 // 渐变扎染：队伍色染料从下摆向上浸染，水线洇开
     float wav = 0.011 * sin(uv.x * 6.2831 * 3.0 + 1.1) + 0.024 * (iwFbm(p * 26.0) - 0.5);
     vec3 pale = mix(uTeam, uShirt, 0.42);
     if (part < 1.5) {
@@ -445,7 +445,7 @@ vec3 iwShirtCol(vec3 p, vec2 uv, float part) {
       float k = smoothstep(L - 0.075 + wav, L - 0.035 + wav, uv.y);
       c = mix(uShirt, mix(pale, uTeam * 0.92, smoothstep(L - 0.05, L, uv.y)), k);
     }
-  } else if (pat == 8.0) {                 // JERSEY: team side panels with white piping, V-neck insert, shoulder yoke
+  } else if (pat == 8.0) {                 // 球衣：带白色滚边的队伍色侧片、V 领拼接、肩部育克
     if (part < 1.5) {
       float side = step(0.07, ax);
       float panel = iwFill(abs(zc) - 0.043) * side * step(p.y, 0.95);
@@ -459,10 +459,10 @@ vec3 iwShirtCol(vec3 p, vec2 uv, float part) {
     } else {
       float L = vCloth.z;
       float pipe = iwStroke(uv.y - (L - 0.03), 0.0016);
-      c = mix(c, uTeam, smoothstep(0.02, 0.024, uv.y) * (1.0 - smoothstep(0.034, 0.038, uv.y)));   // shoulder yoke continues
+      c = mix(c, uTeam, smoothstep(0.02, 0.024, uv.y) * (1.0 - smoothstep(0.034, 0.038, uv.y)));   // 肩部育克延续
       c = mix(c, vec3(0.96), pipe);
     }
-  } else {                                 // TRACK TOP: twin white stripes down the sides and sleeves, team yoke
+  } else {                                 // 运动外套：两侧和袖子上的双白条纹，队伍色育克
     vec3 sc = vec3(0.95);
     if (part < 1.5) {
       float st = (iwStroke(zc - 0.0085, 0.0032) + iwStroke(zc + 0.0085, 0.0032)) * step(0.07, ax);
@@ -495,7 +495,7 @@ export function makeClothMaterial(u) {
       fPars: bodyFPars + CLOTH_GLSL,
       fColor: /* glsl */`
         float iwH = 0.0; float iwAO = 1.0; float iwCls = floor(vCloth.y + 0.5); float iwPart = floor(vCloth.x + 0.5);
-        float iwGloss = 0.0; float iwShine = 0.0; // extra clearcoat / sheen tweaks from decorations
+        float iwGloss = 0.0; float iwShine = 0.0; // 装饰带来的额外清漆 / 光泽微调
         {
           float slot = floor(vEx + 0.5);
           vec3 p = vBindPos; vec2 uv = vIwUv;
@@ -515,11 +515,11 @@ export function makeClothMaterial(u) {
           else if (slot == 13.0) base = uTeam * 0.62;
           else if (slot == 14.0) base = iwTrimCol();
 
-          // ---------------- part decorations ----------------
-          if (iwPart == 1.0) { // TEE body: uv = (theta/2pi, y)
+          // ---------------- 部件装饰 ----------------
+          if (iwPart == 1.0) { // T 恤衣身：uv = (theta/2pi, y)
             float circ = 0.68;
             float th = uv.x;
-            // side seams (x = +-90 deg) with twin stitching
+            // 侧缝（x = +-90 度）带双线缝
             for (int s = 0; s < 2; s++) {
               float c = s == 0 ? 0.25 : 0.75;
               float dx = (th - c) * circ;
@@ -530,38 +530,38 @@ export function makeClothMaterial(u) {
               base = mix(base, base * 0.8, st * iwLod(p.y, 0.0055));
               iwH += 0.00025 * st;
             }
-            // double-needle hem stitching + hem fold
+            // 双针下摆缝线 + 下摆折边
             float hy = p.y - vCloth.z;
             float st2 = (iwStroke(hy - 0.013, 0.0005) + iwStroke(hy - 0.019, 0.0005)) * iwDash(th * circ, 0.0055, 0.62);
             base = mix(base, base * 0.8, st2 * iwLod(th * circ, 0.0055));
             iwH += 0.0003 * st2 - 0.0006 * exp(-pow((hy - 0.024) / 0.002, 2.0));
-            // gentle drape folds toward the hem + fabric slack at the waist
+            // 朝下摆的柔和垂坠褶皱 + 腰部布料松弛
             float drape = sin(th * 6.2831 * 7.0 + 1.3 * sin(th * 6.2831 * 3.0)) * smoothstep(0.8, 0.705, p.y);
             iwH += 0.0016 * drape;
             iwH += 0.0009 * sin(p.y * 180.0 + 3.0 * sin(th * 25.0)) * smoothstep(0.8, 0.76, p.y) * smoothstep(0.7, 0.74, p.y);
-            // chest emblem (pattern-dependent placement)
+            // 胸前徽标（位置依图案而定）
             if (p.z > 0.0) {
               vec2 q; float R; float on = 1.0;
               if (uPattern < 0.5) { q = vec2(p.x, p.y - 0.826); R = 0.038; }
               else if (uPattern < 1.5) { q = vec2(p.x, p.y - 0.927); R = 0.0135; }
               else if (uPattern < 2.5) { q = vec2(p.x, p.y - 0.818); R = 0.032; }
               else if (uPattern < 3.5) { q = vec2(p.x, p.y - 0.8); R = 0.028; }
-              else if (uPattern < 4.5) { q = vec2(p.x, p.y - 0.927); R = 0.0135; }          // breton: small logo under the collar
-              else if (uPattern < 5.5) { q = vec2(0.0); R = 1.0; on = 0.0; }                  // splatter: the splats are the graphic
-              else if (uPattern < 6.5) { q = vec2(p.x - 0.05, p.y - 0.905); R = 0.0125; }     // camo: chest patch
-              else if (uPattern < 7.5) { q = vec2(p.x, p.y - 0.862); R = 0.03; }              // dip-dye: emblem above the dye line
-              else if (uPattern < 8.5) { q = vec2(0.0); R = 1.0; on = 0.0; }                  // jersey: number instead
-              else { q = vec2(p.x - 0.048, p.y - 0.925); R = 0.0115; }                        // track: small chest logo
+              else if (uPattern < 4.5) { q = vec2(p.x, p.y - 0.927); R = 0.0135; }          // 布列塔尼条纹：领口下方的小标
+              else if (uPattern < 5.5) { q = vec2(0.0); R = 1.0; on = 0.0; }                  // 泼墨：墨点本身就是图案
+              else if (uPattern < 6.5) { q = vec2(p.x - 0.05, p.y - 0.905); R = 0.0125; }     // 迷彩：胸前贴片
+              else if (uPattern < 7.5) { q = vec2(p.x, p.y - 0.862); R = 0.03; }              // 渐变扎染：染线以上的徽标
+              else if (uPattern < 8.5) { q = vec2(0.0); R = 1.0; on = 0.0; }                  // 球衣：改用号码
+              else { q = vec2(p.x - 0.048, p.y - 0.925); R = 0.0115; }                        // 运动外套：胸前小标
               if (on > 0.5) {
                 vec2 e = iwEmblem(q, R);
                 vec3 ink = uTeam;
                 base = mix(base, ink, e.x);
                 base = mix(base, uShirt * 1.02 + 0.02, e.y * e.x);
-                iwH += 0.00018 * e.x;             // screen print sits slightly proud
-                iwShine += 0.35 * e.x;            // plastisol print: a touch glossier
+                iwH += 0.00018 * e.x;             // 丝网印刷略微凸起
+                iwShine += 0.35 * e.x;            // 塑胶浆印花：略微更光亮
               }
               if (uPattern > 7.5 && uPattern < 8.5) {
-                // jersey number (stable per character: derived from the per-character seed), team fill + dark outline
+                // 球衣号码（每个角色固定：由每角色种子推导），队伍色填充 + 深色描边
                 float no = floor(fract(uHurtSeed * 0.6180339 + 0.137) * 98.0) + 1.0;
                 float d1 = floor(no / 10.0), d0 = no - d1 * 10.0;
                 vec2 nq = vec2(p.x, p.y - 0.8) / 0.029;
@@ -572,7 +572,7 @@ export function makeClothMaterial(u) {
                 base = mix(base, uTeam, nf);
                 iwH += 0.00016 * no2; iwShine += 0.3 * no2;
               } else if (uPattern > 8.5) {
-                // track top: centre-front zip — dark tape, metal teeth, pull tab at the collar
+                // 运动上衣：前中拉链——深色拉链带、金属链齿、领口拉片
                 float zx = abs(p.x);
                 float tape = iwFill(zx - 0.0046) * step(p.y, 0.994);
                 base = mix(base, uShirt * 0.45 + 0.01, tape);
@@ -584,14 +584,14 @@ export function makeClothMaterial(u) {
                 iwShine += teeth + pull;
               }
             }
-            // lower-back print (visible around the tank from the gameplay camera)
+            // 下背部印花（从游戏镜头可绕过背心看到）
             if (p.z < 0.0 && uPattern > 0.5 && uPattern < 3.5) {
               float band = iwBand(p.y, 0.735, 0.748) * step(0.06, abs(p.x));
               base = mix(base, uTeam, band * 0.9);
             }
-            // tank-strap pressure shading on the shoulders (strap sits on top)
+            // 肩部背心肩带的压痕着色（肩带位于上层）
             iwAO *= 1.0 - 0.18 * exp(-pow((abs(p.x) - 0.075) / 0.018, 2.0)) * smoothstep(0.9, 0.98, p.y);
-          } else if (iwPart == 2.0) { // SLEEVE: uv = (theta, s along from shoulder)
+          } else if (iwPart == 2.0) { // 袖子：uv = (theta, s 为从肩部起算的距离)
             float s = uv.y, L = vCloth.z;
             float cuff = smoothstep(L - 0.02, L - 0.018, s);
             base = mix(base, slot == 2.0 ? iwCuffCol() : base, cuff);
@@ -600,32 +600,32 @@ export function makeClothMaterial(u) {
             float st2 = iwStroke(s - 0.012, 0.0005) * iwDash(uv.x * circ, 0.005, 0.6);
             base = mix(base, base * 0.78, (st + st2) * iwLod(uv.x * circ, 0.005));
             iwH += 0.0003 * (st + st2);
-            // rib on the cuff
+            // 袖口上的罗纹
             float rib = sin(uv.x * 6.2831 * 70.0);
             iwH += cuff * 0.00035 * rib * iwLod(uv.x * circ, circ / 70.0);
-            // crease folds at the armpit side
+            // 腋侧的褶皱
             iwH += 0.0012 * sin(uv.x * 6.2831 * 3.0 + s * 60.0) * smoothstep(0.03, 0.0, s);
-          } else if (iwPart == 3.0) { // COLLAR rib: uv = (theta, across)
+          } else if (iwPart == 3.0) { // 领口罗纹：uv = (theta, 横向)
             float rib = sin(uv.x * 6.2831 * 90.0);
             iwH += 0.0004 * rib * iwLod(uv.x * 0.3, 0.3 / 90.0);
             iwAO *= mix(0.8, 1.0, smoothstep(0.0, 0.35, uv.y));
-          } else if (iwPart == 4.0 || iwPart == 5.0) { // SHORTS: uv = (theta, y | s)
+          } else if (iwPart == 4.0 || iwPart == 5.0) { // 短裤：uv = (theta, y | s)
             float circ = iwPart == 4.0 ? 0.66 : 0.46;
             float th = uv.x;
-            // side seams + a team side stripe on some outfits
+            // 侧缝 + 部分服装上的队伍色侧条纹
             float dx0 = (th - 0.25) * circ, dx1 = (th - 0.75) * circ;
-            float dxs = iwPart == 4.0 ? min(abs(dx0), abs(dx1)) : abs(dx0);   // legs: outer seam only (0.75 = inseam)
+            float dxs = iwPart == 4.0 ? min(abs(dx0), abs(dx1)) : abs(dx0);   // 裤腿：仅外侧缝（0.75 = 内缝）
             iwH -= 0.0005 * exp(-pow(dxs / 0.0016, 2.0));
             float stripe = 0.0; vec3 stripeC = uTeam;
             if (uPattern > 0.5 && uPattern < 2.5) stripe = iwStroke(dxs, 0.0065);
-            else if (uPattern > 7.5 && uPattern < 8.5) stripe = iwStroke(dxs, 0.011);                                   // jersey: wide team panel
-            else if (uPattern > 8.5) { stripe = iwStroke(dxs - 0.0075, 0.0026); stripeC = vec3(0.95); }                // track: twin white stripes
+            else if (uPattern > 7.5 && uPattern < 8.5) stripe = iwStroke(dxs, 0.011);                                   // 球衣：宽幅队伍色侧片
+            else if (uPattern > 8.5) { stripe = iwStroke(dxs - 0.0075, 0.0026); stripeC = vec3(0.95); }                // 运动外套：双白条纹
             base = mix(base, stripeC, stripe);
             float ss = iwStroke(dxs - 0.0045, 0.00045) * iwDash(p.y, 0.005, 0.6);
             base = mix(base, base * 0.75 + 0.02, ss * iwLod(p.y, 0.005));
             if (iwPart == 4.0) {
               vec2 f = vec2(p.x, p.y);
-              // front: fly J-stitch + slant pocket openings
+              // 正面：门襟 J 形缝线 + 斜插袋口
               if (p.z > 0.0) {
                 float fly = iwSdSeg(f, vec2(0.012, 0.745), vec2(0.012, 0.64));
                 fly = min(fly, iwSdSeg(f, vec2(0.012, 0.64), vec2(0.0, 0.625)));
@@ -641,7 +641,7 @@ export function makeClothMaterial(u) {
                   iwAO *= 1.0 - 0.25 * exp(-pow(pk / 0.003, 2.0));
                 }
               } else {
-                // back patch pockets with a little team label on the right one
+                // 后贴袋，右袋上有一个小队伍标签
                 for (int s = -1; s <= 1; s += 2) {
                   float sx = float(s);
                   float pb = iwSdBox(f - vec2(sx * 0.058, 0.668), vec2(0.036, 0.04), 0.01);
@@ -651,106 +651,106 @@ export function makeClothMaterial(u) {
                   iwAO *= 1.0 - 0.3 * exp(-pow(pb / 0.0022, 2.0)) * step(0.0, pb);
                   if (s < 0) { float lab = iwSdBox(f - vec2(sx * 0.03, 0.692), vec2(0.006, 0.012), 0.002); base = mix(base, uTeam, iwFill(lab)); }
                 }
-                // seat seam
+                // 臀部缝线
                 iwH -= 0.0006 * exp(-pow(p.x / 0.0017, 2.0));
               }
-              // waistband stitch (mostly under the tee hem)
+              // 腰带缝线（大多在 T 恤下摆之下）
               float ws = iwStroke(p.y - 0.735, 0.0005) * iwDash(th * circ, 0.005, 0.6);
               base = mix(base, base * 0.75, ws);
             } else {
-              // leg: inseam
+              // 裤腿：内缝
               float dxi = abs((th - 0.75) * circ);
               iwH -= 0.0004 * exp(-pow(dxi / 0.0015, 2.0));
-              // hem stitch above the cuff
+              // 裤脚口上方的下摆缝线
               float L = vCloth.z;
               float hs = iwStroke(uv.y - (L - 0.02), 0.00045) * iwDash(th * circ, 0.005, 0.6);
               base = mix(base, base * 0.72 + 0.02, hs * iwLod(th * circ, 0.005));
-              // relaxed folds
+              // 宽松褶皱
               iwH += 0.0013 * sin(th * 6.2831 * 5.0 + uv.y * 30.0) * smoothstep(0.02, 0.1, uv.y);
             }
-          } else if (iwPart == 6.0) { // SOCK: uv = (theta, s from top)
+          } else if (iwPart == 6.0) { // 袜子：uv = (theta, s 自顶部起算)
             float rib = sin(uv.x * 6.2831 * 56.0);
             iwH += 0.00045 * rib * iwLod(uv.x * 0.22, 0.22 / 56.0);
             float s = uv.y;
             float stripes = iwBand(s, 0.018, 0.026) + iwBand(s, 0.033, 0.041);
             base = mix(base, uTeam, stripes);
-            iwH += 0.0012 * sin(s * 190.0 + uv.x * 18.0) * smoothstep(0.05, 0.1, s) * smoothstep(0.14, 0.1, s); // scrunch
-          } else if (iwPart == 7.0 || iwPart == 20.0) { // SHOE UPPER: uv = (phi/2pi from toe, t sole->collar); p = bind pos
+            iwH += 0.0012 * sin(s * 190.0 + uv.x * 18.0) * smoothstep(0.05, 0.1, s) * smoothstep(0.14, 0.1, s); // 堆叠褶皱
+          } else if (iwPart == 7.0 || iwPart == 20.0) { // 鞋面：uv = (phi/2pi 自鞋头起算, t 从鞋底到鞋领)；p = 绑定位置
             float phi = uv.x, t = uv.y;
-            float lat = vCloth.z; // +1 lateral side is +x for the left shoe
-            float front = cos(phi * 6.2831);   // 1 at the toe, -1 at the heel
-            float side = sin(phi * 6.2831);    // +-1 at the sides
-            // overlay panels: toe cap + heel counter in the contrast colour, stitched edges
-            float toeCapD = (0.62 - front) - 0.18 * t;           // < 0 inside
-            float heelD = (front + 0.55) + 0.25 * (t - 0.2);     // < 0 inside
+            float lat = vCloth.z; // +1 外侧对应左脚鞋的 +x
+            float front = cos(phi * 6.2831);   // 鞋头为 1，鞋跟为 -1
+            float side = sin(phi * 6.2831);    // 两侧为 ±1
+            // 覆面拼片：对比色的鞋头 + 后跟稳定片，缝线边缘
+            float toeCapD = (0.62 - front) - 0.18 * t;           // < 0 为内侧
+            float heelD = (front + 0.55) + 0.25 * (t - 0.2);     // < 0 为内侧
             vec3 c2 = iwContrast(uShoe);
             float toeM = iwFill(toeCapD * 0.05), heelM = iwFill(heelD * 0.05);
             base = mix(base, c2, max(toeM, heelM));
             float edgeS = iwStroke(toeCapD * 0.05 + 0.0025, 0.0004) + iwStroke(heelD * 0.05 + 0.0025, 0.0004);
             base = mix(base, base * 0.7, edgeS * iwDash(phi * 0.62, 0.004, 0.62) * iwLod(phi * 0.62, 0.004));
             iwH += 0.0006 * (toeM + heelM) - 0.0004 * (iwStroke(toeCapD * 0.05, 0.0006) + iwStroke(heelD * 0.05, 0.0006));
-            // side logo: a team-colour wave stripe (both sides)
-            float wx = front * 0.5 + 0.12;                       // along the shoe
+            // 侧面标志：队伍色波浪条纹（两侧）
+            float wx = front * 0.5 + 0.12;                       // 沿鞋子方向
             float wy = t - 0.42 - 0.12 * sin(wx * 9.0);
             float logo = step(0.2, abs(side)) * iwFill((abs(wy) - 0.075 * (1.0 - smoothstep(-0.2, 0.45, abs(wx - 0.06)))) * 0.06);
             base = mix(base, uTeam, logo);
             iwH += 0.00045 * logo;
             iwShine += 0.5 * logo;
-            // perforations on the toe box (vamp top)
+            // 鞋头（鞋面前部顶端）的打孔
             float perfZ = step(0.55, front) * step(0.3, t);
             vec2 pp = vec2(p.x, p.z) * 260.0; vec2 pc = fract(pp) - 0.5;
             float perf = iwFill(length(pc) - 0.18) * perfZ * (1.0 - toeM) * iwLod(p.z * 260.0, 1.0);
             iwAO *= 1.0 - 0.5 * perf; iwH -= 0.0002 * perf;
-            // leather grain
+            // 皮革纹理
             iwH += 0.00012 * (iwNoise(p * 900.0) - 0.5) * iwLod(p.z * 900.0, 1.0);
-            // creasing across the vamp
+            // 鞋面的横向折痕
             iwH += 0.0005 * sin(t * 70.0) * smoothstep(0.2, 0.42, front) * smoothstep(0.78, 0.55, front) * smoothstep(0.3, 0.45, t) * smoothstep(0.9, 0.7, t);
-            iwAO *= mix(0.72, 1.0, smoothstep(0.0, 0.16, t));   // contact darkening at the sole line
-          } else if (iwPart == 8.0) { // MIDSOLE: uv = (phi, h 0..1)
+            iwAO *= mix(0.72, 1.0, smoothstep(0.0, 0.16, t));   // 鞋底线处的接触变暗
+          } else if (iwPart == 8.0) { // 中底：uv = (phi, h 0..1)
             float phi = uv.x, h = uv.y;
             float front = cos(phi * 6.2831);
-            // sculpted groove line + team accent pinstripe
+            // 雕塑感凹槽线 + 队伍色点缀细条纹
             iwH -= 0.0009 * exp(-pow((h - 0.46 - 0.12 * front) / 0.07, 2.0));
             float pin = iwStroke(h - 0.72, 0.06) * step(abs(front), 0.95);
             base = mix(base, uTeam, pin * 0.95);
-            // heel window (team) on both sides
+            // 两侧的后跟窗口（队伍色）
             float side = sin(phi * 6.2831);
             float win = iwSdBox(vec2(front + 0.62, h - 0.4), vec2(0.18, 0.2), 0.09);
             float wm = iwFill(win * 0.05) * step(0.3, abs(side));
             base = mix(base, uTeam * 0.85, wm);
             iwH -= 0.0006 * wm; iwShine += wm;
-            // foam micro texture
+            // 泡棉微纹理
             iwH += 0.0001 * (iwNoise(p * 700.0) - 0.5) * iwLod(p.z * 700.0, 1.0);
-          } else if (iwPart == 9.0) { // OUTSOLE: uv = foot-local (x, z) ; tread on the bottom
+          } else if (iwPart == 9.0) { // 外底：uv = 脚部局部坐标 (x, z)；底面为鞋底花纹
             vec2 f = uv;
             float herr = abs(fract(f.y * 55.0 + abs(f.x) * 22.0) - 0.5);
             float lug = smoothstep(0.18, 0.26, herr);
             float edgeZone = step(0.5, vCloth.z);
             iwH += 0.0012 * lug * (1.0 - edgeZone) * iwLod(f.y * 55.0, 1.0);
             iwAO *= mix(0.6, 1.0, lug);
-            // siping on the side wall
+            // 侧壁的细槽纹
             iwH += 0.0005 * edgeZone * step(0.5, fract(atan(f.x, f.y) * 12.0));
-          } else if (iwPart == 10.0) { // STRAP webbing: uv = (along m, across -1..1)
+          } else if (iwPart == 10.0) { // 绑带织带：uv = (沿 m 方向, 横向 -1..1)
             float edge = abs(uv.y);
             float st = iwStroke(edge - 0.72, 0.035) * iwDash(uv.x, 0.005, 0.62);
             base = mix(base, base * 0.6 + 0.06, st * iwLod(uv.x, 0.005));
             iwH += 0.00025 * st;
             iwAO *= mix(1.0, 0.8, smoothstep(0.8, 1.0, edge));
-          } else if (iwPart == 11.0) { // TONGUE: uv = (across -1..1, along 0..1); team tab + logo at the top
+          } else if (iwPart == 11.0) { // 鞋舌：uv = (横向 -1..1, 纵向 0..1)；顶部为队伍色标签 + 标志
             float tab = smoothstep(0.78, 0.8, uv.y);
             base = mix(base, uTeam, tab);
             vec2 e = iwEmblem(vec2(uv.x * 0.018, (uv.y - 0.9) * 0.02), 0.0065);
             base = mix(base, vec3(0.97), e.x * tab);
             float st = iwStroke(abs(uv.x) - 0.82, 0.03) * iwDash(uv.y * 0.05, 0.004, 0.6);
             base = mix(base, base * 0.7, st);
-            vec2 mp = vec2(uv.x * 0.02, uv.y * 0.05) * 700.0; // mesh
+            vec2 mp = vec2(uv.x * 0.02, uv.y * 0.05) * 700.0; // 网布
             float mh = iwFill(length(fract(mp) - 0.5) - 0.2) * (1.0 - tab) * iwLod(uv.y * 0.05 * 700.0, 1.0);
             iwAO *= 1.0 - 0.35 * mh;
-          } else if (iwPart == 12.0) { // TANK CAP: uv = (theta, h); knurled grip band
+          } else if (iwPart == 12.0) { // 罐盖：uv = (theta, h)；滚花握持带
             float kn = sin(uv.x * 6.2831 * 48.0);
             float band = step(0.18, uv.y) * step(uv.y, 0.82);
             iwH += 0.0005 * kn * band * iwLod(uv.x * 0.42, 0.42 / 48.0);
-          } else if (iwPart == 13.0) { // GAUGE face: uv = polar (angle 0..1, r 0..1)
+          } else if (iwPart == 13.0) { // 压力表表盘：uv = 极坐标（角度 0..1，r 0..1）
             float a = uv.x, r = uv.y;
             vec3 face = vec3(0.95, 0.94, 0.9);
             float ticks = iwStroke(fract(a * 24.0) - 0.5, 0.06) * step(0.72, r) * step(r, 0.9) * step(0.1, a) * step(a, 0.9);
@@ -758,31 +758,31 @@ export function makeClothMaterial(u) {
             face = mix(face, vec3(0.1), ticks);
             face = mix(face, vec3(0.85, 0.15, 0.12), red);
             base = mix(face, vec3(0.05), smoothstep(0.93, 0.97, r));
-          } else if (iwPart == 15.0) { // shorts CUFF: rolled hem, rib-less twill + stitch
+          } else if (iwPart == 15.0) { // 短裤裤脚：卷边，无罗纹斜纹布 + 缝线
             float st = iwStroke(uv.y - 0.5, 0.05) * iwDash(uv.x * 0.46, 0.005, 0.6);
             base = mix(base, base * 0.75, st);
-          } else if (iwPart == 17.0) { // COLLAR PAD: soft quilting lines
+          } else if (iwPart == 17.0) { // 领垫：柔和的绗缝线
             iwH += 0.0005 * sin(uv.x * 6.2831 * 14.0);
-          } else if (iwPart == 18.0) { // PLATE: quilted back pad
+          } else if (iwPart == 18.0) { // 护板：绗缝背垫
             vec2 q = vec2(uv.x, uv.y) * 38.0;
             float quilt = iwStroke(fract(q.x + q.y) - 0.5, 0.03) + iwStroke(fract(q.x - q.y) - 0.5, 0.03);
             iwH -= 0.0004 * quilt; iwAO *= 1.0 - 0.18 * quilt;
-          } else if (iwPart == 16.0) { // drawcord: twisted
+          } else if (iwPart == 16.0) { // 抽绳：加捻
             iwH += 0.0003 * sin(uv.x * 900.0 + uv.y * 6.2831 * 3.0);
           }
 
-          // ---------------- material-class micro detail ----------------
-          if (iwCls == 0.0) {        // jersey knit: fine interlocked loops
+          // ---------------- 材质类微观细节 ----------------
+          if (iwCls == 0.0) {        // 平针针织：细密的互锁线圈
             vec3 q = p * 1100.0;
             float k = sin(q.x + q.z) * sin(q.y * 1.4);
             iwH += 0.00006 * k * iwLod(p.y * 1100.0, 6.2831);
-          } else if (iwCls == 1.0) { // twill: diagonal wales
+          } else if (iwCls == 1.0) { // 斜纹布：斜向纹路
             float k = sin((p.y * 0.9 + (p.x + p.z) * 0.6) * 1500.0);
             iwH += 0.00007 * k * iwLod(p.y * 1500.0, 6.2831);
-          } else if (iwCls == 8.0) { // webbing: cross ribs
+          } else if (iwCls == 8.0) { // 织带：横向罗纹
             float k = sin(uv.x * 2600.0);
             iwH += 0.00004 * k * iwLod(uv.x * 2600.0, 6.2831);
-          } else if (iwCls == 10.0) { // lace braid
+          } else if (iwCls == 10.0) { // 鞋带编织
             iwH += 0.00012 * sin(uv.x * 1800.0) * iwLod(uv.x * 1800.0, 6.2831);
           }
           diffuseColor.rgb *= base;
@@ -804,9 +804,9 @@ export function makeClothMaterial(u) {
       fLights: /* glsl */`
         {
           float cc = 0.0, ccr = 0.3, sh = 0.0, shr = 0.6;
-          if (iwCls == 0.0) { sh = 0.55; shr = 0.55; }        // jersey
-          else if (iwCls == 1.0) { sh = 0.35; shr = 0.5; }    // twill
-          else if (iwCls == 2.0) { sh = 0.6; shr = 0.45; }    // rib knit
+          if (iwCls == 0.0) { sh = 0.55; shr = 0.55; }        // 平针针织
+          else if (iwCls == 1.0) { sh = 0.35; shr = 0.5; }    // 斜纹布
+          else if (iwCls == 2.0) { sh = 0.6; shr = 0.45; }    // 罗纹针织
           else if (iwCls == 3.0) { cc = 0.35; ccr = 0.28; sh = 0.1; }
           else if (iwCls == 4.0) { cc = 0.05; ccr = 0.5; }
           else if (iwCls == 6.0) { cc = 1.0; ccr = 0.12; }
@@ -834,59 +834,59 @@ export function makeClothMaterial(u) {
 }
 
 // ================================================================================================
-// HAIR — glossy team-ink tentacles. Strands: colour = (t, suckers, sin(angle)), uv = (distance, cos(angle)).
-// Cap: colour.b >= 1.5, uv = (az, el) → bundle grooves radiating from the crown. Gear accessories
-// (aTint <= -1.5): colour = rgb (r < 0 → team × g), class = -aTint - 2 (0 plastic, 1 metal, 2 fabric, 3 rubber).
+// 头发 — 光泽的队伍墨水触手。发丝：colour = (t, 吸盘, sin(角度))，uv = (距离, cos(角度))。
+// 帽子：colour.b >= 1.5，uv = (az, el) → 从头顶辐射的帽片沟槽。装备配件
+// （aTint <= -1.5）：colour = rgb（r < 0 → 队伍 × g），class = -aTint - 2（0 塑料, 1 金属, 2 织物, 3 橡胶）。
 // ================================================================================================
-// Headgear fabrics (hair-mesh gear classes 4–6). uv.x = around the head (0.5 = front), uv.y = height above the rim in
-// radians (crown rows continue as 0.32 + fraction to the top); uv.y ≥ 2 = cap bill / bucket brim (2 + s top, 3.2 + s under).
+// 头饰织物（头发网格装备类别 4–6）。uv.x = 绕头部（0.5 = 正面），uv.y = 边缘上方的高度，以
+// 弧度计（头顶各行继续为 0.32 + 分数直到顶部）；uv.y ≥ 2 = 帽檐 / 渔夫帽檐（2 + s 上表面，3.2 + s 下表面）。
 const HAT_GLSL = /* glsl */`
 void iwHatShade(float cls, vec2 uv, vec3 bp, inout vec3 col, inout float h, inout float ao) {
   vec3 hd = normalize(bp - vec3(0.0, 1.214, 0.012));
-  float ce = max(length(hd.xz), 0.05);                     // cos(elevation): the panels converge toward the crown
+  float ce = max(length(hd.xz), 0.05);                     // cos(elevation)：各帽片向帽顶收拢
   float u = uv.x, v = uv.y;
   bool under = v > 3.1; float s = under ? v - 3.2 : v - 2.0;
-  if (cls < 4.5) {                                         // ---- SNAPBACK: twill, six panels, eyelets, logo, stitched bill
+  if (cls < 4.5) {                                         // ---- 后扣帽：斜纹布、六片帽身、气眼、标志、缝线帽檐
     float tw = sin((bp.y * 0.9 + (bp.x + bp.z) * 0.6) * 1500.0);
     h += 0.00007 * tw * iwLod(bp.y * 1500.0, 6.2831);
     if (v < 1.9) {
       float su = (u - 0.5) * 6.0;
-      float md = abs(fract(su + 0.5) - 0.5) / 6.0 * 1.19 * ce;       // metres to the nearest panel seam
+      float md = abs(fract(su + 0.5) - 0.5) / 6.0 * 1.19 * ce;       // 到最近帽片接缝的距离（m）
       float seam = iwStroke(md, 0.0009);
       float st = iwStroke(md - 0.0042, 0.00045) * iwDash(v * 0.19, 0.0045, 0.62);
       col *= 1.0 - 0.18 * seam; col = mix(col, col * 0.72 + 0.03, st * iwLod(v * 0.19, 0.0045));
       h += 0.0007 * exp(-pow(md / 0.003, 2.0)) - 0.0005 * seam + 0.0002 * st;
-      // eyelets high on every panel
+      // 每片拼片高处的鞋眼
       float pu = (fract(su) - 0.5) / 6.0 * 1.19 * ce;
       float ey = length(vec2(pu, (v - 0.86) * 0.1)) ;
       float eyR = iwStroke(ey - 0.0034, 0.0011), eyH = iwFill(ey - 0.0024);
       col = mix(col, col * 0.6, eyR); col = mix(col, vec3(0.02), eyH * 0.9); h += 0.0003 * eyR - 0.0004 * eyH;
-      // front logo: team squid badge embroidered over the centre seam
+      // 正面标志：绣在中央接缝上的队伍鱿鱼徽章
       vec2 lq = vec2((u - 0.5) * 1.19 * ce, (v < 0.32 ? v * 0.19 : (0.32 + (v - 0.32) * 0.55) * 0.19) - 0.058);
       vec2 e = iwEmblem(lq, 0.026);
       col = mix(col, uTeam, e.x); col = mix(col, vec3(0.97), e.x * e.y);
       h += 0.0004 * e.x;
-      ao *= mix(0.78, 1.0, smoothstep(0.0, 0.03, v));      // the rim sits in its own shadow
+      ao *= mix(0.78, 1.0, smoothstep(0.0, 0.03, v));      // 边缘处于自身的阴影中
     } else {
       float rows = 0.0;
       for (int k = 0; k < 4; k++) rows += iwStroke(s - (0.52 + 0.12 * float(k)), 0.008);
       col = mix(col, col * 0.7 + 0.03, clamp(rows, 0.0, 1.0) * 0.8);
       h += 0.0002 * rows;
-      h -= 0.0012 * smoothstep(0.9, 1.02, s);              // rounded bill edge
+      h -= 0.0012 * smoothstep(0.9, 1.02, s);              // 圆润的帽檐边缘
     }
-  } else if (cls < 5.5) {                                  // ---- BEANIE: rib knit, folded cuff with a team stripe
+  } else if (cls < 5.5) {                                  // ---- 毛线帽：罗纹针织、带队伍色条纹的翻折帽边
     float rib = sin(u * 6.2831 * 76.0);
     h += 0.00055 * rib * iwLod(u * 76.0 * ce, 1.0);
     col *= 1.0 - 0.07 * (rib * 0.5 + 0.5) * iwLod(u * 76.0 * ce, 1.0);
-    h += 0.00022 * sin(v * 540.0) * iwLod(v * 540.0, 6.2831);          // knit loops
+    h += 0.00022 * sin(v * 540.0) * iwLod(v * 540.0, 6.2831);          // 针织线圈
     if (v < 0.21) {
       float stripe = iwBand(v, 0.07, 0.112);
       col = mix(col, uTeam, stripe);
       col = mix(col, vec3(0.95), iwBand(v, 0.058, 0.066) + iwBand(v, 0.116, 0.124));
     }
-    h -= 0.0011 * exp(-pow((v - 0.2) / 0.006, 2.0));                    // fold of the cuff
+    h -= 0.0011 * exp(-pow((v - 0.2) / 0.006, 2.0));                    // 帽边翻折处
     ao *= 1.0 - 0.32 * exp(-pow((v - 0.206) / 0.012, 2.0));
-  } else {                                                  // ---- BUCKET: canvas, team band, stitched brim
+  } else {                                                  // ---- 渔夫帽：帆布、队伍色帽带、缝线帽檐
     float wv = sin(bp.x * 2600.0) * sin(bp.y * 2600.0 + bp.z * 1300.0);
     h += 0.00006 * wv * iwLod(bp.y * 2600.0, 6.2831);
     if (v < 1.9) {
@@ -927,20 +927,20 @@ export function makeHairMaterial(u) {
           vec3 light = mix(tc, vec3(1.0), 0.55);
           vec3 dark = tc * mix(1.0, 0.45, clamp(lum * 1.4, 0.0, 1.0));
           if (vTint <= -1.5) {
-            // ---------------- gear accessory ----------------
+            // ---------------- 装备配件 ----------------
             iwGear = 1.0; iwGearCls = floor(-vTint - 2.0 + 0.5);
-            // colour code in r: >= 0 literal rgb; -1 team, -2 shirt, -3 strap, -4 shorts (each × g)
+            // r 中的颜色编码：>= 0 为字面 rgb；-1 队伍、-2 衬衫、-3 肩带、-4 短裤（各自 × g）
             vec3 gc = vGearCol;
             if (gc.r < -0.5) { float code = floor(-gc.r + 0.5); gc = (code == 1.0 ? tc : code == 2.0 ? uShirt : code == 3.0 ? uStrap : uShorts) * gc.g; }
             diffuseColor.rgb = gc;
-            if (iwGearCls == 2.0) { // terry / knit fabric
+            if (iwGearCls == 2.0) { // 毛圈 / 针织面料
               iwH += 0.00018 * iwNoise(vBindPos * 1400.0) * iwLod(vBindPos.y * 1400.0, 1.0);
-            } else if (iwGearCls > 3.5) { // headgear fabrics (uv: around, rim-relative height | bill / brim)
+            } else if (iwGearCls > 3.5) { // 头饰面料（uv：环向，相对边缘的高度 | 帽檐 / 帽沿）
               iwHatShade(iwGearCls, vStrand.zw, vBindPos, diffuseColor.rgb, iwH, iwAO);
             }
           } else if (vGearCol.b >= 1.5) {
-            // ---------------- scalp cap: tentacle bundles radiating from the crown (or the style's gather point) ----
-            // uv = stereographic coords of the head direction about the groove pole → (az, el) about that pole
+            // ---------------- 头皮层：从头顶（或该发型的收束点）放射出的触手束 ----
+            // uv = 头部方向关于凹槽极点的球极平面投影坐标 → 关于该极点的 (az, el)
             float spr = dot(vStrand.zw, vStrand.zw);
             float az = atan(vStrand.z, vStrand.w), el = asin(clamp((1.0 - spr) / (1.0 + spr), -1.0, 1.0));
             float crown = smoothstep(1.45, 0.9, el);
@@ -948,26 +948,26 @@ export function makeHairMaterial(u) {
             float groove = pow(1.0 - abs(bundles), 6.0) * crown;
             iwH -= 0.0016 * groove;
             iwAO *= 1.0 - 0.3 * groove;
-            float edge = smoothstep(0.0, 0.25, vGearCol.g); // g = distance above the hairline (0 at the rolled lip)
+            float edge = smoothstep(0.0, 0.25, vGearCol.g); // g = 发际线上方的距离（卷边处为 0）
             diffuseColor.rgb = mix(dark, tc, 0.55 + 0.45 * edge);
             diffuseColor.rgb = mix(diffuseColor.rgb, light, 0.18 * smoothstep(0.8, 1.5, el));
           } else {
-            // ---------------- strand ----------------
+            // ---------------- 发束 ----------------
             float t = vStrand.x, on = vStrand.y, dist = vStrand.z, cs = vStrand.w;
             diffuseColor.rgb = vTint >= 0.0 ? mix(tc, light, vTint) : mix(tc, dark, -vTint);
-            // root → tip: deeper at the root, brighter toward the tip
+            // 根部 → 尖端：根部更深，靠近尖端更亮
             diffuseColor.rgb = mix(diffuseColor.rgb * mix(0.78, 1.0, smoothstep(0.0, 0.35, t)), mix(diffuseColor.rgb, light, 0.22), smoothstep(0.55, 1.0, t));
             iwTipK = smoothstep(0.6, 1.0, t);
-            // defined strand edges: a darker crease where neighbouring strands meet, a highlight ridge along the top
+            // 清晰的发束边缘：相邻发束交会处的深色缝隙，沿顶部的高光脊
             float edgeK = smoothstep(0.66, 0.97, abs(vSinA)) * smoothstep(0.02, 0.12, t);
             diffuseColor.rgb *= 1.0 - 0.26 * edgeK;
             iwAO *= 1.0 - 0.4 * edgeK;
             iwH -= 0.0009 * edgeK;
             float ridge = smoothstep(0.75, 1.0, cs) * (1.0 - smoothstep(0.2, 0.5, abs(vSinA)));
             diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb, light, 0.35), ridge * 0.5);
-            // underside darker (occluded by the head), top brighter
+            // 底面更暗（被头部遮挡），顶部更亮
             diffuseColor.rgb *= mix(0.82, 1.0, smoothstep(-0.8, 0.3, cs));
-            // suction cups: two staggered rows along the underside toward the tip (raised rim + cupped centre)
+            // 吸盘：沿底面朝向尖端的两排交错排列（凸起的边缘 + 凹陷的中心）
             if (on > 0.5 && t > 0.3 && t < 0.97 && cs < -0.15) {
               float side = vSinA;
               float row = side > 0.0 ? 0.5 : 0.0;
@@ -1018,8 +1018,8 @@ export function getDarkMaterial() {
 }
 
 // ================================================================================================
-// EYES — sclera, layered iris (gradient, striations, limbal ring, inner glow), vertical pupil,
-// catch-lights, heavy top lid line with outer-corner lash flicks. uv = polar patch coords, aEx = side.
+// 眼睛 — 巩膜、分层虹膜（渐变、纹理条纹、角膜环、内发光）、竖瞳、
+// 高光点、粗上眼睑线并带外眼角睫毛飞扬。uv = 极坐标贴片坐标，aEx = 侧别。
 // ================================================================================================
 export function makeEyeMaterial(u) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.14, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.04 });
@@ -1039,12 +1039,12 @@ export function makeEyeMaterial(u) {
         {
           vec2 p = vEyeUv;
           float r = length(p);
-          float outer = p.x * sign(vSide + 1e-3);           // + toward the outer corner
+          float outer = p.x * sign(vSide + 1e-3);           // + 朝向外眼角
           vec2 q = p - uLook;
-          // sclera: cool white, shaded under the top lid and toward the rim
+          // 眼白：冷白色，在上眼睑下方及靠近边缘处有阴影
           vec3 sclera = mix(vec3(0.93, 0.94, 0.97), vec3(0.78, 0.8, 0.88), smoothstep(0.35, 1.0, r));
           sclera *= mix(0.72, 1.0, smoothstep(0.98, 0.3, p.y));
-          // iris
+          // 虹膜
           vec2 iq = q * vec2(1.0, 0.94);
           float ir = length(iq) / 0.66;
           float iris = iwCircle(iq, vec2(0.0), 0.66);
@@ -1052,23 +1052,23 @@ export function makeEyeMaterial(u) {
           vec3 ic = mix(uIris2, uIris, smoothstep(0.55, -0.75, q.y));
           float stri = 0.5 + 0.5 * sin(ang * 23.0 + 3.0 * sin(ang * 5.0)) ;
           ic *= mix(0.86, 1.08, stri * smoothstep(0.25, 0.8, ir));
-          ic = mix(ic, ic * 1.45 + 0.06, smoothstep(0.3, 0.95, ir) * smoothstep(0.15, -0.65, q.y)); // lower glow crescent
-          ic = mix(ic, ic * 1.25 + 0.04, (1.0 - smoothstep(0.34, 0.5, ir)) * 0.6);                  // inner ring
-          ic *= mix(1.0, 0.42, smoothstep(0.78, 1.0, ir));                                           // limbal ring
-          ic *= mix(0.7, 1.0, smoothstep(0.75, 0.1, q.y));                                           // lid shadow
-          // pupil: tall rounded capsule
+          ic = mix(ic, ic * 1.45 + 0.06, smoothstep(0.3, 0.95, ir) * smoothstep(0.15, -0.65, q.y)); // 下方辉光月牙
+          ic = mix(ic, ic * 1.25 + 0.04, (1.0 - smoothstep(0.34, 0.5, ir)) * 0.6);                  // 内环
+          ic *= mix(1.0, 0.42, smoothstep(0.78, 1.0, ir));                                           // 角膜环
+          ic *= mix(0.7, 1.0, smoothstep(0.75, 0.1, q.y));                                           // 眼睑阴影
+          // 瞳孔：竖长的圆角胶囊形
           vec2 pq = (q - vec2(0.0, 0.03)) * vec2(1.0, 0.8);
           float pd = length(vec2(pq.x, max(abs(pq.y) - 0.07, 0.0))) - 0.24;
           float pw = max(fwidth(pd), 1e-4);
           float pupil = 1.0 - smoothstep(-pw, pw, pd);
           vec3 col = mix(sclera, ic, iris);
           col = mix(col, vec3(0.012, 0.01, 0.028), pupil);
-          // catch-lights (same key light for both eyes) + a soft window reflection
+          // 高光点（双眼使用同一主光）+ 柔和的窗户反射
           float h1 = iwCircle(p * vec2(1.0, 0.9), uLook * 0.5 + vec2(-0.25, 0.3), 0.19);
           float h2 = iwCircle(p, uLook * 0.5 + vec2(0.24, -0.3), 0.075);
           float h3 = iwCircle(p * vec2(1.0, 1.6), uLook * 0.5 + vec2(0.08, 0.62), 0.07) * 0.6;
           col = mix(col, vec3(1.0), max(max(h1, h2 * 0.9), h3));
-          // top lid: thick dark lash line, thinner lower lid, lash flicks at the outer corner
+          // 上眼睑：粗深睫毛线，下眼睑较细，外眼角处有睫毛飞翘
           float lidTop = smoothstep(0.7, 0.82, p.y + 0.12 * outer * outer) * smoothstep(0.35, 0.6, r);
           float lash1 = iwCircle(vec2(outer, p.y) , vec2(0.86, 0.46), 0.1);
           float lash2 = iwCircle(vec2(outer, p.y) , vec2(0.95, 0.24), 0.07);
@@ -1089,8 +1089,8 @@ export function makeEyeMaterial(u) {
 }
 
 // ================================================================================================
-// TANK — glass capsule with an etched level gauge; ink fill whose surface stays level in world space
-// (onBeforeRender feeds world-up in fill space), with a bright meniscus and suspended bubbles.
+// 墨水罐 — 带蚀刻液位计的玻璃胶囊；墨水填充的表面在世界空间中保持水平
+// （onBeforeRender 在填充空间传入世界向上方向），并有明亮弯月面和悬浮气泡。
 // ================================================================================================
 let _glass = null;
 export function getGlassMaterial() {
@@ -1103,10 +1103,10 @@ export function getGlassMaterial() {
         fColor: /* glsl */`
           float iwTick = 0.0;
           {
-            // etched gauge on the back face: a scale spine with ticks every 10 % (majors every 20 %)
+            // 背面的蚀刻刻度表：带刻度的标尺主干，每 10 % 一格（每 20 % 为主刻度）
             vec3 q = vIwPos;
-            float ang = atan(q.x, -q.z);                 // 0 = straight back
-            float s = ang * 0.068;                       // metres around the glass
+            float ang = atan(q.x, -q.z);                 // 0 = 正后方
+            float s = ang * 0.068;                       // 沿镜片周向的米数
             float inStrip = step(abs(q.y), 0.0745) * step(0.0, -q.z);
             float yv = (q.y + 0.074) / 0.0148;
             float yd = abs(fract(yv + 0.5) - 0.5) * 0.0148;
@@ -1137,13 +1137,13 @@ export function getGlassMaterial() {
   return _glass;
 }
 
-/** Ink fill inside the tank (per character: emissive blink on low ink). Surface stays level in world space. */
+/** 墨水罐内的墨水填充（按角色：低墨水时自发光闪烁）。表面在世界空间中保持水平。 */
 export function makeInkFillMaterial() {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.16, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, emissive: 0x000000 });
   const U = { uUpL: { value: new THREE.Vector3(0, 1, 0) }, uSY: { value: 0.1 } };
   const _mq = new THREE.Quaternion(), _mv = new THREE.Vector3(), _ms = new THREE.Vector3();
-  // world-up expressed in the PARENT (tank) frame: the free surface stays level however the kid leans, while any
-  // slosh rotation animation applies on top of it (character.js rotates the fill mesh itself).
+  // 在父级（墨水罐）坐标系中表达的世界向上方向：无论小子如何倾斜，自由表面都保持水平，而任何
+  // 晃动旋转动画叠加在其上（character.js 旋转填充网格本身）。
   m.onBeforeRender = (renderer, scene, camera, geometry, object) => {
     const par = object.parent || object;
     par.matrixWorld.decompose(_mv, _mq, _ms);
@@ -1157,7 +1157,7 @@ export function makeInkFillMaterial() {
       vPars: 'uniform vec3 uUpL; uniform float uSY; varying vec3 vIwP; varying float vIwTop;',
       vBegin: /* glsl */`
         {
-          // shear the column so the free surface is level in world space (x/z in metres, y in fill units)
+          // 剪切柱体，使自由液面在世界空间中保持水平（x/z 以米计，y 以填充单位计）
           vec3 up = normalize(uUpL);
           float tilt = -(up.x * transformed.x + up.z * transformed.z) / max(up.y, 0.35);
           float k = clamp(transformed.y, 0.0, 1.0);
@@ -1171,14 +1171,14 @@ export function makeInkFillMaterial() {
         vec3 iwFillEmit = vec3(0.0);
         {
           float depth = 1.0 - clamp(vIwP.y, 0.0, 1.0);
-          diffuseColor.rgb *= mix(1.0, 0.72, depth);          // deeper ink reads darker
-          // suspended bubbles
+          diffuseColor.rgb *= mix(1.0, 0.72, depth);          // 墨层越深显得越暗
+          // 悬浮气泡
           vec3 bp = vec3(vIwP.x * 60.0, vIwP.y * 9.0, vIwP.z * 60.0);
           vec3 bc = floor(bp); vec3 bf = fract(bp) - 0.5;
           float rnd = iwHash(bc);
           float bub = (1.0 - smoothstep(0.12, 0.17, length(bf * vec3(1.0, 1.0, 1.0)) - 0.12 * rnd)) * step(0.82, rnd);
           diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.5 + 0.12, bub * 0.7);
-          // meniscus: bright rim where the surface meets the glass
+          // 弯月面：液面与玻璃相接处的明亮边缘
           float r = length(vIwP.xz) / 0.0615;
           float men = vIwTop * smoothstep(0.82, 1.0, r);
           iwFillEmit = diffuseColor.rgb * men * 0.35;
@@ -1193,8 +1193,8 @@ export function makeInkFillMaterial() {
 }
 
 // ================================================================================================
-// SQUID — glossy team ink + tentacle wiggle in the vertex shader. colour = (tint, wiggle, phase);
-// uv = (t along tentacle, cos(angle)) with aEx = 1 on tentacles (suckers on the inner face).
+// 鱿鱼 — 光泽的队伍墨水 + 顶点着色器中的触手摆动。colour = (色调, 摆动, 相位)；
+// uv = (沿触手的 t, cos(角度))，触手上 aEx = 1（吸盘位于内侧面）。
 // ================================================================================================
 export function makeSquidMaterial(u, ghost = false) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.05, sheen: 1, sheenRoughness: 0.4, sheenColor: new THREE.Color(1, 1, 1) });
@@ -1249,8 +1249,8 @@ export function makeSquidMaterial(u, ghost = false) {
         }
       ` + (ghost ? /* glsl */`
         {
-          // submerged: a deeper, denser shade of the ink with a bright rim — a body seen through tinted liquid, not a
-          // pale sticker lying on top of it
+          // 浸没：更深、更浓的墨水色调，带明亮边缘——透过着色液体看到的本体，而非
+          // 浮在其上的一片苍白贴纸
           float fres = pow(1.0 - abs(dot(normalize(vNormal), normalize(vViewPosition))), 3.0);
           diffuseColor.rgb = mix(uTeam * 0.5, uTeam * 0.95, fres);
           diffuseColor.a = uOpacity * mix(0.34, 0.5, fres) * (vSqPart > 0.5 ? 0.8 : 1.0);
@@ -1269,9 +1269,9 @@ export function makeSquidMaterial(u, ghost = false) {
 }
 
 // ================================================================================================
-// WEAPONS — one shared vertex-coloured physical material; aMat picks the surface class:
-// 0 satin plastic · 1 gloss paint · 2 rubber (diamond knurl) · 3 metal (brushed) · 4 lens/dark glass ·
-// 5 LED (emissive vertex colour) · 6 matte print
+// 武器 — 一个共享的顶点着色物理材质；aMat 选择表面类别：
+// 0 缎面塑料 · 1 光泽漆面 · 2 橡胶（菱形滚花）· 3 金属（拉丝）· 4 镜片/深色玻璃 ·
+// 5 LED（自发光顶点色）· 6 哑光印花
 // ================================================================================================
 let _plastic = null;
 export const WMAT = { satin: 0, gloss: 1, rubber: 2, metal: 3, lens: 4, led: 5, print: 6 };
@@ -1285,16 +1285,16 @@ export function getPlasticMaterial() {
         fPars: 'varying float vMat; varying vec3 vWPos;' + NOISE + BUMP,
         fColor: /* glsl */`
           float iwM = floor(vMat + 0.5); float iwH = 0.0; vec3 iwLed = vec3(0.0);
-          if (iwM == 2.0) {                   // rubber: diamond knurl
+          if (iwM == 2.0) {                   // 橡胶：菱形滚花
             vec3 q = vWPos * 520.0;
             float k = abs(fract((q.x + q.y + q.z) * 0.5) - 0.5) + abs(fract((q.y - q.z + q.x * 0.3) * 0.5) - 0.5);
             iwH += 0.0003 * smoothstep(0.25, 0.6, k) * iwLod(vWPos.y * 520.0, 2.0);
-          } else if (iwM == 3.0) {            // brushed metal streaks along the weapon axis
+          } else if (iwM == 3.0) {            // 沿武器轴线的拉丝金属纹
             float br = iwNoise(vec3(vWPos.x * 1800.0, vWPos.y * 1800.0, vWPos.z * 40.0));
             diffuseColor.rgb *= 0.9 + 0.2 * br;
           } else if (iwM == 5.0) {
             iwLed = diffuseColor.rgb * 2.2;
-          } else if (iwM == 0.0) {            // satin: faint moulding texture
+          } else if (iwM == 0.0) {            // 缎面：微弱的模压纹理
             iwH += 0.00004 * (iwNoise(vWPos * 1400.0) - 0.5) * iwLod(vWPos.y * 1400.0, 1.0);
           }
         `,
@@ -1316,7 +1316,7 @@ export function getPlasticMaterial() {
   return _plastic;
 }
 const _inkCache = new Map();
-/** Glossy team ink for weapon parts, cached by hex. */
+/** 武器部件的亮面队伍墨水，按十六进制缓存。 */
 export function getInkMaterial(color) {
   const hex = color.getHexString();
   if (!_inkCache.has(hex)) {

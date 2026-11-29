@@ -1,4 +1,4 @@
-// Level: turns a map layout (oriented boxes) into collision blocks, paintable faces and render geometry.
+// 关卡：将地图布局（有向盒）转换为碰撞块、可涂色面和渲染几何体。
 import * as THREE from 'three';
 import { PATTERN } from './maps.js';
 
@@ -7,7 +7,7 @@ const _v2 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 export class Level {
-  // extra: collision-only boxes from set dressing ({min,max}) — solid, un-inkable, never rendered (the prop mesh is)
+  // extra：来自场景布置的仅碰撞盒（{min,max}）—— 实心、不可涂墨、从不渲染（道具网格会渲染）
   constructor(layout, extra = []) {
     this.extra = extra;
     this.layout = layout;
@@ -20,7 +20,7 @@ export class Level {
     this._build();
   }
 
-  // ---------------------------------------------------------------- blocks
+  // ---------------------------------------------------------------- 块
   _build() {
     const L = this.layout;
     const defs = [...L.single, ...L.half, ...L.half.map(mirrorDef),
@@ -43,8 +43,8 @@ export class Level {
       tag: d.tag || null,
       mural: d.mural || null,
       noPaint: d.noPaint || null,
-      grate: !!d.grate,            // walkable for kids, squids + ink + shots pass through, never inkable
-      hidden: !!d.hidden,          // collision-only (prop colliders)
+      grate: !!d.grate,            // 小子可走，鱿鱼 + 墨水 + 射击可穿过，永不可涂墨
+      hidden: !!d.hidden,          // 仅碰撞（道具碰撞体）
       bevel: d.bevel,
       faces: [-1, -1, -1, -1, -1, -1],
       aligned: true,
@@ -53,7 +53,7 @@ export class Level {
       b.center.set((d.min[0] + d.max[0]) / 2, (d.min[1] + d.max[1]) / 2, (d.min[2] + d.max[2]) / 2);
       b.half.set((d.max[0] - d.min[0]) / 2, (d.max[1] - d.min[1]) / 2, (d.max[2] - d.min[2]) / 2);
     } else {
-      // Ramp: a thick tilted slab whose top surface runs from low → high and whose underside reaches the floor.
+      // 斜坡：一块厚实的倾斜板，其顶面从低 → 高延伸，底面到达地板。
       const L0 = new THREE.Vector3(...d.low), H0 = new THREE.Vector3(...d.high);
       const s = H0.clone().sub(L0); const len = s.length(); s.normalize();
       const flat = new THREE.Vector3(s.x, 0, s.z).normalize();
@@ -62,20 +62,20 @@ export class Level {
       if (n.y < 0) { n.negate(); side.negate(); }
       const cosT = n.y;
       const rise = H0.y - L0.y;
-      // thin: a free-spanning plank/gangway (keeps its own thickness instead of reaching down to the floor)
+      // thin：自由跨度的木板/舷梯（保持自身厚度，而不是向下延伸到地板）
       const thick = d.thin ? d.thickness : Math.max(d.thickness, rise * cosT + 0.35);
-      const ext = 0.6; // extend under the floor at the low end
+      const ext = 0.6; // 在低端地板下延伸
       const a = L0.clone().addScaledVector(s, -ext);
       const topMid = a.clone().add(H0).multiplyScalar(0.5);
       b.center.copy(topMid).addScaledVector(n, -thick / 2);
       b.half.set(d.width / 2, thick / 2, (len + ext) / 2);
       b.axes = [side, n, s];
       b.aligned = false;
-      // keep right-handed: side x n should equal s
+      // 保持右手系：side × n 应等于 s
       const chk = new THREE.Vector3().crossVectors(side, n);
       if (chk.dot(s) < 0) b.axes[0].negate();
     }
-    // AABB
+    // AABB 包围盒
     b.aabbMin.set(Infinity, Infinity, Infinity); b.aabbMax.set(-Infinity, -Infinity, -Infinity);
     for (let i = 0; i < 8; i++) {
       _v.copy(b.center)
@@ -87,7 +87,7 @@ export class Level {
     this.blocks.push(b);
   }
 
-  // 2D spatial hash over XZ for broadphase
+  // 用于宽阶段的 XZ 二维空间哈希
   _buildHash() {
     const cs = (this.hashCell = 4);
     const bx = this.bounds;
@@ -105,7 +105,7 @@ export class Level {
   _hxi(x) { return Math.max(0, Math.min(this.hw - 1, Math.floor((x - this.hx0) / this.hashCell))); }
   _hzi(z) { return Math.max(0, Math.min(this.hd - 1, Math.floor((z - this.hz0) / this.hashCell))); }
 
-  // Unique block ids whose hash cells overlap the XZ rectangle.
+  // 其哈希单元与 XZ 矩形重叠的唯一块 id。
   queryBlocks(minX, minZ, maxX, maxZ, out) {
     out.length = 0;
     const st = ++this._stamp;
@@ -138,7 +138,7 @@ export class Level {
     return false;
   }
 
-  // ---------------------------------------------------------------- faces
+  // ---------------------------------------------------------------- 面
   _buildFaces(b) {
     if (b.hidden) return;
     const ax = b.axes, h = [b.half.x, b.half.y, b.half.z];
@@ -146,14 +146,14 @@ export class Level {
       for (const sign of [1, -1]) {
         const n = ax[k].clone().multiplyScalar(sign);
         if (n.y < -0.5) {
-          // underside: only keep if it floats well above the floor (overhangs)
+          // 底面：仅当其悬在地板上方足够高时才保留（悬挑）
           const lowest = b.center.y - h[1];
           if (lowest < 0.5) continue;
         }
         const others = [0, 1, 2].filter((i) => i !== k);
         let ui, vi;
         if (Math.abs(n.y) < 0.5) {
-          // wall: v = the in-plane axis most aligned with world up
+          // 墙面：v = 最与世界向上对齐的面内轴
           vi = Math.abs(ax[others[0]].y) > Math.abs(ax[others[1]].y) ? others[0] : others[1];
           ui = others[0] === vi ? others[1] : others[0];
         } else {
@@ -187,7 +187,7 @@ export class Level {
     }
   }
 
-  // A face is hidden when every sample point just outside it lies inside another solid block.
+  // 当一个面的所有外侧采样点都位于另一个实体块内时，该面即被隐藏。
   _faceHidden(f) {
     const nu = Math.max(2, Math.ceil(f.su / 1.25)), nv = Math.max(2, Math.ceil(f.sv / 1.25));
     for (let j = 0; j <= nv; j++) {
@@ -201,8 +201,8 @@ export class Level {
     return true;
   }
 
-  // ---------------------------------------------------------------- baked-lighting atlas
-  // Deterministic shelf layout of every rendered face at a fixed density, independent of the paint atlas/quality.
+  // ---------------------------------------------------------------- 烘焙光照图集
+  // 每个渲染面以固定密度进行的确定性货架布局，与涂地图集/质量无关。
   layoutLightmap(ppm = 5, size = 1024, pad = 2) {
     const faces = this.faces.filter((f) => !this.blocks[f.block].grate);
     const rects = faces.map((f) => ({ f, w: Math.ceil(f.su * ppm) + pad * 2, h: Math.ceil(f.sv * ppm) + pad * 2 }));
@@ -215,18 +215,18 @@ export class Level {
     }
     this.lightSize = size;
     this.lightUsed = y + rowH;
-    // checksum so a stale bake is never applied to a changed layout
+    // 校验和，确保过期的烘焙绝不会应用到已更改的布局
     let h = 2166136261;
     for (const f of this.faces) for (const v of [f.origin.x, f.origin.y, f.origin.z, f.su, f.sv]) { h ^= Math.round(v * 100); h = Math.imul(h, 16777619) >>> 0; }
     this.layoutHash = (h >>> 0).toString(16);
     return this.lightUsed <= size;
   }
 
-  // ---------------------------------------------------------------- render geometry
-  // Every block renders as a rounded box: exposed edges get a real bevel (quarter-round strips + octant corners),
-  // edges flush against other geometry stay sharp so floors never show grooves. Bevel vertices map into their face's
-  // paint atlas (the 8-texel padding holds extrapolated ink), so ink wraps smoothly over the rounded edges.
-  // Requires faces to have been laid out in the paint atlas (face.atlas = {x, y, ppm, pad}) — non-paintable faces render too.
+  // ---------------------------------------------------------------- 渲染几何体
+  // 每个块渲染为圆角盒：外露边缘得到真正的倒角（四分之一圆条带 + 八分之一角），
+  // 与其他几何体齐平的边缘保持锐利，因此地面绝不出现沟槽。倒角顶点映射到其面的
+  // 涂地图集（8 texel 的内边距保存外推的墨水），使墨水平滑地包裹过圆角边缘。
+  // 要求面已在涂地图集中布局（face.atlas = {x, y, ppm, pad}）—— 不可涂色的面也会渲染。
   buildGeometry(atlasSize, filter = (b) => !b.grate) {
     const B = { pos: [], nor: [], col: [], puv: [], luv: [], fuv: [], fdat: [], fflag: [], ftan: [], idx: [] };
     const LS = this.lightSize || 1;
@@ -250,7 +250,7 @@ export class Level {
       B.ftan.push(f.u.x, f.u.y, f.u.z);
       return i;
     }
-    // triangle with winding chosen so it faces along `n`
+    // 绕序经过选择、使其沿 `n` 朝向的三角形
     const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
     function tri(i0, i1, i2, n) {
       const pp = B.pos;
@@ -263,9 +263,9 @@ export class Level {
       if ((!b.solid && !b.render) || !filter(b)) continue;
       const ax = b.axes, h = [b.half.x, b.half.y, b.half.z];
       const minH = Math.min(h[0], h[1], h[2]);
-      // bevel scales with the block: chunky rounded edges on big structures, finer on crates/ramps/rails
+      // 倒角随块缩放：大结构上粗壮的圆角，板条箱/斜坡/栏杆上更精细
       const bev = Math.min(b.bevel ?? Math.max(0.04, Math.min(0.13, minH * 0.14)), minH * 0.45);
-      // exposed-edge test (both faces rendered and nothing solid hugging the edge)
+      // 外露边缘测试（两侧面都渲染，且没有实体贴住该边缘）
       const edgeCache = new Map();
       const bevelled = (k1, s1, k2, s2) => {
         if (bev < 0.01) return false;
@@ -283,7 +283,7 @@ export class Level {
         edgeCache.set(key, ok);
         return ok;
       };
-      // --- faces (inset where the edge is bevelled)
+      // --- 面（在边缘倒角处内缩）
       for (let k = 0; k < 3; k++) for (const s of [1, -1]) {
         const fid = faceOf(b, k, s);
         if (fid < 0) continue;
@@ -300,8 +300,8 @@ export class Level {
         tri(v0, v1, v2, f.n); tri(v0, v2, v3, f.n);
       }
       if (bev < 0.01) continue;
-      // --- edge strips
-      const SEG = 2; // per half (4 segments per quarter-round)
+      // --- 边缘条带
+      const SEG = 2; // 每半（四分之一圆 4 段）
       for (let k1 = 0; k1 < 3; k1++) for (let k2 = k1 + 1; k2 < 3; k2++) for (const s1 of [1, -1]) for (const s2 of [1, -1]) {
         if (!bevelled(k1, s1, k2, s2)) continue;
         const k3 = 3 - k1 - k2;
@@ -326,14 +326,14 @@ export class Level {
           }
         }
       }
-      // --- rounded corners (octant patches) where all three edges are bevelled
+      // --- 三条边都倒角处的圆角（八分之一补片）
       const NC = 3;
       for (const s0 of [1, -1]) for (const s1 of [1, -1]) for (const s2 of [1, -1]) {
         const sg = [s0, s1, s2];
         if (!(bevelled(0, s0, 1, s1) && bevelled(0, s0, 2, s2) && bevelled(1, s1, 2, s2))) continue;
         const n0 = ax[0].clone().multiplyScalar(s0), n1 = ax[1].clone().multiplyScalar(s1), n2 = ax[2].clone().multiplyScalar(s2);
         const c = E.copy(b.center).addScaledVector(n0, h[0] - bev).addScaledVector(n1, h[1] - bev).addScaledVector(n2, h[2] - bev).clone();
-        // map the whole patch to the most "up" face (usually the top) so its ink matches what you see from above
+        // 将整个补片映射到最“朝上”的面（通常是顶面），使其墨水与从上方看到的一致
         let best = 0, bd = -2;
         [n0, n1, n2].forEach((nn, a) => { if (nn.y > bd) { bd = nn.y; best = a; } });
         const f = this.faces[faceOf(b, best, sg[best])];
@@ -366,18 +366,18 @@ export class Level {
     return g;
   }
 
-  // Highest walkable surface under (x,z) below yMax (used by nav + spawns). Returns y or -Infinity.
+  // (x,z) 下方、yMax 以下的最高可行走表面（供导航 + 出生点使用）。返回 y 或 -Infinity。
   groundHeight(x, z, yMax = 50) {
     let best = -Infinity;
     const ids = this.queryBlocks(x - 0.01, z - 0.01, x + 0.01, z + 0.01, this._qtmp2 || (this._qtmp2 = []));
     for (const id of ids) {
       const b = this.blocks[id];
       if (!b.solid) continue;
-      // intersect vertical line with the block's top face plane
+      // 将垂直线与块的顶面平面求交
       const n = b.axes[1];
       if (n.y < 0.5) continue;
       const top = _v.copy(b.center).addScaledVector(n, b.half.y);
-      // plane: n·(p - top) = 0 → y = top.y - (n.x (x-top.x) + n.z (z-top.z)) / n.y
+      // 平面：n·(p - top) = 0 → y = top.y - (n.x (x-top.x) + n.z (z-top.z)) / n.y
       const y = top.y - (n.x * (x - top.x) + n.z * (z - top.z)) / n.y;
       _v2.set(x, y - 0.01, z);
       if (y <= yMax && y > best && this.pointInBlock(b, _v2, 0.001)) best = y;

@@ -1,10 +1,10 @@
-# Build a deterministic filmstrip: python3 tools/film.py <spec.json> <out.png> [url]
+# 构建确定性的胶片条：python3 tools/film.py <spec.json> <out.png> [url]
 # spec: {"setup": "js", "frames": [{"do": "js before stepping", "step": ms, "label": "run 1"} ...], "crop": [x0,y0,x1,y1], "cols": 4}
 import json, sys, subprocess, os
 from PIL import Image, ImageDraw
 spec = json.load(open(sys.argv[1])); out = sys.argv[2]
 url = sys.argv[3] if len(sys.argv) > 3 else 'http://localhost:8490/?autostart=120'
-tmp = f'/private/tmp/inkwave-film/run-{os.getpid()}'; os.makedirs(tmp, exist_ok=True)   # per-run temp dir: parallel runs never share frames
+tmp = f'/private/tmp/inkwave-film/run-{os.getpid()}'; os.makedirs(tmp, exist_ok=True)   # 每次运行的临时目录：并行运行从不共享帧
 steps = [{"until": "window.__inkwave && __inkwave.match && __inkwave.match.state==='playing' && __inkwave.match.local"},
          {"eval": "__inkwave.debug.freeze(); {" + spec.get('setup', '') + "}; 1"}]
 for i, f in enumerate(spec['frames']):

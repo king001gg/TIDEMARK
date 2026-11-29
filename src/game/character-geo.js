@@ -1,12 +1,12 @@
-// INKWAVE — squidkid geometry: rig definition, procedural primitives and the shared (cached) meshes.
-// Everything is authored in "kid space" (feet at y=0, facing +Z, character's right = -X) in the rest pose.
-// Rest orientation of every bone is identity, so kid-space == bone-space up to a translation.
-// Budget: the whole visible character (kid + held weapon) stays under 40k triangles; kid form ≈ 8–10 draw calls.
+// TIDEMARK — 鱿鱼崽几何体：骨骼定义、程序化图元与共享（缓存）网格。
+// 所有内容都在“小孩空间”中制作（静止姿势下：脚在 y=0，朝向 +Z，角色右侧 = -X）。
+// 每根骨骼的静止朝向都是单位朝向，因此小孩空间 == 骨骼空间（相差一次平移）。
+// 预算：整个可见角色（小孩 + 手持武器）保持在 4 万三角形以内；小孩形态约 8–10 次绘制调用。
 //
-// Material contracts (see character-mats.js):
-//   skin  : aEx = sub-material (0 skin · 1 nail · 2 inner ear), aHead = unit head direction for face decals
-//   cloth : aEx = colour source (CS), aCloth = (part id, material class, param), uv = part coordinates
-//   hair  : aTint + colour = strand data | cap flag | gear accessory (see makeHairMaterial)
+// 材质约定（见 character-mats.js）：
+//   skin  ：aEx = 子材质（0 皮肤 · 1 指甲 · 2 内耳），aHead = 面部贴花所用的单位头部方向
+//   cloth ：aEx = 颜色来源（CS），aCloth = （部件 id、材质类别、参数），uv = 部件坐标
+//   hair  ：aTint + colour = 发丝数据 | 发帽标志 | 装备配件（见 makeHairMaterial）
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { CS, MC, PART } from './character-mats.js';
@@ -20,12 +20,12 @@ const gauss = (x, s) => Math.exp(-((x / s) ** 2));
 const TAU = Math.PI * 2;
 
 // ------------------------------------------------------------------------------------------------
-// Rig
+// 骨骼
 // ------------------------------------------------------------------------------------------------
 export const HAIR_MAX = 8;
 export const HAIR_SEGS = 3;
 
-// name, parent, rest position (kid space). Right side = -X.
+// 名称、父级、静止位置（小孩空间）。右侧 = -X。
 const BODY_BONES = [
   ['hips', null, [0, 0.64, 0]],
   ['spine', 'hips', [0, 0.745, -0.004]],
@@ -56,24 +56,24 @@ const BODY_BONES = [
 const REST_BODY = {};
 for (const [n, , p] of BODY_BONES) REST_BODY[n] = new V3(...p);
 
-// ---- hand design (canonical LEFT hand, wrist-relative; palm faces -X, thumb +Z, fingers -Y) ----
-// The fingers wrap a Ø ≈ 3.2 cm handle whose axis runs along hand Z through GRIP_HOLE (the weapon grip point).
+// ---- 手部设计（规范左手，相对手腕；掌心朝 -X，拇指 +Z，手指 -Y）----
+// 手指环绕一根直径约 3.2 cm 的握柄，其轴线沿手部 Z 轴穿过 GRIP_HOLE（武器握持点）。
 export const HAND = {
-  hole: new V3(-0.0255, -0.0525, 0.0), // grip-hole axis point, LEFT hand (mirror X for the right hand)
-  holeR: 0.014,                        // handle radius the fist is shaped around (Ø 2.8 cm)
-  palmX: -0.0112,                      // palm (inner) surface
+  hole: new V3(-0.0255, -0.0525, 0.0), // 握孔轴点，左手（右手沿 X 镜像）
+  holeR: 0.014,                        // 拳头塑形所围绕的握柄半径（直径 2.8 cm）
+  palmX: -0.0112,                      // 掌心（内侧）表面
 };
 const FINGERS = [
-  // name, MCP [x,y,z], radius, [proximal, middle, distal] lengths
+  // 名称、MCP [x,y,z]、半径、[近节、中节、远节] 长度
   ['index', [0.0005, -0.0585, 0.0183], 0.0077, [0.0215, 0.0135, 0.0122]],
   ['middle', [0.0, -0.0605, 0.0058], 0.0081, [0.0235, 0.0145, 0.013]],
   ['ring', [0.0, -0.0592, -0.0063], 0.0076, [0.022, 0.0138, 0.0122]],
   ['pinky', [0.0012, -0.0558, -0.0178], 0.0066, [0.0178, 0.011, 0.0106]],
 ];
-/** Finger joint chain (canonical left hand, wrist-relative) wrapping the grip circle. */
+/** 手指关节链（规范左手，相对手腕），环绕握持圆。 */
 function fingerChain(mcp, r, lens) {
   const H = HAND.hole, rho = HAND.holeR + r * 0.98;
-  // work in (a = -x, y) — the palm-direction plane; wrap counter-clockwise (under the handle, up the far side)
+  // 在 (a = -x, y) 平面中计算——即掌心方向平面；逆时针环绕（从握柄下方绕上远端侧面）
   const ca = -H.x, cy = H.y;
   const M = { a: -mcp[0], y: mcp[1] };
   const dM = Math.hypot(M.a - ca, M.y - cy);
@@ -84,13 +84,13 @@ function fingerChain(mcp, r, lens) {
   const at = (phi) => new V3(-(ca + rho * Math.cos(phi)), cy + rho * Math.sin(phi), mcp[2]);
   pts.push(at(ph));
   for (let k = 1; k < 3; k++) { ph += 2 * Math.asin(clamp(lens[k] / (2 * rho), -1, 1)); pts.push(at(ph)); }
-  return pts; // [MCP, PIP, DIP, tip]
+  return pts; // [MCP、PIP、DIP、指尖]
 }
 const THUMB = [[-0.0058, -0.0142, 0.0148], [-0.0158, -0.0272, 0.0252], [-0.0282, -0.0322, 0.0272], [-0.0372, -0.0438, 0.0238]];
 const THUMB_R = [0.0106, 0.0089, 0.0083];
 
-// extra bones (appended after the hair bones so existing indices never move)
-/** Finger bone name: hand{L|R}_{thumb|index|middle|ring|pinky}{1|2} (1 = knuckle, 2 = middle joint). */
+// 额外骨骼（追加在头发骨骼之后，使既有索引永不移位）
+/** 手指骨骼名称：hand{L|R}_{thumb|index|middle|ring|pinky}{1|2}（1 = 指根关节，2 = 中间关节）。 */
 export const fb = (s, finger, k) => `hand${s}_${finger}${k}`;
 const EXTRA_BONES = [];
 for (const [s, sx] of [['L', 1], ['R', -1]]) {
@@ -118,16 +118,16 @@ for (const [n, p] of BODY_BONES) BONE_PARENT[n] = p;
 for (let s = 0; s < HAIR_MAX; s++) for (let k = 0; k < HAIR_SEGS; k++) BONE_PARENT[`hair${s}_${k}`] = k === 0 ? 'head' : `hair${s}_${k - 1}`;
 for (const [n, p] of EXTRA_BONES) BONE_PARENT[n] = p;
 for (const [n, , p] of EXTRA_BONES) if (p) REST_BODY[n] = p.clone();
-/** Names of the bones beyond the core skeleton (see docs/RIG.md → Added bones). */
+/** 核心骨架之外的骨骼名称（见 docs/RIG.md → Added bones）。 */
 export const ADDED_BONES = EXTRA_BONES.map((b) => b[0]);
 
 // ------------------------------------------------------------------------------------------------
-// Head surface (analytic, so face decals and hair hug it exactly)
+// 头部表面（解析式，使面部贴花与头发精确贴合）
 // ------------------------------------------------------------------------------------------------
 export const HEAD_C = new V3(0, 1.214, 0.012);
 const HR = { x: 0.178, y: 0.176, z: 0.165 };
 
-/** Sculpted head: unit direction (dx,dy,dz) → surface point relative to HEAD_C. */
+/** 雕塑头部：单位方向 (dx,dy,dz) → 相对 HEAD_C 的表面点。 */
 function headShape(dx, dy, dz, out) {
   let x = dx * HR.x, y = dy * HR.y, z = dz * HR.z;
   if (dy < 0) {
@@ -136,25 +136,25 @@ function headShape(dx, dy, dz, out) {
     if (dz > 0) z *= 1 - 0.04 * k;
     y *= 1 - 0.03 * k;
   }
-  if (dz < 0) z *= 1 + 0.06 * -dz * (1 - Math.abs(dy));       // fuller back of the skull
-  if (dy > 0) y *= 1 - 0.045 * dy * dy;                        // slightly flattened crown
+  if (dz < 0) z *= 1 + 0.06 * -dz * (1 - Math.abs(dy));       // 更饱满的后脑
+  if (dy > 0) y *= 1 - 0.045 * dy * dy;                        // 略微扁平的头顶
   const az = Math.atan2(dx, dz), el = Math.asin(clamp(dy, -1, 1));
   const aa = Math.abs(az);
   let off = 0;
-  off += 0.0088 * Math.exp(-(((aa - 0.6) / 0.36) ** 2) - (((el + 0.31) / 0.22) ** 2));   // cheeks
-  off += 0.0058 * Math.exp(-((az / 0.24) ** 2) - (((el + 0.84) / 0.15) ** 2));           // chin
-  off += 0.0056 * Math.exp(-((az / 0.058) ** 2) - (((el + 0.128) / 0.064) ** 2));        // nose
-  off += 0.0012 * Math.exp(-((az / 0.1) ** 2) - (((el + 0.06) / 0.07) ** 2));            // nose bridge
-  off -= 0.0032 * Math.exp(-((az / 0.55) ** 2) - (((el - 0.14) / 0.2) ** 2));            // mask plane
-  off -= 0.0034 * Math.exp(-(((aa - 1.15) / 0.25) ** 2) - (((el - 0.25) / 0.2) ** 2));   // temples
-  off += 0.0018 * Math.exp(-((az / 0.5) ** 2) - (((el - 0.4) / 0.1) ** 2));              // soft brow
-  off -= 0.0025 * Math.exp(-((az / 0.16) ** 2) - (((el + 0.6) / 0.06) ** 2));            // under-lip dip
+  off += 0.0088 * Math.exp(-(((aa - 0.6) / 0.36) ** 2) - (((el + 0.31) / 0.22) ** 2));   // 面颊
+  off += 0.0058 * Math.exp(-((az / 0.24) ** 2) - (((el + 0.84) / 0.15) ** 2));           // 下巴
+  off += 0.0056 * Math.exp(-((az / 0.058) ** 2) - (((el + 0.128) / 0.064) ** 2));        // 鼻子
+  off += 0.0012 * Math.exp(-((az / 0.1) ** 2) - (((el + 0.06) / 0.07) ** 2));            // 鼻梁
+  off -= 0.0032 * Math.exp(-((az / 0.55) ** 2) - (((el - 0.14) / 0.2) ** 2));            // 面罩平面
+  off -= 0.0034 * Math.exp(-(((aa - 1.15) / 0.25) ** 2) - (((el - 0.25) / 0.2) ** 2));   // 太阳穴
+  off += 0.0018 * Math.exp(-((az / 0.5) ** 2) - (((el - 0.4) / 0.1) ** 2));              // 柔和眉弓
+  off -= 0.0025 * Math.exp(-((az / 0.16) ** 2) - (((el + 0.6) / 0.06) ** 2));            // 下唇凹陷
   const r = Math.hypot(x, y, z);
   return out.set(x, y, z).multiplyScalar((r + off) / r);
 }
 const _hd = new V3(), _h0 = new V3(), _h1 = new V3(), _h2 = new V3(), _ha = new V3(), _hb = new V3();
 function dirAE(az, el, out) { const c = Math.cos(el); return out.set(Math.sin(az) * c, Math.sin(el), Math.cos(az) * c); }
-/** Point on the head surface (kid space) at azimuth/elevation (az=0 front, +az toward +X/left), offset along the normal. */
+/** 头部表面（小孩空间）上按方位角/仰角取得的点（az=0 为正面，+az 朝向 +X/左），沿法线偏移。 */
 export function headSurf(az, el, off, out, nOut) {
   dirAE(az, el, _hd); headShape(_hd.x, _hd.y, _hd.z, _h0);
   const e = clamp(el, -1.555, 1.555);
@@ -168,14 +168,14 @@ export function headSurf(az, el, off, out, nOut) {
   return out.copy(_h0).addScaledVector(_hb, off).add(HEAD_C);
 }
 
-// Scalp (hair cap): hairline elevation as a function of azimuth.
+// 头皮（发帽）：发际线仰角作为方位角的函数。
 function hairline(az) {
   const a = Math.abs(az) / Math.PI;
   let h = lerp(0.58, 0.3, sstep(0.1, 0.42, a));
   h = lerp(h, -0.8, sstep(0.5, 0.96, a));
   return h;
 }
-/** Hair-cap thickness above the skin at (az, el) (full volume; the rolled lip is added by the cap builder). */
+/** 在 (az, el) 处高于皮肤的发帽厚度（完整体积；卷边由发帽构建器添加）。 */
 export function capOffset(az, el) {
   const back = Math.max(0, -Math.cos(az));
   return 0.0075 + 0.003 * sstep(0.45, 1.0, el) + 0.0135 * back * sstep(-0.7, 0.4, el) + 0.0025 * sstep(0.8, 1.4, el);
@@ -186,7 +186,7 @@ export const MOUTH = { el: -0.45, halfAz: 0.11 };
 export const BROW = { az0: 0.19, az1: 0.54, el: 0.455 };
 const EAR = { az: 1.5, el: -0.035 };
 
-// face bone rest positions (derived from the head surface; see docs/RIG.md)
+// 面部骨骼静止位置（由头部表面推导；见 docs/RIG.md）
 headSurf(EYE.az, EYE.el, 0.0022, REST_BODY.eyeL);
 headSurf(-EYE.az, EYE.el, 0.0022, REST_BODY.eyeR);
 headSurf((BROW.az0 + BROW.az1) / 2, BROW.el + 0.03, 0.002, REST_BODY.browL);
@@ -200,7 +200,7 @@ REST_BODY.earL = headSurf(EAR.az, EAR.el, -0.006, new V3());
 REST_BODY.earR = headSurf(-EAR.az, EAR.el, -0.006, new V3());
 
 // ------------------------------------------------------------------------------------------------
-// Primitive helpers
+// 图元辅助函数
 // ------------------------------------------------------------------------------------------------
 function finalize(geo) {
   geo.deleteAttribute('uv');
@@ -211,7 +211,7 @@ function finalize(geo) {
 }
 function flipWinding(g) { const ix = g.index.array; for (let q = 0; q < ix.length; q += 3) { const t = ix[q + 1]; ix[q + 1] = ix[q + 2]; ix[q + 2] = t; } g.computeVertexNormals(); }
 function signedPow(v, e) { return Math.sign(v) * Math.pow(Math.abs(v), e); }
-/** Mirror a geometry across X (fixes winding + normals). Keeps custom attributes. */
+/** 沿 X 轴镜像几何体（修正绕序与法线）。保留自定义属性。 */
 function mirrorX(g) {
   g.scale(-1, 1, 1);
   const ix = g.index.array; for (let q = 0; q < ix.length; q += 3) { const t = ix[q + 1]; ix[q + 1] = ix[q + 2]; ix[q + 2] = t; }
@@ -219,7 +219,7 @@ function mirrorX(g) {
   return g;
 }
 
-/** Super-ellipsoid (chunky rounded box/pill). e1: vertical squareness, e2: horizontal squareness (<1 boxier). */
+/** 超椭球（厚实的圆角盒/胶囊）。e1：纵向方度，e2：横向方度（<1 更接近盒子）。 */
 export function superEllipsoid(rx, ry, rz, e1 = 1, e2 = 1, ws = 18, hs = 12, deform = null) {
   const g = finalize(new THREE.SphereGeometry(1, ws, hs));
   const p = g.attributes.position; const v = new V3();
@@ -235,7 +235,7 @@ export function superEllipsoid(rx, ry, rz, e1 = 1, e2 = 1, ws = 18, hs = 12, def
   return g;
 }
 
-/** Lathe around +Y from [r, y] profile, optional per-vertex deform(v). */
+/** 绕 +Y 轴旋转 [r, y] 轮廓，可选逐顶点 deform(v)。 */
 export function lathe(profile, seg = 24, deform = null) {
   const pts = profile.map(([r, y]) => new THREE.Vector2(Math.max(r, 0), y));
   const g = finalize(new THREE.LatheGeometry(pts, seg));
@@ -252,13 +252,13 @@ export function lathe(profile, seg = 24, deform = null) {
   return g;
 }
 
-/** Smooth a sparse [r,y] profile with a Catmull-Rom so lathes have no visible kinks. */
+/** 用 Catmull-Rom 平滑稀疏的 [r,y] 轮廓，使旋转体不出现可见折痕。 */
 export function smoothProfile(ctrl, n = 20) {
   const c = new THREE.SplineCurve(ctrl.map(([r, y]) => new THREE.Vector2(r, y)));
   return c.getSpacedPoints(n).map((p) => [p.x, p.y]);
 }
 
-/** Orient a geometry built along -Y (hanging) so it points along `dir`, then place at `at`. */
+/** 将沿 -Y（下垂）构建的几何体定向为指向 `dir`，然后放置到 `at`。 */
 export function alongAxis(geo, at, dir) {
   const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, -1, 0), dir.clone().normalize());
   geo.applyQuaternion(q); geo.translate(at.x, at.y, at.z);
@@ -266,9 +266,9 @@ export function alongAxis(geo, at, dir) {
 }
 
 /**
- * Sweep a variable-radius, optionally flattened tube along a Catmull-Rom curve with rounded end caps.
- * Returns { geo, t, cs, sn, sample(t), curve } — t = per-vertex curve param, cs/sn = cos/sin of the ring angle.
- * opts.section(c, s, t) → [c', s'] reshapes the unit cross-section (e.g. a keel).
+ * 沿 Catmull-Rom 曲线扫掠可变半径、可选压扁的管体，带圆角端盖。
+ * 返回 { geo, t, cs, sn, sample(t), curve } — t = 逐顶点曲线参数，cs/sn = 环角的 cos/sin。
+ * opts.section(c, s, t) → [c', s'] 重塑单位横截面（例如龙骨）。
  */
 export function sweep(points, opts = {}) {
   const seg = opts.seg ?? 16, radial = opts.radial ?? 10;
@@ -280,8 +280,8 @@ export function sweep(points, opts = {}) {
   const frames = curve.computeFrenetFrames(seg, false);
   const pos = [], tt = [], cs = [], sn = [], idx = [];
   const P = new V3(), o = new V3(), b = new V3(), T = new V3(), tmp = new V3();
-  // opts.transport: carry the cross-section frame along the curve (no flips where the outward hint turns parallel
-  // to the tangent, e.g. curled tentacle tips), gently biased back toward the outward hint where it is well defined.
+  // opts.transport：沿曲线携带横截面标架（向外提示与切线平行时不会翻转，
+  // 例如卷曲的触手尖端），在向外提示定义良好处轻轻偏回。
   let oFrames = null;
   if (opts.transport && opts.outward) {
     oFrames = []; const prev = new V3(), hint = new V3(), Pt = new V3();
@@ -293,7 +293,7 @@ export function sweep(points, opts = {}) {
       if (i === 0 || hl < 1e-6) oi = hl > 1e-6 ? hint.clone().normalize() : frames.normals[i].clone();
       else {
         oi = prev.clone().addScaledVector(Ti, -prev.dot(Ti)).normalize();
-        const w = 0.22 * hl * hl;                               // hint weight fades where it becomes unreliable
+        const w = 0.22 * hl * hl;                               // 提示权重在不可靠处淡出
         oi.lerp(hint.multiplyScalar(1 / hl), w).normalize();
       }
       prev.copy(oi); oFrames.push(oi);
@@ -351,7 +351,7 @@ export function sweep(points, opts = {}) {
   return { geo, t: new Float32Array(tt), cs: new Float32Array(cs), sn: new Float32Array(sn), sample, curve };
 }
 
-/** Grid over (u,v) in [0,1]^2 → fn(u, v, outPos); indexed, merged, smooth normals. */
+/** (u,v) ∈ [0,1]^2 上的网格 → fn(u, v, outPos)；带索引、合并、平滑法线。 */
 function surfaceGrid(nu, nv, fn) {
   const pos = [], idx = []; const p = new V3();
   for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { fn(i / nu, j / nv, p); pos.push(p.x, p.y, p.z); }
@@ -363,10 +363,10 @@ function surfaceGrid(nu, nv, fn) {
 }
 
 /**
- * Structured grid with explicit rows: rows[j] = array of V3 (all rows the same length nu).
- * wrapU closes the ring (seam normals averaged, seam column duplicated so uv stays continuous).
- * uv(i, j) → [u, v] (defaults to i/nu, j/(rows-1)). outward: V3 hint point (normals face away from it) or fn.
- * skip(i, j) → true drops quad (i,j). poles: { start: V3?, end: V3? } fans the first/last row to a point.
+ * 具有显式行的结构化网格：rows[j] = V3 数组（所有行长度均为 nu）。
+ * wrapU 闭合环（接缝法线取平均，接缝列复制以保持 uv 连续）。
+ * uv(i, j) → [u, v]（默认 i/nu、j/(rows-1)）。outward：V3 提示点（法线背离它）或 fn。
+ * skip(i, j) → true 丢弃四边形 (i,j)。poles: { start: V3?, end: V3? } 将首行/末行扇形收拢到一点。
  */
 function gridGeo(rows, opt = {}) {
   const nv = rows.length - 1, nu = rows[0].length;
@@ -374,7 +374,7 @@ function gridGeo(rows, opt = {}) {
   const qu = wrap ? nu : nu - 1;
   const uvFn = opt.uv || ((i, j) => [i / (wrap ? nu : nu - 1), j / nv]);
   const skip = opt.skip || null;
-  // topology on the unduplicated grid (for normals)
+  // 未复制网格上的拓扑（用于法线）
   const P = []; for (const r of rows) for (const p of r) P.push(p);
   const quads = [];
   for (let j = 0; j < nv; j++) for (let i = 0; i < qu; i++) { if (skip && skip(i, j)) continue; quads.push([i, j]); }
@@ -386,7 +386,7 @@ function gridGeo(rows, opt = {}) {
   const poleS = opt.poles?.start, poleE = opt.poles?.end;
   if (poleS) { const ps = P.length; P.push(poleS); N.push(new V3()); for (let i = 0; i < qu; i++) addTri(ps, vid(i + 1, 0), vid(i, 0)); }
   if (poleE) { const pe = P.length; P.push(poleE); N.push(new V3()); for (let i = 0; i < qu; i++) addTri(vid(i, nv), vid(i + 1, nv), pe); }
-  // orientation: flip if normals point toward the hint
+  // 朝向：若法线指向提示点则翻转
   let flip = !!opt.flip;
   if (opt.outward) {
     let acc = 0; const c = new V3();
@@ -394,7 +394,7 @@ function gridGeo(rows, opt = {}) {
     flip = acc < 0;
   }
   for (const n of N) { if (flip) n.negate(); n.normalize(); }
-  // output (duplicate the seam column when wrapping)
+  // 输出（环绕时复制接缝列）
   const oc = wrap ? nu + 1 : nu;
   const pos = [], nrm = [], uv = [], idx = [];
   for (let j = 0; j <= nv; j++) for (let i = 0; i < oc; i++) { const k = vid(i, j); pos.push(P[k].x, P[k].y, P[k].z); nrm.push(N[k].x, N[k].y, N[k].z); uv.push(...uvFn(i, j)); }
@@ -413,7 +413,7 @@ function gridGeo(rows, opt = {}) {
   return g;
 }
 
-/** Samples on [lo, hi] distributed with density rho(x) (n+1 values, ends included). */
+/** 在 [lo, hi] 上按密度 rho(x) 分布的采样（n+1 个值，含两端）。 */
 function densitySamples(n, lo, hi, rho, steps = 3000) {
   const cum = new Float64Array(steps + 1); const h = (hi - lo) / steps;
   for (let i = 0; i < steps; i++) cum[i + 1] = cum[i] + rho(lo + (i + 0.5) * h) * h;
@@ -427,7 +427,7 @@ function densitySamples(n, lo, hi, rho, steps = 3000) {
   return out;
 }
 
-/** Elliptical dome patch on a polar grid: fn(u, v in [-1,1], r, outPos). Keeps uv = (u, v). */
+/** 极坐标网格上的椭圆穹顶面片：fn(u, v ∈ [-1,1], r, outPos)。保持 uv = (u, v)。 */
 function polarPatch(rings, segs, fn) {
   const pos = [], uv = [], idx = []; const p = new V3();
   fn(0, 0, 0, p); pos.push(p.x, p.y, p.z); uv.push(0, 0);
@@ -444,12 +444,12 @@ function polarPatch(rings, segs, fn) {
   return g;
 }
 function torus(R, r, rs, ts, arc = Math.PI * 2) { return finalize(new THREE.TorusGeometry(R, r, rs, ts, arc)); }
-/** Superellipse ring point: theta 0 = +Z (front), pi/2 = +X. */
+/** 超椭圆环上的点：theta 0 = +Z（正面），pi/2 = +X。 */
 function seRing(th, a, b, n, out, cx = 0, cz = 0) {
   const s = Math.sin(th), c = Math.cos(th);
   return out.set(cx + a * signedPow(s, 2 / n), 0, cz + b * signedPow(c, 2 / n));
 }
-/** Catmull-Rom interpolation of a keyed table: keys = [x0..], vals = [v0..] (non-uniform keys, clamped). */
+/** 关键表上的 Catmull-Rom 插值：keys = [x0..]，vals = [v0..]（非均匀关键点，已钳制）。 */
 function interpTable(keys, vals, x) {
   const n = keys.length;
   if (x <= keys[0]) return vals[0];
@@ -462,7 +462,7 @@ function interpTable(keys, vals, x) {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Builder: concatenates parts with skin weights + per-vertex extras into one skinned geometry.
+// 构建器：将带蒙皮权重 + 逐顶点附加数据的部件拼接成一个蒙皮几何体。
 // ------------------------------------------------------------------------------------------------
 const _c = new THREE.Color();
 class Builder {
@@ -485,7 +485,7 @@ class Builder {
       this.ex.push(typeof o.ex === 'function' ? o.ex(p, i) : (o.ex ?? 0));
       if (fixedV3) this.v3.push(fixedV3[0], fixedV3[1], fixedV3[2]); else if (o.v3) this.v3.push(...o.v3(p, i)); else this.v3.push(0, 0, 0);
       if (!o.weights) { this.si.push(boneIdx, 0, 0, 0); this.sw.push(1, 0, 0, 0); continue; }
-      // top-4 influences without per-vertex filter/sort allocations
+      // 取前 4 个影响，避免逐顶点的过滤/排序分配
       const w = o.weights(p, i);
       let n = 0;
       for (let e = 0; e < w.length; e++) {
@@ -519,11 +519,11 @@ class Builder {
   }
 }
 
-/** Legacy slot names (colour sources) kept for compatibility. */
+/** 旧版槽位名称（颜色来源），为兼容性保留。 */
 export const SLOT = { plain: CS.white, team: CS.team, shirt: CS.shirt, shorts: CS.shorts, shoe: CS.shoe, sock: CS.sock, sole: CS.sole, strap: CS.strap };
 
 // ------------------------------------------------------------------------------------------------
-// Kid: skin (head, ears, neck, arms, hands, legs)
+// 小孩：皮肤（头、耳、颈、手臂、手、腿）
 // ------------------------------------------------------------------------------------------------
 const R = REST_BODY;
 
@@ -538,12 +538,12 @@ function limbWeights(A, B, C, names, lo, hi, loW = -0.012, hiW = 0.012) {
   };
 }
 
-// stylised kid arm (t: sleeve hem ≈ 0.21, elbow ≈ 0.485, wrist ≈ 0.955)
+// 风格化小孩手臂（t：袖口 ≈ 0.21，肘部 ≈ 0.485，手腕 ≈ 0.955）
 const ARM_RADIUS = (t) => interpTable([0, 0.1, 0.21, 0.36, 0.46, 0.5, 0.58, 0.68, 0.8, 0.9, 0.96, 1],
   [0.0368, 0.0385, 0.0356, 0.0322, 0.0292, 0.029, 0.0318, 0.0302, 0.0264, 0.0236, 0.0226, 0.0228], t);
 const ARM_FLAT = (t) => lerp(1, 0.82, sstep(0.72, 0.98, t));
 
-/** Head: lat-long grid with face-weighted density; the region fully under the hair cap is not emitted. */
+/** 头部：带面部加权密度的经纬网格；完全位于发帽下的区域不生成。 */
 function buildHeadGeo() {
   const nAz = 64, nEl = 40;
   const azs = densitySamples(nAz, -Math.PI, Math.PI, (a) => 1 + 2.4 * gauss(a, 0.78) + 0.8 * gauss(Math.abs(a) - EAR.az, 0.32));
@@ -562,8 +562,8 @@ function buildHeadGeo() {
 
 function buildEarGeo(sx) {
   const root = headSurf(sx * EAR.az, EAR.el, -0.0085, new V3());
-  const A = new V3(sx * 0.63, 0.43, -0.65).normalize();                 // ear axis: out, up, back
-  const F = new V3(sx * 0.46, 0.1, 0.88); F.addScaledVector(A, -F.dot(A)).normalize(); // concha faces forward-out
+  const A = new V3(sx * 0.63, 0.43, -0.65).normalize();                 // 耳轴：外、上、后
+  const F = new V3(sx * 0.46, 0.1, 0.88); F.addScaledVector(A, -F.dot(A)).normalize(); // 耳甲朝前外侧
   const W = new V3().crossVectors(A, F).normalize();
   const L = 0.106, nU = 18, nTh = 16;
   const rows = [], meta = [];
@@ -578,7 +578,7 @@ function buildEarGeo(sx) {
     for (let i = 0; i < nTh; i++) {
       const th = (i / nTh) * TAU; const c = Math.cos(th), s = Math.sin(th);
       const front = Math.max(0, s);
-      const off = t * s - dent * front * Math.pow(1 - c * c, 1.4) + 0.0012 * front * Math.pow(Math.abs(c), 6); // concave bowl + rolled helix
+      const off = t * s - dent * front * Math.pow(1 - c * c, 1.4) + 0.0012 * front * Math.pow(Math.abs(c), 6); // 凹形碗 + 卷曲耳轮
       row.push(C.clone().addScaledVector(W, w * c).addScaledVector(F, off));
       meta.push([u, s, c]);
     }
@@ -593,30 +593,30 @@ function buildEarGeo(sx) {
   return { geo: g, root, A, L };
 }
 
-/** Canonical LEFT hand parts (wrist at the origin). Returns [{geo, weights(localP)->[[bone,w]], ex, isSweep}] */
+/** 规范左手部件（手腕位于原点）。返回 [{geo, weights(localP)->[[bone,w]], ex, isSweep}] */
 function handParts(s, sx) {
   const parts = [];
   const H = HAND.hole;
   const outwardFromGrip = (P, o) => { o.set(P.x - H.x * sx, P.y - H.y, 0); if (o.lengthSq() < 1e-10) o.set(sx, 0, 0); o.normalize(); };
-  // ---- palm block
+  // ---- 掌部块体
   const palm = superEllipsoid(0.0136, 0.0298, 0.0268, 0.72, 0.78, 14, 12, (q) => {
     const yr = q.y;
     const tw = sstep(0.0, 0.03, yr);
     q.z *= 1 - 0.22 * tw; q.x *= 1 - 0.12 * tw; q.z *= 1 + 0.06 * sstep(0, -0.025, yr);
     if (q.x < 0) {
-      q.x -= 0.0036 * gauss(q.z - 0.0145, 0.011) * gauss(yr - 0.004, 0.016);   // thenar pad
-      q.x -= 0.0022 * gauss(q.z + 0.016, 0.01) * gauss(yr + 0.002, 0.016);     // hypothenar pad
-      q.x += 0.0026 * gauss(q.z, 0.011) * gauss(yr + 0.006, 0.011);            // cupped centre
+      q.x -= 0.0036 * gauss(q.z - 0.0145, 0.011) * gauss(yr - 0.004, 0.016);   // 鱼际垫
+      q.x -= 0.0022 * gauss(q.z + 0.016, 0.01) * gauss(yr + 0.002, 0.016);     // 小鱼际垫
+      q.x += 0.0026 * gauss(q.z, 0.011) * gauss(yr + 0.006, 0.011);            // 掌心凹陷
     } else {
       let kb = 0; for (const f of FINGERS) kb += gauss(q.z - f[1][2], 0.0055);
-      q.x += 0.0024 * kb * gauss(yr + 0.0235, 0.0068);                           // knuckles
-      q.x += 0.001 * gauss(q.z, 0.02) * gauss(yr - 0.01, 0.015);                  // back-of-hand dome
+      q.x += 0.0024 * kb * gauss(yr + 0.0235, 0.0068);                           // 指关节
+      q.x += 0.001 * gauss(q.z, 0.02) * gauss(yr - 0.01, 0.015);                  // 手背穹起
     }
   });
   palm.translate(0.0022, -0.0302, 0.0015);
   if (sx < 0) mirrorX(palm);
   parts.push({ geo: palm, weights: () => [['hand' + s, 1]], ex: 0 });
-  // ---- fingers
+  // ---- 手指
   for (const [fn, mcp, r, lens] of FINGERS) {
     const ch = fingerChain(mcp, r, lens).map((p) => new V3(p.x * sx, p.y, p.z));
     const base = ch[0].clone().add(new V3(0.0015 * sx, 0.012, 0));
@@ -634,19 +634,19 @@ function handParts(s, sx) {
       geo: sw.geo, ex: 0,
       weights: (p, i) => { const t = tA[i]; const w2 = sstep(tP - 0.05, tP + 0.05, t); const w1 = (1 - w2) * sstep(tM - 0.08, tM + 0.03, t); return [[fb(s, fn, 2), w2], [fb(s, fn, 1), w1], ['hand' + s, 1 - w1 - w2]]; },
     });
-    // nail on the distal phalanx (dorsal side)
+    // 远节指骨上的指甲（背侧）
     const dirT = ch[3].clone().sub(ch[2]).normalize();
     const o = new V3(); outwardFromGrip(ch[2].clone().lerp(ch[3], 0.6), o);
     o.addScaledVector(dirT, -o.dot(dirT)).normalize();
     const zb = new V3().crossVectors(dirT, o).normalize();
     const nail = superEllipsoid(r * 0.6, lens[2] * 0.4, 0.0011, 0.5, 0.7, 6, 3, (q) => { q.z -= 180 * (q.x * q.x); });
-    // local: x across (zb), y along (dirT), z outward (o)
+    // 局部：x 横向 (zb)，y 沿向 (dirT)，z 向外 (o)
     const m = new THREE.Matrix4().makeBasis(zb, dirT, o);
     nail.applyMatrix4(m);
     nail.translate(...ch[2].clone().lerp(ch[3], 0.6).addScaledVector(o, r * 0.86).toArray());
     parts.push({ geo: nail, ex: 1, weights: () => [[fb(s, fn, 2), 1]] });
   }
-  // ---- thumb
+  // ---- 拇指
   {
     const tp = THUMB.map((p) => new V3(p[0] * sx, p[1], p[2]));
     const base = tp[0].clone().add(new V3(0.004 * sx, 0.006, -0.004));
@@ -672,29 +672,29 @@ function handParts(s, sx) {
   return parts;
 }
 
-// leg sweep (shared with the socks so the sock always clears the skin)
+// 腿部扫掠（与袜子共用，使袜子始终包住皮肤）
 const _legCache = {};
 function legSpec(s) {
   if (_legCache[s]) return _legCache[s];
   const hp2 = R['thigh' + s], kn = R['shin' + s], an = R['foot' + s];
   const dn = an.clone().sub(kn).normalize();
   const pts = [hp2.clone().add(new V3(0, 0.012, 0)), hp2.clone().add(new V3(0, -0.03, 0.002)), kn, an, an.clone().addScaledVector(dn, 0.03)];
-  // stylised kid leg: full thigh → soft knee → calf swell → slim ankle (t: knee ≈ 0.49, ankle ≈ 0.95)
+  // 风格化小孩腿：饱满大腿 → 柔和膝盖 → 小腿隆起 → 纤细脚踝（t：膝 ≈ 0.49，踝 ≈ 0.95）
   const radius = (t) => interpTable([0, 0.08, 0.29, 0.42, 0.49, 0.55, 0.62, 0.72, 0.84, 0.95, 1],
     [0.044, 0.05, 0.0468, 0.0392, 0.0362, 0.0368, 0.0384, 0.0335, 0.0282, 0.0266, 0.0265], t);
   const sd = s === 'L' ? 1 : -1;
-  // section: c = forward (+Z), s = toward -X; medial side is -X for the left leg
+  // 截面：c = 前方 (+Z)，s = 朝 -X；左腿内侧为 -X
   const section = (c, sn, t) => {
     const back = Math.max(0, -c), front = Math.max(0, c), medial = Math.max(0, sn * sd);
     let k = 1;
     const lateral = Math.max(0, -sn * sd);
-    k += 0.3 * gauss(t - 0.6, 0.075) * Math.pow(back, 1.3) + 0.15 * gauss(t - 0.59, 0.07) * medial * medial + 0.08 * gauss(t - 0.62, 0.07) * lateral * lateral; // calf
-    k -= 0.06 * gauss(t - 0.465, 0.035) * (1 - Math.abs(c));                                                    // knee waist (sides)
-    k += 0.11 * gauss(t - 0.49, 0.026) * Math.pow(front, 3);                                                     // knee cap
-    k -= 0.05 * gauss(t - 0.5, 0.03) * back * back;                                                              // back of the knee
-    k -= 0.07 * sstep(0.54, 0.62, t) * sstep(0.86, 0.78, t) * front * front;                                     // flat shin
-    k += 0.05 * gauss(t - 0.33, 0.07) * front * front;                                                           // quads
-    k -= 0.03 * sstep(0.84, 0.95, t) * (1 - Math.abs(c)) ;                                                       // ankle waist
+    k += 0.3 * gauss(t - 0.6, 0.075) * Math.pow(back, 1.3) + 0.15 * gauss(t - 0.59, 0.07) * medial * medial + 0.08 * gauss(t - 0.62, 0.07) * lateral * lateral; // 小腿
+    k -= 0.06 * gauss(t - 0.465, 0.035) * (1 - Math.abs(c));                                                    // 膝盖收腰（两侧）
+    k += 0.11 * gauss(t - 0.49, 0.026) * Math.pow(front, 3);                                                     // 膝盖骨
+    k -= 0.05 * gauss(t - 0.5, 0.03) * back * back;                                                              // 膝窝
+    k -= 0.07 * sstep(0.54, 0.62, t) * sstep(0.86, 0.78, t) * front * front;                                     // 扁平小腿
+    k += 0.05 * gauss(t - 0.33, 0.07) * front * front;                                                           // 股四头肌
+    k -= 0.03 * sstep(0.84, 0.95, t) * (1 - Math.abs(c)) ;                                                       // 脚踝收窄
     return [c * k, sn * k];
   };
   const maxK = (t) => { let m = 0; for (let i = 0; i < 24; i++) { const th = (i / 24) * TAU; const [c, sn] = section(Math.cos(th), Math.sin(th), t); m = Math.max(m, Math.hypot(c * 0.96, sn)); } return m; };
@@ -706,7 +706,7 @@ function legSpec(s) {
 
 function buildSkin() {
   const B = new Builder();
-  // ---- head
+  // ---- 头部
   {
     const hg = buildHeadGeo(); const uvA = hg.attributes.uv; const d = new V3();
     B.add(hg, {
@@ -727,7 +727,7 @@ function buildSkin() {
       },
     });
   }
-  // ---- ears
+  // ---- 耳朵
   for (const [s, sx] of [['L', 1], ['R', -1]]) {
     const { geo, root, A, L } = buildEarGeo(sx); const uvA = geo.attributes.uv;
     B.add(geo, {
@@ -736,10 +736,10 @@ function buildSkin() {
       weights: (p) => { const k = p.clone().sub(root).dot(A) / L; const w = sstep(0.02, 0.22, k); return [['ear' + s, w], ['head', 1 - w]]; },
     });
   }
-  // ---- neck
+  // ---- 颈部
   const neck = lathe(smoothProfile([[0, 0.935], [0.037, 0.94], [0.0395, 0.985], [0.0375, 1.04], [0.0355, 1.09], [0.0345, 1.125], [0, 1.13]], 12), 18, (p) => { p.x *= 1.05; p.z *= 0.95; p.z -= 0.006; p.z += 0.004 * sstep(1.06, 1.12, p.y) * (p.z > 0 ? 1 : 0); });
   B.add(neck, { v3: [0, 0, 0], weights: (p) => { const w1 = sstep(0.975, 1.02, p.y), w2 = sstep(1.05, 1.1, p.y); return [['chest', 1 - w1], ['neck', w1 * (1 - w2)], ['head', w2]]; } });
-  // ---- arms + hands
+  // ---- 手臂 + 手
   for (const [s, sx] of [['L', 1], ['R', -1]]) {
     const sh = R['uArm' + s], el = R['fArm' + s], wr = R['hand' + s];
     const up = el.clone().sub(sh).normalize(), fd = wr.clone().sub(el).normalize();
@@ -747,16 +747,16 @@ function buildSkin() {
     const arm = sweep(pts, {
       seg: 19, radial: 12, capSteps: 2, capEnd: false,
       radius: ARM_RADIUS,
-      flat: ARM_FLAT,                                 // wrist flattens toward the hand
+      flat: ARM_FLAT,                                 // 手腕朝手部方向变扁
       section: (c, sn, t) => {
-        // c = lateral (+sx), sn = forward for L / backward for R  → back = -sx * sn
+        // c = 侧向 (+sx)，sn = 左为前 / 右为后 → back = -sx * sn
         const back = Math.max(0, -sx * sn), front = Math.max(0, sx * sn);
         let k = 1;
-        k += 0.16 * gauss(t - 0.485, 0.028) * Math.pow(back, 3);                     // elbow point
-        k += 0.06 * gauss(t - 0.49, 0.03) * Math.pow(Math.max(0, c), 3) - 0.05 * gauss(t - 0.49, 0.03) * Math.max(0, -c) ** 2; // epicondyle / crease
-        k += 0.04 * gauss(t - 0.33, 0.08) * (front * front + 0.6 * back * back);       // biceps / triceps
-        k += 0.09 * gauss(t - 0.58, 0.07) * Math.max(0, c) + 0.04 * gauss(t - 0.6, 0.07) * back;   // forearm swell
-        k += 0.035 * gauss(t - 0.1, 0.07) * Math.max(0, c);                            // deltoid (under the sleeve)
+        k += 0.16 * gauss(t - 0.485, 0.028) * Math.pow(back, 3);                     // 肘点
+        k += 0.06 * gauss(t - 0.49, 0.03) * Math.pow(Math.max(0, c), 3) - 0.05 * gauss(t - 0.49, 0.03) * Math.max(0, -c) ** 2; // 上髁 / 褶皱
+        k += 0.04 * gauss(t - 0.33, 0.08) * (front * front + 0.6 * back * back);       // 肱二头肌 / 肱三头肌
+        k += 0.09 * gauss(t - 0.58, 0.07) * Math.max(0, c) + 0.04 * gauss(t - 0.6, 0.07) * back;   // 前臂隆起
+        k += 0.035 * gauss(t - 0.1, 0.07) * Math.max(0, c);                            // 三角肌（袖子下）
         return [c * k, sn * k * (t < 0.46 ? 1.04 : 1)];
       },
       outward: (P, o) => o.set(sx, 0, 0),
@@ -767,7 +767,7 @@ function buildSkin() {
       B.add(part.geo, { v3: [0, 0, 0], ex: part.ex, weights: part.weights });
     }
   }
-  // ---- legs
+  // ---- 腿
   for (const s of ['L', 'R']) {
     const { pts, radius, section, hp2, kn, an } = legSpec(s);
     const leg = sweep(pts, { seg: 18, radial: 12, capSteps: 2, flat: 0.96, outward: (P, o) => o.set(0, 0, 1), radius, section });
@@ -778,7 +778,7 @@ function buildSkin() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Eyes (polar patches that hug the head surface; blink = eye bone Y scale)
+// 眼睛（贴合头部表面的极坐标面片；眨眼 = 眼骨 Y 轴缩放）
 // ------------------------------------------------------------------------------------------------
 function buildEyes() {
   const B = new Builder();
@@ -794,11 +794,11 @@ function buildEyes() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Kid: cloth (tee, shorts, socks, sneakers, tank hardware + harness) — one skinned mesh
+// 小孩：布料（T 恤、短裤、袜子、运动鞋、墨水罐五金件 + 背带）——单个蒙皮网格
 // ------------------------------------------------------------------------------------------------
 export const TANK = { center: new V3(0, 0.848, -0.176), tilt: -0.1, r: 0.066, h: 0.19, bone: 'tank' };
 
-// tee torso: y → half-width a, half-depth b, superellipse n, centre z
+// T 恤躯干：y → 半宽 a、半深 b、超椭圆指数 n、中心 z
 const TEE = {
   y: [0.698, 0.72, 0.76, 0.80, 0.84, 0.875, 0.905, 0.93, 0.95, 0.968, 0.982, 0.992, 0.998],
   a: [0.118, 0.114, 0.108, 0.107, 0.112, 0.118, 0.122, 0.125, 0.123, 0.108, 0.085, 0.064, 0.05],
@@ -807,7 +807,7 @@ const TEE = {
   zc: [-0.012, -0.012, -0.012, -0.012, -0.011, -0.011, -0.011, -0.012, -0.012, -0.012, -0.011, -0.009, -0.007],
 };
 const TEE_HEM = 0.698, TEE_TOP = 0.998;
-/** Point on the tee at angle th (0 = front, +pi/2 = +X) and height y, offset outward by `off`. */
+/** T 恤上角度为 th（0 = 正面，+pi/2 = +X）、高度为 y 的点，沿外法线偏移 `off`。 */
 function teePoint(th, y, off, out) {
   const a = interpTable(TEE.y, TEE.a, y), b = interpTable(TEE.y, TEE.b, y), n = interpTable(TEE.y, TEE.n, y), zc = interpTable(TEE.y, TEE.zc, y);
   seRing(th, a + off, b + off, n, out, 0, zc);
@@ -821,7 +821,7 @@ function teePoint(th, y, off, out) {
 }
 const teeZc = (y) => interpTable(TEE.y, TEE.zc, y);
 
-// shorts pelvis (inside the tee above the hem, full hips below it)
+// 短裤骨盆（下摆以上位于 T 恤内，以下为完整臀部）
 const SHORTS = {
   y: [0.576, 0.584, 0.597, 0.615, 0.635, 0.66, 0.685, 0.70, 0.72, 0.745, 0.775],
   a: [0.062, 0.094, 0.112, 0.122, 0.126, 0.124, 0.118, 0.112, 0.107, 0.102, 0.099],
@@ -840,7 +840,7 @@ function shortsPoint(th, y, off, out) {
 }
 
 const cl = (part, cls, param = 0) => [part, cls, param];
-/** Right-handed placement basis for a small part: X, Y given (Y is orthogonalised), Z = X × Y. */
+/** 小部件的右手放置基：给定 X、Y（Y 已正交化），Z = X × Y。 */
 function placeBasis(geo, X, Y, at) {
   const x = X.clone().normalize(); const y = Y.clone().addScaledVector(x, -Y.dot(x)).normalize(); const z = new V3().crossVectors(x, y);
   geo.applyMatrix4(new THREE.Matrix4().makeBasis(x, y, z).setPosition(at));
@@ -856,7 +856,7 @@ function addTee(B) {
   const nTh = 40;
   const ys = densitySamples(23, TEE_HEM, TEE_TOP, (y) => 1 + 1.7 * gauss(y - 0.976, 0.028) + 0.6 * gauss(y - 0.93, 0.03));
   const rows = [];
-  // rolled hem: inside lip → around the edge → outside
+  // 卷边下摆：内侧唇 → 绕过边缘 → 外侧
   for (const [dy, inset] of [[0.009, 0.0048], [0.0022, 0.0038], [-0.0012, 0.0016]]) {
     const r = []; for (let i = 0; i < nTh; i++) { const p = teePoint((i / nTh) * TAU, TEE_HEM, -inset, new V3()); p.y = TEE_HEM + dy; r.push(p); } rows.push(r);
   }
@@ -874,7 +874,7 @@ function addTee(B) {
       return w;
     },
   });
-  // ---- ribbed crew collar: a rolled band sitting on the neckline
+  // ---- 罗纹圆领：坐在领口上的卷边带
   {
     const nC = 36, nPsi = 8;
     const top = [], rad = [];
@@ -894,7 +894,7 @@ function addTee(B) {
     const cg = gridGeo(rows, { wrapU: true, outward: (p, out) => { out.set(0, p.y - 0.004, teeZc(TEE_TOP)); }, uv: (i, j) => [i / nC, j / nPsi] });
     B.add(cg, { ex: CS.trim, uv: true, v3: cl(PART.collar, MC.rib), weights: (p) => [['chest', 0.85], ['neck', 0.15]] });
   }
-  // ---- set-in sleeves with a domed cap and a rolled cuff
+  // ---- 装袖，带穹形袖山与卷边袖口
   for (const [s, sx] of [['L', 1], ['R', -1]]) {
     const sh = R['uArm' + s], el = R['fArm' + s];
     const d = el.clone().sub(sh).normalize();
@@ -930,20 +930,20 @@ function addShorts(B) {
     const L = 0.158, nT = 28;
     const r0 = (x) => 0.0685 + 0.0065 * sstep(0, L, x);
     const ctr = (x) => hp.clone().addScaledVector(d, x).addScaledVector(side, 0.004);
-    // theta from the front: 0.25 = outer side, 0.75 = inseam
+    // 从前方的 theta：0.25 = 外侧，0.75 = 内缝
     const ring = (x, r) => { const c = ctr(x); const row = []; for (let i = 0; i < nT; i++) { const th = (i / nT) * TAU; row.push(c.clone().addScaledVector(fwd, r * 0.95 * Math.cos(th)).addScaledVector(side, r * Math.sin(th))); } return row; };
     const xs = densitySamples(9, -0.03, L - 0.008, (x) => 1 + 1.2 * gauss(x - L, 0.03));
     const rows = xs.map((x) => ring(x, r0(x)));
     const lg = gridGeo(rows, { wrapU: true, outward: (p, out) => { const k = p.clone().sub(hp).dot(d); out.copy(hp).addScaledVector(d, k); }, uv: (i, j) => [i / nT, xs[j]] });
     const legW = (p) => { const k = p.clone().sub(hp).dot(d); const w = sstep(-0.005, 0.075, k); return [['hips', 1 - w], ['thigh' + s, w]]; };
     B.add(lg, { ex: CS.shorts, uv: true, v3: cl(PART.shortLeg, MC.twill, L), weights: legW });
-    // rolled cuff
+    // 卷边袖口
     const prof = [[-0.017, 0.0005], [-0.014, 0.0038], [0.002, 0.0044], [0.0062, 0.0024], [0.0071, -0.0004], [0.0035, -0.0028], [-0.006, -0.0032]];
     const crow = prof.map(([dx, dr]) => ring(L + dx, r0(L) + dr));
     const cg = gridGeo(crow, { wrapU: true, outward: (p, out) => { const k = p.clone().sub(hp).dot(d); out.copy(hp).addScaledVector(d, k); }, uv: (i, j) => [i / nT, j / (prof.length - 1)] });
     B.add(cg, { ex: CS.team, uv: true, v3: cl(PART.cuff, MC.twill), weights: legW });
   }
-  // drawcords peeking out under the tee hem
+  // 从 T 恤下摆下露出的抽绳
   for (const sx of [1, -1]) {
     const x = 0.011 * sx;
     const pts = [new V3(x, 0.708, 0.0705), new V3(x, 0.699, 0.0735), new V3(x + 0.0018 * sx, 0.684, 0.0838), new V3(x + 0.0038 * sx, 0.668, 0.0928)];
@@ -978,7 +978,7 @@ function addSocks(B) {
   }
 }
 
-// ---- sneakers (built as the LEFT shoe in foot-local space: origin under the ankle bone, z forward; mirrored for the right)
+// ---- 运动鞋（在脚局部空间按左脚构建：原点位于踝骨下方，z 朝前；右脚镜像）
 const SHOE = { L: 0.128, cz: 0.045 };
 function shoeOutline(phi, inset, out) {
   const c = Math.cos(phi), s = Math.sin(phi);
@@ -997,7 +997,7 @@ function shoeParts() {
   const nP = 32;
   const phis = []; for (let i = 0; i < nP; i++) phis.push((i / nP) * TAU);
   const tmp = new V3();
-  // ---- outsole: flat tread bottom + bevelled rubber wall
+  // ---- 外底：平坦胎面底部 + 斜角橡胶侧墙
   {
     const rows = [];
     for (const k of [0.45, 0.82, 0.97]) rows.push(phis.map((ph) => { const o = shoeOutline(ph, -0.0022, new V3()); const p = new V3(o.x * k, 0, SHOE.cz + (o.z - SHOE.cz) * k); p.y = shoeSpring(p.z - SHOE.cz); return p; }));
@@ -1008,7 +1008,7 @@ function shoeParts() {
     const wg = gridGeo(wr, { wrapU: true, outward: (p, out) => out.set(0, p.y, SHOE.cz), uv: (i, j) => { const p = wr[j][i % nP]; return [p.x, p.z - SHOE.cz]; } });
     parts.push({ geo: wg, ex: CS.outsole, v3: cl(PART.outsole, MC.rubber, 1), uv: true });
   }
-  // ---- midsole: bulged foam wall, raised heel + toe bumper
+  // ---- 中底：外凸泡棉侧墙、抬高鞋跟 + 鞋头防撞
   {
     const prof = [[0.0126, -0.0006], [0.017, 0.0017], [0.028, 0.0028], [0.038, 0.0017], [0.0448, -0.0012], [0.0462, -0.0048]];
     const rows = prof.map(([y, inset], j) => phis.map((ph) => {
@@ -1019,7 +1019,7 @@ function shoeParts() {
     const g = gridGeo(rows, { wrapU: true, outward: (p, out) => out.set(0, p.y, SHOE.cz), uv: (i, j) => [i / nP, j / (prof.length - 1)] });
     parts.push({ geo: g, ex: CS.sole, v3: cl(PART.midsole, MC.foam), uv: true });
   }
-  // ---- upper: quadratic loft sole-line → collar, then a team lining folding inside
+  // ---- 鞋面：从鞋底线到鞋领的二次放样，然后是向内折的队色内衬
   const upperPt = (ph, t, out) => {
     const b = shoeOutline(ph, -0.0042, new V3()); const zl = b.z - SHOE.cz;
     b.y = MID_TOP(zl) - 0.002 + shoeSpring(zl);
@@ -1040,7 +1040,7 @@ function shoeParts() {
     const g = gridGeo(rows, { wrapU: true, outward: (p, out) => out.set(0, 0.03, SHOE.cz - 0.03), uv: (i, j) => [i / nP, tv[j]] });
     parts.push({ geo: g, ex: (p, i, uvA) => (uvA.getY(i) > 1.001 ? CS.teamDark : CS.shoe), v3: cl(PART.upper, MC.leather, 1), uv: true });
   }
-  // ---- padded collar roll
+  // ---- 加厚领口卷边
   {
     const nC = 28, nPsi = 6;
     const rows = [];
@@ -1056,7 +1056,7 @@ function shoeParts() {
     const g = gridGeo(rows, { wrapU: true, outward: (p, out) => out.set(0, p.y, -0.002), uv: (i, j) => [i / nC, j / nPsi] });
     parts.push({ geo: g, ex: CS.shoe2, v3: cl(PART.collarPad, MC.padding), uv: true });
   }
-  // ---- tongue with a team tab
+  // ---- 鞋舌，带队色标签
   {
     const tg = superEllipsoid(0.0215, 0.033, 0.0046, 0.35, 0.45, 8, 8, (q) => { const f = (q.y / 0.033 + 1) / 2; q.z += 0.009 * f * f; });
     const P = tg.attributes.position; const uv = new Float32Array(P.count * 2);
@@ -1065,7 +1065,7 @@ function shoeParts() {
     placeBasis(tg, new V3(1, 0, 0), new V3(0, 0.72, -0.69), new V3(0, 0.1035, 0.026));
     parts.push({ geo: tg, ex: CS.shoe2, v3: cl(PART.tongue, MC.mesh), uv: true });
   }
-  // ---- laces (bar lacing + bow), eyelets
+  // ---- 鞋带（横杆系法 + 蝴蝶结）、鞋眼
   {
     const vampY = (z) => { let best = 0, bd = 1e9; for (let k = 0; k <= 60; k++) { const p = upperPt(0, k / 60, tmp); const dd = Math.abs(p.z - z); if (dd < bd) { bd = dd; best = p.y; } } return best; };
     const zs = [0.086, 0.07, 0.054, 0.038];
@@ -1076,7 +1076,7 @@ function shoeParts() {
       const len = sw.curve.getLength(); const tA = sw.t, cA = sw.cs;
       parts.push({ geo: sw.geo, ex: CS.lace, v3: cl(PART.cord, MC.lace), uvFn: (i) => [tA[i] * len, cA[i]] });
     }
-    // bow: two loops + two tails at the top lace
+    // 蝴蝶结：顶段鞋带处的两个环 + 两条尾带
     const zt = 0.03, yt = vampY(zt) + 0.006;
     const bowPts = (sx) => [new V3(0, yt, zt), new V3(0.012 * sx, yt + 0.006, zt + 0.004), new V3(0.021 * sx, yt + 0.003, zt - 0.003), new V3(0.014 * sx, yt - 0.001, zt - 0.006), new V3(0.002 * sx, yt, zt)];
     for (const sx of [1, -1]) {
@@ -1089,7 +1089,7 @@ function shoeParts() {
     const knot = superEllipsoid(0.0042, 0.0034, 0.004, 0.8, 0.8, 5, 4); knot.translate(0, yt, zt);
     parts.push({ geo: knot, ex: CS.lace, v3: cl(PART.cord, MC.lace) });
   }
-  // ---- heel pull tab
+  // ---- 后跟提环
   {
     const tb = superEllipsoid(0.0085, 0.0165, 0.0034, 0.4, 0.5, 6, 5);
     placeBasis(tb, new V3(1, 0, 0), new V3(0, 0.95, -0.3), new V3(0, 0.117, -0.0555));
@@ -1121,7 +1121,7 @@ function addTankRig(B) {
   const T = TANK;
   const M = new THREE.Matrix4().makeRotationX(T.tilt).setPosition(T.center);
   const add = (g, ex, v3, extra = {}) => { g.applyMatrix4(M); B.add(g, { ex, v3, bone: 'tank', uv: !!g.attributes.uv, ...extra }); };
-  // machined end caps: dark body with crisp chamfers + a knurled metal collar where they grip the glass
+  // 机加工端盖：带利落倒角的深色主体 + 夹住玻璃处的滚花金属环
   const capBody = [[0, -0.1285], [0.05, -0.1285], [0.0615, -0.1278], [0.0662, -0.1262], [0.0688, -0.1232], [0.0694, -0.1195], [0.0694, -0.1072], [0.072, -0.1068], [0, -0.1068]];
   add(revolve(capBody, 24), CS.darkPlastic, cl(PART.none, MC.plastic));
   const collar = [[0.0662, -0.1076], [0.0772, -0.1076], [0.0788, -0.1062], [0.0791, -0.1044], [0.0791, -0.0895], [0.0786, -0.0876], [0.0768, -0.0862], [0.0688, -0.0862]];
@@ -1132,10 +1132,10 @@ function addTankRig(B) {
   add(revolve(capTop, 24), CS.darkPlastic, cl(PART.none, MC.plastic));
   add(revolve(collar.map(([r, y]) => [r, -y]).reverse(), 28), CS.metal, cl(PART.tankCap, MC.metal));
   for (const y of [-0.0852, 0.0852]) { const r = torus(0.0688, 0.0026, 4, 24); r.rotateX(Math.PI / 2); r.translate(0, y, 0); add(r, CS.team, cl(PART.none, MC.plastic)); }
-  // valve knob
+  // 阀门旋钮
   add(lathe([[0, 0.13], [0.0105, 0.13], [0.0105, 0.141], [0.0058, 0.142], [0.0058, 0.146], [0, 0.146]], 10), CS.metal, cl(PART.none, MC.metal));
   add(lathe(smoothProfile([[0, 0.1455], [0.0165, 0.1455], [0.0185, 0.149], [0.0182, 0.1545], [0.014, 0.158], [0, 0.1585]], 6), 12), CS.team, cl(PART.none, MC.plastic));
-  // pressure gauge on the back-top of the upper cap
+  // 上端盖后上方的压力表
   {
     const n = new V3(0, 0.62, -0.785).normalize();
     const at = new V3(0, 0.113, -0.056);
@@ -1156,7 +1156,7 @@ function addTankRig(B) {
     placeBasis(needle, new V3(1, 0, 0), new V3().crossVectors(faceN, new V3(1, 0, 0)), at.clone().addScaledVector(n, 0.0046));
     add(needle, CS.white, cl(PART.none, MC.plastic), { color: new THREE.Color(0.9, 0.12, 0.08) });
   }
-  // back plate (quilted pad against the body)
+  // 背板（贴身的绗缝垫）
   {
     const pl = superEllipsoid(0.074, 0.1, 0.0115, 0.45, 0.55, 14, 12, (q) => { q.z += 0.013 * (q.x / 0.074) ** 2; });
     const P = pl.attributes.position; const uv = new Float32Array(P.count * 2);
@@ -1170,7 +1170,7 @@ function addTankRig(B) {
 function addHarness(B) {
   const T = TANK;
   const M = new THREE.Matrix4().makeRotationX(T.tilt).setPosition(T.center);
-  // side rails + bolts
+  // 侧轨 + 螺栓
   for (const sx of [1, -1]) {
     const rail = superEllipsoid(0.0062, 0.099, 0.0105, 0.5, 0.6, 6, 10); rail.translate(0.0745 * sx, 0, 0.0); rail.applyMatrix4(M);
     B.add(rail, { ex: CS.darkPlastic, v3: cl(PART.none, MC.plastic), bone: 'tank' });
@@ -1180,7 +1180,7 @@ function addHarness(B) {
       B.add(bolt, { ex: CS.metal, v3: cl(PART.none, MC.metal), bone: 'tank' });
     }
   }
-  // shoulder straps: plate top → over the shoulder → down the front → under the arm → plate bottom
+  // 肩带：背板顶部 → 过肩 → 沿前身向下 → 腋下 → 背板底部
   const tp = new V3();
   const strapOut = (P, o) => o.set(P.x, 0, P.z - teeZc(P.y)).normalize();
   const fronts = [];
@@ -1191,21 +1191,21 @@ function addHarness(B) {
     const sw = sweep(pts, { seg: 28, radial: 6, radius: () => 0.0113, flat: 0.22, outward: strapOut, capStart: false, capEnd: false });
     const len = sw.curve.getLength(); const tA = sw.t, sA = sw.sn;
     B.add(sw.geo, { ex: CS.strap, uv: (i) => [tA[i] * len, sA[i]], v3: cl(PART.strap, MC.webbing), weights: (p) => { const w = sstep(-0.085, -0.118, p.z); return [['tank', w], ['chest', 1 - w]]; } });
-    // find the strap frame at chest height on the front run
+    // 在前段行程的胸部高度找到肩带标架
     let best = null;
     for (let k = 0; k <= 200; k++) { const t = k / 200; const P = sw.curve.getPointAt(t); if (P.z > 0.03 && (!best || Math.abs(P.y - 0.858) < Math.abs(best.P.y - 0.858))) best = { t, P }; }
     const P = best.P, Tg = sw.curve.getTangentAt(best.t).normalize();
     const o = new V3(); strapOut(P, o); o.addScaledVector(Tg, -o.dot(Tg)).normalize();
     const bdir = new V3().crossVectors(Tg, o).normalize();
     fronts.push({ sx, P, T: Tg, o, b: bdir });
-    // ladder-lock adjuster + centre bar
+    // 梯扣调节器 + 中横杆
     const lock = superEllipsoid(0.0148, 0.0102, 0.0031, 0.3, 0.35, 10, 6);
     placeBasis(lock, bdir, Tg, P.clone().addScaledVector(o, 0.0042));
     B.add(lock, { ex: CS.darkPlastic, v3: cl(PART.none, MC.plastic), bone: 'chest' });
     const bar = superEllipsoid(0.0128, 0.0016, 0.0022, 0.6, 0.6, 6, 4);
     placeBasis(bar, bdir, Tg, P.clone().addScaledVector(o, 0.0073).addScaledVector(Tg, 0.0));
     B.add(bar, { ex: CS.metal, v3: cl(PART.none, MC.metal), bone: 'chest' });
-    // loose strap tail hanging below the adjuster
+    // 垂在调节器下方的松散带尾
     const t0 = P.clone().addScaledVector(o, 0.0056).addScaledVector(Tg, 0.006);
     const tail = sweep([t0, t0.clone().addScaledVector(Tg, 0.018).addScaledVector(o, 0.0022), t0.clone().addScaledVector(Tg, 0.038).addScaledVector(o, 0.0036)], {
       seg: 5, radial: 6, radius: () => 0.0105, flat: 0.2, outward: (Q, oo) => oo.copy(o), capStart: false, capEnd: true, capSteps: 2,
@@ -1213,7 +1213,7 @@ function addHarness(B) {
     const tl = tail.curve.getLength(); const tA2 = tail.t, sA2 = tail.sn;
     B.add(tail.geo, { ex: CS.strap, uv: (i) => [tA2[i] * tl, sA2[i]], v3: cl(PART.strap, MC.webbing), bone: 'chest' });
   }
-  // chest strap + side-release buckle
+  // 胸带 + 侧开扣
   {
     const pts = []; for (let a = -0.56; a <= 0.561; a += 0.08) pts.push(teePoint(a, 0.886, 0.0098, tp).clone());
     const sw = sweep(pts, { seg: 12, radial: 6, capSteps: 2, radius: () => 0.0076, flat: 0.3, outward: strapOut });
@@ -1246,20 +1246,20 @@ function buildCloth() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Hair styles (team-colour glossy tentacles).
-// Control points: S(az, el, extra) hugs the scalp; IN(az, el) is buried inside the cap (hidden root);
-// O(az, el, off) is offset from the bare head surface; [x, y, z] are head-relative free points.
+// 发型（队色光泽触手）。
+// 控制点：S(az, el, extra) 贴合头皮；IN(az, el) 埋入发帽内部（隐藏根部）；
+// O(az, el, off) 从裸露头部表面偏移；[x, y, z] 是相对头部的自由点。
 // ------------------------------------------------------------------------------------------------
 const S = (az, el, extra = 0) => ['s', az, el, extra];
 const IN = (az, el) => ['in', az, el];
 const O = (az, el, off) => ['o', az, el, off];
 const mirror = (pts) => pts.map((p) => (p[0] === 's' || p[0] === 'in' || p[0] === 'o' ? [p[0], -p[1], ...p.slice(2)] : [-p[0], p[1], p[2]]));
 
-/** Bun coil: a spherical helix winding up and over a ball of radius Rb centred at C (head-relative), around `axis`. */
+/** 发髻盘卷：以 C 为球心（相对头部）、半径 Rb 的球面上，绕 `axis` 向上盘绕的球面螺旋。 */
 function knotCoil(C, Rb, p0, axis = [0, 1, 0]) {
   const q = new THREE.Quaternion().setFromUnitVectors(new V3(0, 1, 0), new V3(...axis).normalize());
   const P = (x, y, z) => { const v = new V3(x, y, z).applyQuaternion(q); return [C[0] + v.x, C[1] + v.y, C[2] + v.z]; };
-  const pts = [P(0.022 * Math.sin(p0), -0.064, 0.022 * Math.cos(p0))]; // root, buried in the scalp under the bun
+  const pts = [P(0.022 * Math.sin(p0), -0.064, 0.022 * Math.cos(p0))]; // 根部，埋入发髻下的头皮中
   for (let k = 0; k <= 10; k++) {
     const u = k / 10, th = lerp(2.3, 0.42, u), ph = p0 + u * TAU * 1.55;
     pts.push(P(Rb * Math.sin(th) * Math.sin(ph), Rb * Math.cos(th), Rb * Math.sin(th) * Math.cos(ph)));
@@ -1268,7 +1268,7 @@ function knotCoil(C, Rb, p0, axis = [0, 1, 0]) {
 }
 
 const STYLES = [
-  { // 0 — "Tide": long swept-back tentacles + face-framing locks + a swept bang
+  { // 0 — “Tide”：长后掠触手 + 修饰脸型的发缕 + 斜刘海
     name: 'Tide',
     strands: (() => {
       const backL = { pts: [IN(2.55, 0.9), S(2.65, 0.45), S(2.78, -0.1), [0.05, -0.17, -0.212], [0.06, -0.218, -0.222], [0.074, -0.24, -0.238]], r0: 0.058, r1: 0.018, flat: 0.5, K: 1, G: 1, suck: true, curl: 0.9 };
@@ -1283,7 +1283,7 @@ const STYLES = [
     })(),
     gear: 'wristbands',
   },
-  { // 1 — "Spike": short upswept spikes + a front quiff
+  { // 1 — “Spike”：短上翘尖刺 + 前额蓬发
     name: 'Spike',
     strands: (() => {
       const sideL = { pts: [IN(0.85, 0.95), [0.095, 0.205, 0.0], [0.155, 0.215, -0.07], [0.195, 0.185, -0.13], [0.215, 0.14, -0.16]], r0: 0.052, r1: 0.017, flat: 0.52, K: 2.2, G: 0.3, suck: true, curl: 0.8 };
@@ -1296,7 +1296,7 @@ const STYLES = [
         { pts: [IN(0.3, 1.0), [0.02, 0.2, 0.12], [-0.04, 0.218, 0.172], [-0.1, 0.19, 0.198], [-0.135, 0.152, 0.2]], r0: 0.048, r1: 0.017, flat: 0.48, K: 2.8, G: 0.2, suck: false, curl: 0.8 },
       ];
     })(),
-    // under a hat the spikes are squashed flat: short flicks kick out below the rim at the back instead
+    // 戴帽时尖刺被压平：改为在后脑帽檐下翘出短翘发
     underHat: {
       strands: (() => {
         const flick = { pts: [IN(2.3, 0.62), S(2.4, 0.16), [0.134, -0.046, -0.2], [0.148, -0.09, -0.228], [0.16, -0.112, -0.25]], r0: 0.046, r1: 0.017, flat: 0.52, K: 1.8, G: 0.6, suck: true, curl: 0.7 };
@@ -1306,7 +1306,7 @@ const STYLES = [
     },
     gear: 'headphones',
   },
-  { // 2 — "Twin": two long tied tails + split bangs
+  { // 2 — “Twin”：两条长扎尾 + 分叉刘海
     name: 'Twin',
     strands: (() => {
       const tailL = { pts: [IN(1.95, 0.55), S(2.0, 0.35), [0.2, 0.04, -0.105], [0.235, -0.07, -0.112], [0.242, -0.2, -0.096], [0.228, -0.305, -0.07], [0.245, -0.345, -0.035]], r0: 0.056, r1: 0.024, flat: 0.55, K: 0.85, G: 1.1, suck: true, curl: 1.1 };
@@ -1318,7 +1318,7 @@ const STYLES = [
       ];
     })(),
     ties: [[0.2, 0.04, -0.105, 1], [-0.2, 0.04, -0.105, -1]],
-    // under a hat the tails are tied lower, just below the rim, so they hang from under it
+    // 戴帽时扎点更低，正好在帽檐下方，使发尾从帽子下方垂落
     underHat: {
       strands: (() => {
         const tailL = { pts: [IN(1.95, 0.42), S(2.0, 0.08), [0.19, -0.03, -0.118], [0.226, -0.13, -0.116], [0.234, -0.235, -0.097], [0.222, -0.318, -0.07], [0.238, -0.35, -0.038]], r0: 0.054, r1: 0.023, flat: 0.55, K: 0.85, G: 1.1, suck: true, curl: 1.1 };
@@ -1331,7 +1331,7 @@ const STYLES = [
     },
     gear: 'twin',
   },
-  { // 3 — "Bob": rounded bob that curls in at the jaw + side-swept bang
+  { // 3 — “Bob”：在下颌处内卷的圆波波头 + 侧分刘海
     name: 'Bob',
     strands: (() => {
       const mk = (az, len, r0, suck) => ({ pts: [IN(az, 0.95), S(az * 1.03, 0.45), S(az * 1.05, 0.0), O(az * 1.06, -0.32 * len, 0.05), O(az * 1.02, -0.52 * len, 0.028)], r0, r1: 0.024, flat: 0.52, K: 1.4, G: 0.85, suck, curl: -0.9 });
@@ -1341,7 +1341,7 @@ const STYLES = [
     })(),
     gear: 'bob',
   },
-  { // 4 — "Pony": high fountain ponytail — a thick three-tentacle bundle gathered at the back of the crown, swept fringe
+  { // 4 — “Pony”：喷泉式高马尾——头顶后方收拢的粗壮三触手束，斜梳刘海
     name: 'Pony',
     strands: (() => {
       const tail = { pts: [[0, 0.12, -0.085], [0, 0.172, -0.13], [0, 0.235, -0.175], [0, 0.262, -0.235], [0, 0.235, -0.3], [0, 0.165, -0.345], [0, 0.07, -0.36], [0, -0.03, -0.345], [0, -0.11, -0.31]], r0: 0.066, r1: 0.03, taper: 1.7, flat: 1.25, K: 0.95, G: 1.05, suck: true, curl: 0.85 };
@@ -1354,7 +1354,7 @@ const STYLES = [
     })(),
     cap: { pole: [0, 0.8, -0.6] },
     tie: { at: [0, 0.172, -0.13] },
-    // under a hat: a low ponytail tied at the nape, below the rim
+    // 戴帽时：在颈后、帽檐下方扎低马尾
     underHat: {
       strands: [
         { pts: [IN(3.14, 0.3), S(3.14, -0.06), [0, -0.05, -0.2], [0, -0.1, -0.236], [0, -0.148, -0.254], [0, -0.172, -0.262]], r0: 0.06, r1: 0.028, taper: 1.6, flat: 1.2, K: 1.0, G: 1.0, suck: true, curl: 0.8 },
@@ -1366,7 +1366,7 @@ const STYLES = [
     },
     gear: 'pony',
   },
-  { // 5 — "Crest": a tall mohawk of overlapping tentacle flames along the midline, clean sides
+  { // 5 — “Crest”：沿中线层叠触手火焰形成的高莫西干，两侧清爽
     name: 'Crest',
     strands: (() => {
       const fin = (root, pts, r0, K = 2.4, curl = 0.9) => ({ pts: [root, ...pts], r0, r1: 0.019, taper: 1.15, flat: 1.25, K, G: 0.32, suck: false, curl, out: 'x', twist: 0 });
@@ -1378,7 +1378,7 @@ const STYLES = [
         fin(IN(3.14, 0.5), [[0, 0.1, -0.172], [0, 0.104, -0.226], [0, 0.062, -0.256], [0, 0.0, -0.262]], 0.047, 1.6, 0.8),
       ];
     })(),
-    // under a hat the crest is pressed flat: only its tail shows, kicking out below the rim at the nape
+    // 戴帽时冠发被压平：只露出尾部，在颈后帽檐下方翘出
     underHat: {
       strands: [
         { pts: [IN(3.14, 0.4), S(3.14, -0.08), [0, -0.1, -0.205], [0, -0.13, -0.236], [0, -0.14, -0.262]], r0: 0.05, r1: 0.019, taper: 1.15, flat: 1.25, K: 1.6, G: 0.6, suck: false, curl: 0.9, out: 'x', twist: 0 },
@@ -1386,7 +1386,7 @@ const STYLES = [
     },
     gear: 'crest',
   },
-  { // 6 — "Knot": coiled top-knot bun with two sprouting tentacle ends, long face-framing side tentacles
+  { // 6 — “Knot”：盘绕的顶髻，带两根冒出的触手端，长脸侧触手修饰脸型
     name: 'Knot',
     strands: (() => {
       const C = [0, 0.214, -0.036], Rb = 0.04;
@@ -1400,7 +1400,7 @@ const STYLES = [
       ];
     })(),
     knot: { at: [0, 0.214, -0.036], r: 0.04 },
-    // under a hat: a low bun on the nape (axis pointing back and down), face-framing tentacles kept
+    // 戴帽时：颈后低髻（轴向朝后下方），保留修饰脸型的触手
     underHat: {
       strands: (() => {
         const C = [0, -0.075, -0.212], ax = [0, -0.34, -0.94];
@@ -1411,7 +1411,7 @@ const STYLES = [
     },
     gear: 'knot',
   },
-  { // 7 — "Swoop": asymmetric side part — a heavy swoop across the brow and down the right side, short tucked left
+  { // 7 — “Swoop”：不对称侧分——厚重发片扫过眉骨并垂落右侧，左侧短而收拢
     name: 'Swoop',
     strands: (() => [
       { pts: [IN(0.78, 1.08), S(0.42, 0.95, 0.004), S(-0.02, 0.8, 0.006), S(-0.46, 0.66, 0.006), S(-0.86, 0.5, 0.004), O(-1.1, 0.14, 0.048), O(-1.14, -0.2, 0.05), [-0.168, -0.2, 0.068]], r0: 0.058, r1: 0.022, flat: 0.44, K: 1.5, G: 0.7, suck: false, curl: 0.7 },
@@ -1434,23 +1434,23 @@ function strandPoint(cp, r0, flat, out) {
   return out.set(cp[0], cp[1], cp[2]).add(HEAD_C);
 }
 
-// gear encoding for the hair material: aTint = -2 - class (0 plastic, 1 metal, 2 fabric, 3 rubber);
-// colour: literal rgb, or code (r = -1 team, -2 shirt, -3 strap, -4 shorts) × g
+// 头发材质的装备编码：aTint = -2 - class（0 塑料、1 金属、2 布料、3 橡胶）；
+// 颜色：字面 rgb，或编码（r = -1 队伍、-2 上衣、-3 背带、-4 短裤）× g
 const GEAR = { plastic: -2, metal: -3, fabric: -4, rubber: -5 };
 const gcol = (code, k = 1) => new THREE.Color(code, k, 0);
 
-/** Style accessories, built into the hair mesh (per style, skinned to the full skeleton). */
+/** 风格配件，构建进头发网格（按风格，蒙皮到完整骨架）。 */
 function addGear(B, style, strandInfo, hatCtx = null) {
   const kind = style.gear;
-  const hidden = (p) => !!hatCtx && hatCtx.hidden(p); // accessories a hat covers are not built
-  const hb = (si, k) => `hair${strandInfo[si].bi}_${k}`; // bone of a style strand (indices shift when a hat drops some)
+  const hidden = (p) => !!hatCtx && hatCtx.hidden(p); // 被帽子遮住的配件不构建
+  const hb = (si, k) => `hair${strandInfo[si].bi}_${k}`; // 风格发丝的骨骼（帽子丢弃部分发丝时索引会变化）
   if (kind === 'wristbands') {
     for (const [s] of [['L'], ['R']]) {
       const el = R['fArm' + s], wr = R['hand' + s];
       const fd = wr.clone().sub(el).normalize();
       const side = new V3(1, 0, 0).addScaledVector(fd, -fd.x).normalize(), fw = new V3().crossVectors(fd, side).normalize();
       const nT = 20, c0 = wr.clone().addScaledVector(fd, -0.026);
-      // follows the forearm's flattened wrist section (lateral axis is 0.84 × the radius)
+      // 跟随前臂压扁的手腕截面（横向轴为半径的 0.84 倍）
       const ra = ARM_RADIUS(0.893) + 0.0004;
       const prof = [[-0.0105, 0.0006], [-0.0098, 0.0027], [-0.0082, 0.0036], [0.0082, 0.0036], [0.0098, 0.0027], [0.0105, 0.0006]];
       const rows = prof.map(([a, dr]) => { const row = []; for (let i = 0; i < nT; i++) { const th = (i / nT) * TAU; row.push(c0.clone().addScaledVector(fd, a).addScaledVector(side, (ra * ARM_FLAT(0.893) + dr) * Math.cos(th)).addScaledVector(fw, (ra + dr) * Math.sin(th))); } return row; });
@@ -1474,13 +1474,13 @@ function addGear(B, style, strandInfo, hatCtx = null) {
         weights: () => [['chest', 1]],
       });
     }
-    // headband resting behind the neck
+    // 搭在颈后的头带
     const [L, Rr] = cups;
     const top = (cp) => cp.c.clone().addScaledVector(cp.n, 0.02);
     const pts = [top(L), new V3(0.064, 1.0, -0.012), new V3(0.045, 1.012, -0.05), new V3(0, 1.016, -0.064), new V3(-0.045, 1.012, -0.05), new V3(-0.064, 1.0, -0.012), top(Rr)];
     const sw = sweep(pts, { seg: 16, radial: 6, capSteps: 2, radius: () => 0.0062, flat: 0.45, outward: (P, o) => o.set(P.x, 0, P.z + 0.006).normalize() });
     B.add(sw.geo, { ex: GEAR.plastic, color: gcol(-3, 1.15), weights: (p) => { const w = sstep(-0.01, -0.05, p.z) * 0.6; return [['chest', 1 - w], ['neck', w]]; } });
-    // kneepad on the right knee
+    // 右膝上的护膝
     const kn = R.shinR;
     const pad = superEllipsoid(0.034, 0.043, 0.0105, 0.42, 0.5, 10, 8, (q) => { q.z -= 16 * q.x * q.x; });
     pad.translate(kn.x, kn.y + 0.006, kn.z + 0.052);
@@ -1497,7 +1497,7 @@ function addGear(B, style, strandInfo, hatCtx = null) {
       B.add(g, { ex: GEAR.fabric, color: _c.setRGB(0.13, 0.13, 0.15), weights: () => [[dy > 0 ? 'thighR' : 'shinR', 0.75], [dy > 0 ? 'shinR' : 'thighR', 0.25]] });
     }
   } else if (kind === 'twin') {
-    // bobble ties at the tail roots
+    // 发尾根部的绒球扎带
     for (const tie of style.ties || []) {
       const [x, y, z, sx] = tie;
       const si = sx > 0 ? 0 : 1;
@@ -1509,7 +1509,7 @@ function addGear(B, style, strandInfo, hatCtx = null) {
       bead.translate(HEAD_C.x + x + 0.012 * sx, HEAD_C.y + y + 0.036, HEAD_C.z + z + 0.004);
       B.add(bead, { ex: GEAR.plastic, color: gcol(-1, 1.18), bone: hb(si, 0) });
     }
-    // star clip on the left bang
+    // 左侧刘海上的星形发夹
     const info = strandInfo[3];
     const smp = info && info.sample(0.45);
     if (smp && !hidden(smp.P)) {
@@ -1521,7 +1521,7 @@ function addGear(B, style, strandInfo, hatCtx = null) {
       B.add(st, { ex: GEAR.plastic, color: _c.setRGB(0.98, 0.94, 0.62), bone: hb(3, 1) });
     }
   } else if (kind === 'bob') {
-    // twin-bar barrette on the side-swept bang
+    // 斜刘海上的双杆发夹
     const info = strandInfo[6];
     if (info) {
       for (const [t, k] of [[0.62, 0], [0.7, 1]]) {
@@ -1533,7 +1533,7 @@ function addGear(B, style, strandInfo, hatCtx = null) {
         B.add(bar, { ex: GEAR.metal, color: k ? _c.setRGB(0.96, 0.8, 0.46) : gcol(-1, 1), bone: hb(6, 1) });
       }
     }
-    // carabiner + squid charm on the left hip, under the tee hem
+    // 左胯、T 恤下摆下的登山扣 + 鱿鱼挂饰
     const c0 = new V3(0.118, 0.683, 0.012);
     const ring = torus(0.0105, 0.0019, 5, 16); ring.scale(1, 1.45, 1); ring.rotateY(Math.PI / 2 - 0.25); ring.translate(c0.x, c0.y, c0.z);
     B.add(ring, { ex: GEAR.metal, color: gcol(-1, 1), bone: 'hips' });
@@ -1544,7 +1544,7 @@ function addGear(B, style, strandInfo, hatCtx = null) {
     B.add(charm, { ex: GEAR.plastic, color: gcol(-1, 1.12), bone: 'hips' });
     for (const sx of [1, -1]) { const e = superEllipsoid(0.0016, 0.0019, 0.001, 1, 1, 6, 4); e.translate(c0.x + 0.0072, c0.y - 0.032, c0.z + 0.001 + 0.0032 * sx); B.add(e, { ex: GEAR.plastic, color: _c.setRGB(0.02, 0.02, 0.03), bone: 'hips' }); }
   } else if (kind === 'pony') {
-    // chunky ruffled scrunchie gathering the tail (rides on the tail's root bone so the tail never slides out of it)
+    // 收束发尾的粗大荷叶边发圈（挂在发尾根骨上，使发尾永不滑脱）
     const info = strandInfo[0];
     const at = style.tie && new V3(...style.tie.at).add(HEAD_C);
     if (info && at && !hidden(at)) {
@@ -1554,14 +1554,14 @@ function addGear(B, style, strandInfo, hatCtx = null) {
       const g = ruffledRing(R0, 0.0135, 13, 0.0032, 10, 44);
       placeBasis(g, smp.o, smp.T, smp.P);
       B.add(g, { ex: GEAR.fabric, color: gcol(-2, 1.0), bone: hb(0, 0) });
-      // a small team-ink bead knotted on the scrunchie
+      // 系在发圈上的一颗小队墨水小珠
       const bead = superEllipsoid(0.0118, 0.0118, 0.0118, 1, 1, 12, 8);
       const bp = smp.P.clone().addScaledVector(smp.o, R0 + 0.012).addScaledVector(smp.b, 0.006);
       bead.translate(bp.x, bp.y, bp.z);
       B.add(bead, { ex: GEAR.plastic, color: gcol(-1, 1.18), bone: hb(0, 0) });
     }
   } else if (kind === 'crest') {
-    // two small hoops through the rim of the left ear (punk detail to go with the mohawk)
+    // 穿过左耳耳缘的两个小耳环（配合莫西干的朋克细节）
     const root = headSurf(EAR.az, EAR.el, -0.0085, new V3());
     const A = new V3(0.63, 0.43, -0.65).normalize();
     const F = new V3(0.46, 0.1, 0.88); F.addScaledVector(A, -F.dot(A)).normalize();
@@ -1575,7 +1575,7 @@ function addGear(B, style, strandInfo, hatCtx = null) {
       B.add(ring, { ex: GEAR.metal, color: _c.setRGB(0.86, 0.87, 0.9), bone: 'earL' });
     }
   } else if (kind === 'knot') {
-    // wrapped band at the base of the bun + a lacquered hairpin through it (both ride on the first coil's root)
+    // 发髻基部的缠绕发带 + 穿过它的漆面发簪（两者都挂在第一圈盘卷的根部）
     const K0 = new V3(...style.knot.at).add(HEAD_C), Rb = style.knot.r;
     if (!strandInfo[0] || hidden(K0)) return;
     const kb = hb(0, 0), ax = new V3(...(style.knot.axis || [0, 1, 0])).normalize();
@@ -1591,7 +1591,7 @@ function addGear(B, style, strandInfo, hatCtx = null) {
     ball.translate(bc.x, bc.y, bc.z);
     B.add(ball, { ex: GEAR.plastic, color: gcol(-1, 1.15), bone: kb });
   } else if (kind === 'swoop') {
-    // two crossed enamel bobby pins holding the short side back (on the scalp above the left ear)
+    // 固定短侧发的两根交叉珐琅一字夹（位于左耳上方头皮）
     for (const [a0, tilt] of [[0.0, 0.55], [0.018, -0.5]]) {
       const n = new V3(); const c = headSurf(1.2 + a0, 0.5, capOffset(1.2 + a0, 0.5) + 0.0045, new V3(), n);
       if (hidden(c)) continue;
@@ -1604,13 +1604,13 @@ function addGear(B, style, strandInfo, hatCtx = null) {
     }
   }
 }
-/** Parameter of the curve point closest to `p` (coarse scan + refine). */
+/** 曲线上最接近 `p` 的点的参数（粗扫描 + 细化）。 */
 function closestT(curve, p) {
   let best = 0, bd = 1e9; const q = new V3();
   for (let k = 0; k <= 200; k++) { curve.getPointAt(k / 200, q); const d = q.distanceToSquared(p); if (d < bd) { bd = d; best = k / 200; } }
   return best;
 }
-/** Ruffled ring (scrunchie) around +Y: ring radius R, tube radius r with `n` puffs of amplitude `amp`. */
+/** 绕 +Y 的荷叶边环（发圈）：环半径 R，管半径 r，带 `n` 个振幅 `amp` 的鼓包。 */
 function ruffledRing(R, r, n, amp, rs, ts) {
   const g = new THREE.TorusGeometry(R, r, rs, ts);
   const P = g.attributes.position; const v = new V3(), c = new V3();
@@ -1618,7 +1618,7 @@ function ruffledRing(R, r, n, amp, rs, ts) {
     v.fromBufferAttribute(P, i);
     const th = Math.atan2(v.y, v.x);
     c.set(Math.cos(th) * R, Math.sin(th) * R, 0);
-    const d = v.clone().sub(c); const cp = d.dot(c) / (R * r); // cos(psi): +1 on the outer rim
+    const d = v.clone().sub(c); const cp = d.dot(c) / (R * r); // cos(psi)：在外缘为 +1
     const puff = 1 + (amp / r) * Math.cos(th * n) * (0.55 + 0.45 * cp);
     d.multiplyScalar(puff); d.z *= 1.15;
     v.copy(c).add(d); P.setXYZ(i, v.x, v.y, v.z);
@@ -1626,11 +1626,11 @@ function ruffledRing(R, r, n, amp, rs, ts) {
   g.rotateX(-Math.PI / 2);
   return finalize(g);
 }
-// helpers for the headphone cup lathe (height along the cup axis / radius from it)
+// 耳机罩旋转体的辅助函数（沿罩轴的高度 / 距其半径）
 function cgY(g, i, c, n) { const P = g.attributes.position; return (P.getX(i) - c.x) * n.x + (P.getY(i) - c.y) * n.y + (P.getZ(i) - c.z) * n.z; }
 function radial(g, i, c, n) { const P = g.attributes.position; const v = new V3(P.getX(i) - c.x, P.getY(i) - c.y, P.getZ(i) - c.z); const h = v.dot(n); return v.addScaledVector(n, -h).length(); }
 
-/** Hairline-aligned scalp cap with a thick rolled lip. */
+/** 对齐发际线的头皮帽，带厚卷边。 */
 function buildCap(pole = null, hat = null) {
   const nA = 48, K = 10;
   const rowsSpec = [[-0.012, 'in'], [-0.006, 'lip0'], [0.0, 'lip1'], [0.016, 'lip2'], [0.042, 'full']];
@@ -1655,12 +1655,12 @@ function buildCap(pole = null, hat = null) {
     });
   }
   const top = headSurf(0, Math.PI / 2, capOffset(0, Math.PI / 2), new V3());
-  // under a dome hat the cap is never seen: drop every quad well inside the rim (and the pole fan)
+  // 在穹顶帽下发帽永不可见：丢弃所有位于帽檐内侧深处的四边形（以及极点扇形）
   const under = hat && hat.rim ? (i, j) => { for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const m = meta[Math.min(rows.length - 1, j + dj)][(i + di) % nA]; if (m[1] < hat.rim(m[0]) + 0.09) return false; } return true; } : null;
   const g = gridGeo(rows, { wrapU: true, poles: under ? {} : { end: top }, skip: under, outward: HEAD_C, uv: (i, j) => [meta[j][i % nA][0], meta[j][i % nA][1]], poleUv: { end: [0, Math.PI / 2] } });
-  // uv = stereographic coordinates of the head direction about the style's groove pole (the crown by default; the
-  // ponytail tie or the side part for styles that gather their hair elsewhere). The shader rebuilds (az, el) about that
-  // pole per fragment, so the bundle grooves radiate from it with no interpolation seam.
+  // uv = 头部方向关于该风格凹槽极点的球极坐标（默认是头顶；
+  // 对在别处束发的风格则为马尾扎点或侧分线）。着色器会围绕该
+  // 极点在每个片元处重建 (az, el)，使发束凹槽从该极点辐射且无插值接缝。
   {
     const q = new THREE.Quaternion().setFromUnitVectors(new V3(...(pole || [0, 1, 0])).normalize(), new V3(0, 1, 0));
     const UV = g.attributes.uv, d = new V3();
@@ -1677,31 +1677,31 @@ function buildCap(pole = null, hat = null) {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Headgear (style.hat). Dome hats built into the hair mesh (same skinning / material as the style's gear):
-//  • rim(az): the hat's edge as a head elevation per azimuth (clears the brows at the front and the ears at the sides);
-//  • every tentacle is re-rooted where it leaves the rim: the covered part is not built, the bone chain starts at the
-//    exit so the springs swing only what shows, and strands that would leave through the crown (spikes, crests, high
-//    buns — anything that exits more than exitMax off the scalp) are dropped; styles with a hat-compatible variant
-//    (`underHat`: low ponytail, low bun, low twin tails) switch to it;
-//  • the inner surface sits on the scalp cap and flares over the hair emerging at the rim (a blurred height field of
-//    the kept strands near their exits), so nothing pokes through at rest or when the strands swing outward.
+// 头饰（style.hat）。穹顶帽构建进头发网格（与风格装备相同的蒙皮 / 材质）：
+//  • rim(az)：帽子边缘按方位角表示的头部仰角（前方避开眉毛，两侧避开耳朵）；
+//  • 每根触手在离开帽檐处重新扎根：被遮盖部分不构建，骨骼链从
+//   出口处开始，使弹簧只摆动可见部分；而会从帽顶穿出的发丝（尖刺、冠发、高
+//   发髻——任何离开头皮超过 exitMax 的都）被丢弃；具有帽子兼容变体的风格
+//   （`underHat`：低马尾、低发髻、低双马尾）切换为该变体；
+//  • 内表面贴在头皮帽上，并在帽檐处外扩到从那里露出的头发之上（由
+//   保留发丝在其出口附近的高度场模糊得到），因此静止或发丝外摆时都不会穿出。
 // ------------------------------------------------------------------------------------------------
 const rimTable = (tab) => { const k = tab.map((e) => e[0]), v = tab.map((e) => e[1]); return (az) => interpTable(k, v, Math.abs(az)); };
 export const HAT_KINDS = [
   { name: 'none' },
-  { // snapback: structured six-panel crown (taller at the front), curved bill, strap + snaps at the back
+  { // 平檐棒球帽：结构化六片帽冠（前部更高）、弧形帽檐、后部调节带 + 按扣
     name: 'cap', cls: 4, col: [-3, 1.22], thick: 0.0058, exitMax: 0.05, flare: 0.006, rows: [0, 0.025, 0.07, 0.14, 0.22, 0.32], crown: 8,
     rim: rimTable([[0, 0.63], [0.6, 0.6], [1.2, 0.42], [1.6, 0.29], [2.3, 0.12], [Math.PI, 0.03]]),
     lift: (az, el) => 0.019 * Math.max(0, Math.cos(az)) ** 1.5 * sstep(0.62, 1.05, el) * (1 - 0.35 * sstep(1.25, 1.57, el)) + 0.012 * sstep(0.75, 1.45, el),
     shape: () => 0,
   },
-  { // beanie: knit dome with a folded cuff (team stripe) and a pom-pom
+  { // 毛线帽：针织穹顶，带翻折帽边（队色条纹）和绒球
     name: 'beanie', cls: 5, col: [-2, 1.0], thick: 0.0085, exitMax: 0.052, flare: 0.009, rows: [0, 0.012, 0.09, 0.17, 0.186, 0.196, 0.206, 0.22, 0.27, 0.32], crown: 7,
     rim: rimTable([[0, 0.67], [0.6, 0.62], [1.2, 0.43], [1.6, 0.28], [2.3, 0.05], [Math.PI, -0.05]]),
     lift: (az, el) => 0.006 + 0.013 * Math.max(0, -Math.cos(az)) * sstep(0.3, 1.1, el) * (1 - 0.5 * sstep(1.2, 1.57, el)),
     shape: (az, e) => 0.0068 * sstep(-0.01, 0.012, e) * (1 - sstep(0.188, 0.206, e)) + 0.0012 * gauss(e - 0.197, 0.008),
   },
-  { // bucket hat: soft crown with a team band, stitched brim all the way round (sloping down)
+  { // 渔夫帽：软帽冠带队色饰带，整圈缝制帽檐（向下倾斜）
     name: 'bucket', cls: 6, col: [-4, 1.06], thick: 0.0062, exitMax: 0.05, flare: 0.008, rows: [0, 0.03, 0.08, 0.14, 0.22, 0.32], crown: 7,
     rim: rimTable([[0, 0.63], [0.6, 0.59], [1.2, 0.43], [1.6, 0.31], [2.3, 0.12], [Math.PI, 0.04]]),
     lift: (az, el) => 0.016 * sstep(0.45, 1.0, el) * (1 - 0.55 * sstep(1.15, 1.57, el)) + 0.004,
@@ -1709,7 +1709,7 @@ export const HAT_KINDS = [
   },
 ];
 
-/** Classify every strand against a dome hat and build the clearance field the hat's inner surface follows. */
+/** 对每根发丝相对穹顶帽分类，并构建帽子内表面所遵循的间隙场。 */
 function analyseHat(hat, specs) {
   const N = 180; const tmp = new V3(), d = new V3(), sk = new V3();
   const cut = []; const hs = [];
@@ -1727,10 +1727,10 @@ function analyseHat(hat, specs) {
     const kx = Math.min(N, last + 1), tExit = kx / N;
     if (tExit > 0.88 || S[kx].off > hat.exitMax) { cut[sp.si] = { keep: false, tExit }; continue; }
     cut[sp.si] = { keep: true, tExit };
-    // the hidden stub (built from tExit - 0.045) and the first free stretch below the rim must clear the hat
+    // 隐藏短桩（从 tExit - 0.045 起构建）与帽檐下方的第一段自由部分必须避开帽子
     for (let k = Math.max(0, kx - Math.ceil(0.075 * N)); k <= Math.min(N, kx + Math.ceil(0.035 * N)); k++) hs.push(S[k]);
   }
-  // clearance field (radial height above the skin) on an (az, el) grid: splat, dilate, blur
+  // (az, el) 网格上的间隙场（高于皮肤的径向高度）：溅射、膨胀、模糊
   const nA = 72, nE = 40, e0 = -0.4, e1 = 1.6;
   let F = new Float32Array(nA * nE);
   const ang = (a1, e1_, a2, e2) => { const da = Math.atan2(Math.sin(a1 - a2), Math.cos(a1 - a2)) * Math.cos((e1_ + e2) / 2); return Math.hypot(da, e1_ - e2); };
@@ -1752,12 +1752,12 @@ function analyseHat(hat, specs) {
     const at = (i, j) => F[j * nA + (((i % nA) + nA) % nA)];
     return lerp(lerp(at(i0, j0), at(i0 + 1, j0), a), lerp(at(i0, j0 + 1), at(i0 + 1, j0 + 1), a), b);
   };
-  // inner surface: sits on the scalp cap; near the rim it may flare (≤ hat.flare) over the hair that emerges there —
-  // the rest of that hair is tucked flat under the rim instead (see tuck), so the crown stays a clean shape
+  // 内表面：贴在头皮帽上；靠近帽檐处可外扩（≤ hat.flare）到从那里露出的头发之上——
+  // 其余头发则被压平收进帽檐下（见 tuck），使帽冠保持干净外形
   const base = (az, el) => capOffset(az, el) + 0.0045 + hat.lift(az, el);
   const offIn = (az, el) => { const b = base(az, el); const rz = 1 - sstep(0.05, 0.2, el - hat.rim(az)); return b + rz * clamp(H(az, el) + 0.0028 - b, 0, hat.flare); };
-  // max radial offset allowed for hair geometry at (az, el): under the hat, just inside its inner surface; below the
-  // rim it opens up quickly so the tentacles fan out from under the edge
+  // (az, el) 处头发几何体允许的最大径向偏移：帽子下方为刚好在其内表面之内；帽檐
+  // 下方则迅速放开，使触手从边缘下方散开
   const tuck = (az, el) => {
     const rim = hat.rim(az);
     if (el >= rim) return offIn(az, el) - 0.0015;
@@ -1772,13 +1772,13 @@ function analyseHat(hat, specs) {
   return { cut, H, offIn, tuck, hidden, hat };
 }
 
-/** Build the hat mesh (dome + its trims) into the hair builder. */
+/** 将帽子网格（穹顶 + 其饰件）构建进头发构建器。 */
 function buildHat(B, hat, ctx) {
   const nA = 48, T = hat.thick, offIn = ctx.offIn;
   const azs = []; for (let i = 0; i < nA; i++) azs.push(-Math.PI + (i / nA) * TAU);
   const at = (az, el, off, out = new V3(), nOut = undefined) => headSurf(az, el, off, out, nOut);
   const outer = (az, e) => { const el = hat.rim(az) + e; return offIn(az, el) + T + hat.shape(az, e); };
-  // rows: hidden inner tuck → rounded lip → outer surface (dense near the rim for cuffs/bands) → crown → pole
+  // 行：隐藏的内收边 → 圆润唇边 → 外表面（帽檐附近加密以表现帽边/饰带）→ 帽冠 → 极点
   const rowE = [], rowOff = [], rowV = [];
   const addRow = (eFn, offFn, v) => { rowE.push(eFn); rowOff.push(offFn); rowV.push(v); };
   addRow(() => 0.07, (az, e) => offIn(az, hat.rim(az) + e), -0.08);
@@ -1794,17 +1794,17 @@ function buildHat(B, hat, ctx) {
   B.add(dome, { ex: tint, uv: true, color: gcol(hat.col[0], hat.col[1]), bone: 'head' });
   const n = new V3(), p = new V3();
   if (hat.name === 'cap') {
-    // bill: a curved half-ellipse plate hanging off the front rim (top in the crown colour, team underside)
+    // 帽檐：从前方帽檐伸出的弯曲半椭圆板（上面为帽冠颜色，底面为队色）
     const nu = 18, ns = 7, L0 = 0.084, TH = 0.0052;
     const base = (u, out) => { const az = u * 0.98; const el = hat.rim(az); return at(az, el, offIn(az, el) + T * 0.6, out); };
     const dirAt = (u) => { const az = u * 0.98; return new V3(Math.sin(az) * 1.0, -0.24, Math.cos(az)).normalize(); };
     const topPt = (u, sN) => {
       const L = L0 * Math.sqrt(Math.max(0, 1 - u * u)) + 0.004;
       const q = base(u, new V3()).addScaledVector(dirAt(u), sN * L);
-      q.y -= 0.02 * u * u * sN + 0.004 * sN * sN;   // curved bill: sides droop
+      q.y -= 0.02 * u * u * sN + 0.004 * sN * sN;   // 弧形帽檐：两侧下垂
       return q;
     };
-    const loop = []; // cross-section: top from base → edge, round the front edge, bottom back to base
+    const loop = []; // 横截面：顶部从基部 → 边缘，绕过前缘，底部回到基部
     const sTop = [0, 0.2, 0.45, 0.7, 0.88, 1.0];
     for (const sN of sTop) loop.push([sN, 0]);
     loop.push([1.02, 0.5]);
@@ -1816,11 +1816,11 @@ function buildHat(B, hat, ctx) {
     }
     const bill = gridGeo(rowsB, { wrapU: true, outward: (q, out) => { out.set(0, q.y + 0.5, 0); }, uv: (i, j) => [j / nu, 2 + (i < loop.length ? loop[i][0] + (loop[i][1] > 0.75 ? 1.2 : 0) : 0)] });
     B.add(bill, { ex: tint, uv: true, color: (q, i) => { const uvA = bill.attributes.uv; return uvA.getY(i) > 3.1 ? gcol(-1, 0.86) : gcol(hat.col[0], hat.col[1]); }, bone: 'head' });
-    // top button
+    // 顶部按扣
     const btn = superEllipsoid(0.0105, 0.0052, 0.0105, 0.7, 1, 12, 6);
     at(0, Math.PI / 2, offIn(0, Math.PI / 2) + T + 0.001, p); btn.translate(p.x, p.y, p.z);
     B.add(btn, { ex: tint, color: gcol(-1, 1.0), bone: 'head' });
-    // back strap + snaps
+    // 后调节带 + 按扣
     {
       const e = 0.04, az = Math.PI; const c = at(az, hat.rim(az) + e, outer(az, e) + 0.0012, new V3(), n);
       const strap = superEllipsoid(0.034, 0.0072, 0.0022, 0.35, 0.4, 12, 6, (q) => { q.z -= 3.5 * q.x * q.x; });
@@ -1833,12 +1833,12 @@ function buildHat(B, hat, ctx) {
       }
     }
   } else if (hat.name === 'beanie') {
-    // pom-pom: a fluffy ball of yarn on top (team colour)
+    // 绒球：顶部蓬松的毛线球（队色）
     const pom = superEllipsoid(0.03, 0.027, 0.03, 1, 1, 14, 10, (q) => { const k = 1 + 0.09 * Math.sin(q.x * 420) * Math.sin(q.y * 390 + 1.3) * Math.sin(q.z * 410 + 2.1); q.multiplyScalar(k); });
     at(0, 1.5, offIn(0, 1.5) + T + 0.018, p); pom.translate(p.x, p.y, p.z - 0.004);
     B.add(pom, { ex: GEAR.fabric, color: gcol(-1, 1.08), bone: 'head' });
   } else if (hat.name === 'bucket') {
-    // brim: a stitched ring sloping down and out from the rim, top + rolled edge + underside (wraps round)
+    // 帽檐：从帽檐斜向下外伸的缝制环带，上表面 + 卷边 + 底面（整圈环绕）
     const rowsR = [], vR = [];
     const prof = [[0.0, 0, -0.002], [0.35, 0, 0], [0.75, 0, 0], [0.97, 0, 0], [1.02, 0.5, 0], [0.97, 1, 0], [0.6, 1, 0], [0.0, 1, -0.002]];
     for (const [sN, side, inset] of prof) {
@@ -1858,10 +1858,10 @@ function buildHat(B, hat, ctx) {
   }
 }
 
-/** Everything needed to sweep one strand (built once per style variant; `si` = the style's strand index). */
+/** 扫掠一根发丝所需的全部数据（每个风格变体构建一次；`si` = 该风格的发丝索引）。 */
 function strandSpec(sd, si, capCenter) {
   const pts = sd.pts.map((cp) => strandPoint(cp, sd.r0, sd.flat, new V3()));
-  // curled tip: extend the last segment and roll it outward (away from the head) / upward
+  // 卷曲尖端：延长最后一段并向外（远离头部）/ 向上卷起
   if (sd.curl) {
     const a = pts[pts.length - 2], b = pts[pts.length - 1];
     const d = b.clone().sub(a).normalize();
@@ -1872,12 +1872,12 @@ function strandSpec(sd, si, capCenter) {
     pts.push(b.clone().addScaledVector(d, len * 1.05).addScaledVector(out, len * 1.1 * k).add(new V3(0, len * 0.35 * Math.abs(k), 0)));
   }
   const radius = (t) => {
-    let r = lerp(sd.r0, sd.r1 * 0.92, Math.pow(sstep(0.0, 0.88, t), sd.taper ?? 0.78)); // firm taper (taper > 1 stays full longer)
-    if (!sd.noClub) r *= 1 + 0.24 * Math.exp(-(((t - 0.83) / 0.06) ** 2));          // tentacle club near the tip
+    let r = lerp(sd.r0, sd.r1 * 0.92, Math.pow(sstep(0.0, 0.88, t), sd.taper ?? 0.78)); // 坚实收细（taper > 1 时保持满粗更久）
+    if (!sd.noClub) r *= 1 + 0.24 * Math.exp(-(((t - 0.83) / 0.06) ** 2));          // 靠近尖端的触手棒状部
     return r * lerp(1, 0.62, sstep(0.91, 1, t));
   };
-  // lens-shaped ribbon: thin crisp edges, a soft ridge along the top, flatter sucker side underneath.
-  // Fin strands (out: 'x') are flattened sideways instead (a mohawk blade) with a symmetric lens section.
+  // 透镜状带状：薄而利落的边缘，顶部有柔和脊线，下方为更平的吸盘侧。
+  // 鳍状发丝（out: 'x'）则改为侧向压扁（莫西干刀片），采用对称透镜截面。
   const fin = sd.out === 'x';
   const section = fin
     ? (c, s) => [c * (1 - 0.3 * s * s), s]
@@ -1891,15 +1891,15 @@ function strandSpec(sd, si, capCenter) {
   const flat = (t) => lerp(sd.flat * 0.62, Math.min(0.78, sd.flat + 0.24), sstep(0.5, 0.92, t));
   const outward = fin ? (P, o) => o.set(1, 0, 0) : (P, o) => o.copy(P).sub(capCenter).normalize();
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => p.clone()), false, 'centripetal');
-  // half-thickness toward the scalp normal (how far the strand's top stands off its centreline)
+  // 沿头皮法线的半厚（发丝顶部高出其中心线的距离）
   const top = (t) => (fin ? 1 : 1.2 * flat(t)) * radius(t);
   return { sd, si, pts, radius, section, twist, flat, outward, fin, curve, top };
 }
 
 /**
- * Sweep one strand into the hair mesh and set its bone chain. tExit > 0 re-roots it under a hat: the part before
- * tExit is hidden under the hat (only a short stub is built), the bones start where it leaves the rim, and every
- * profile (radius, flattening, twist, shading t) keeps the untrimmed strand's parametrisation so it looks the same.
+ * 将一根发丝扫掠进头发网格并设置其骨骼链。tExit > 0 时在帽子下重新扎根：tExit 之前的部分
+ * 藏在帽子下（仅构建一小段短桩），骨骼从离开帽檐处开始，每个
+ * 轮廓（半径、压扁、扭转、着色 t）都沿用未裁剪发丝的参数化，使其外观一致。
  */
 function buildStrand(B, sp, si, tExit, rest, meta, hatCtx = null) {
   const { sd } = sp;
@@ -1914,8 +1914,8 @@ function buildStrand(B, sp, si, tExit, rest, meta, hatCtx = null) {
     flat: t0 > 0 ? (t) => sp.flat(map(t)) : sp.flat,
   });
   if (hatCtx) {
-    // tuck: any vertex standing proud of the hat's inner surface (the hidden stub, a ribbon edge brushing the rim) is
-    // pulled radially under it; just below the rim the limit opens up so the tentacle fans out from under the edge
+    // 收边：任何高出帽子内表面的顶点（隐藏短桩、擦过帽檐的带边缘）都会
+    // 沿径向被拉到其下方；帽檐正下方限制放开，使触手从边缘下方散开
     const P = sw.geo.attributes.position; const v = new V3(), d = new V3(), sk = new V3(); let moved = false;
     for (let i = 0; i < P.count; i++) {
       v.fromBufferAttribute(P, i); d.subVectors(v, HEAD_C); const r = d.length(); d.divideScalar(r);
@@ -1925,7 +1925,7 @@ function buildStrand(B, sp, si, tExit, rest, meta, hatCtx = null) {
     }
     if (moved) sw.geo.computeVertexNormals();
   }
-  // bone chain on the free part [tExit, 1] (param of this sweep: tb)
+  // 自由部分 [tExit, 1] 上的骨骼链（本次扫掠的参数：tb）
   const tb = (u) => (lerp(tExit, 1, u) - t0) / (1 - t0);
   const bt = [0, 0.34, 0.67];
   for (let k = 0; k < HAIR_SEGS; k++) rest[`hair${si}_${k}`] = sw.curve.getPointAt(tb(bt[k]));
@@ -1943,7 +1943,7 @@ function buildStrand(B, sp, si, tExit, rest, meta, hatCtx = null) {
       if (t > 5 / 6) { w[2][1] = 1; w[1][1] = 0; }
       const wt = sstep(0.84, 0.95, t);
       if (wt > 0) { for (const e of w) e[1] *= 1 - wt; w.push([`hairTip${si}`, wt]); }
-      // the stub hidden under a hat is pinned to the head (only what leaves the rim swings)
+      // 藏在帽子下的短桩固定在头上（只有离开帽檐的部分摆动）
       if (tExit > 0) { const kh = 1 - sstep(tExit - 0.016, tExit, map(tA[i])); if (kh > 0) { for (const e of w) e[1] *= 1 - kh; w.push(['head', kh]); } }
       return w;
     },
@@ -1951,20 +1951,20 @@ function buildStrand(B, sp, si, tExit, rest, meta, hatCtx = null) {
   const first = tExit > 0 ? rest[`hair${si}_0`] : pts[0];
   const dir = pts[pts.length - 1].clone().sub(first);
   meta.push({ dir: dir.clone().normalize(), len: dir.length(), K: sd.K, G: sd.G });
-  // sample(t) in the ORIGINAL strand parametrisation (gear placement); null where the strand is hidden by a hat
+  // 原始发丝参数化下的 sample(t)（装备放置用）；发丝被帽子遮挡处为 null
   const sample = (t) => (t < tExit + 0.02 ? null : sw.sample((t - t0) / (1 - t0)));
   return { sw, sd, bi: si, t0, tExit, sample };
 }
 
-// Brow shapes (style.brows). t = 0 inner end (near the nose) → 1 outer end. el(t) is the stroke's elevation on the head,
-// r(t) its radius. 0 is the original stroke (unchanged); the others are painted-ink variants for the locker.
+// 眉形（style.brows）。t = 0 内端（近鼻侧）→ 1 外端。el(t) 是笔画在头部的仰角，
+// r(t) 是其半径。0 为原始笔画（不变）；其余是用于更衣室的涂墨变体。
 export const BROW_KINDS = [
   { name: 'classic', el: (t) => BROW.el + 0.045 * Math.sin(Math.PI * (t * 0.8 + 0.12)) - 0.014 * t, r: (t) => 0.0092 * (0.5 + 0.5 * Math.sin(Math.PI * (0.22 + 0.72 * t))) * lerp(1.15, 0.7, t), az1: BROW.az1 },
-  // bold: thick, low and level with a slight downward slant toward the nose (determined)
+  // bold：粗、低而平直，向鼻侧略微下斜（坚毅）
   { name: 'bold', el: (t) => BROW.el - 0.004 + 0.022 * Math.sin(Math.PI * (t * 0.7 + 0.2)) + 0.01 * t, r: (t) => 0.0128 * (0.62 + 0.38 * Math.sin(Math.PI * (0.18 + 0.7 * t))) * lerp(1.12, 0.82, t), az1: BROW.az1 + 0.02 },
-  // arched: high, thin, elegant arch that tapers to a fine tail
+  // arched：高、细、优雅的拱形，收细成精致眉尾
   { name: 'arched', el: (t) => BROW.el + 0.012 + 0.07 * Math.sin(Math.PI * (t * 0.86 + 0.08)) - 0.02 * t, r: (t) => 0.0078 * (0.55 + 0.45 * Math.sin(Math.PI * (0.2 + 0.75 * t))) * lerp(1.1, 0.55, t), az1: BROW.az1 + 0.03 },
-  // straight: short, blunt, perfectly level bars
+  // straight：短、钝、完全水平的横条
   { name: 'straight', el: (t) => BROW.el + 0.022 + 0.004 * Math.sin(Math.PI * t), r: (t) => 0.0104 * (0.82 + 0.18 * Math.sin(Math.PI * (0.1 + 0.8 * t))), az1: BROW.az1 - 0.05 },
 ];
 
@@ -1973,12 +1973,12 @@ function buildHair(styleIdx, hatIdx = 0, browIdx = 0) {
   const hat = HAT_KINDS[hatIdx] || HAT_KINDS[0];
   const B = new Builder();
   const rest = {}; const meta = [];
-  // ---- scalp cap
+  // ---- 头皮帽
   {
     const { geo, col } = buildCap(style.cap?.pole, hat);
     B.add(geo, { bone: 'head', ex: -0.08, uv: true, color: (p, i) => _c.setRGB(col[i * 3], col[i * 3 + 1], col[i * 3 + 2]) });
   }
-  // ---- brows: tapered ink strokes on the brow bones (shape per style.brows)
+  // ---- 眉毛：眉骨上的渐细墨笔画（形状由 style.brows 决定）
   const bk = BROW_KINDS[browIdx] || BROW_KINDS[0];
   for (const [s, sx] of [['L', 1], ['R', -1]]) {
     const pts = []; const q = new V3();
@@ -1986,12 +1986,12 @@ function buildHair(styleIdx, hatIdx = 0, browIdx = 0) {
     const st = sweep(pts, { seg: 10, radial: 6, capSteps: 2, radius: bk.r, flat: 0.5, outward: (P, o) => o.copy(P).sub(HEAD_C).normalize() });
     B.add(st.geo, { bone: 'brow' + s, ex: -0.62, color: _c.setRGB(0, 0, 0) });
   }
-  // ---- strands: specs first, so a hat can analyse (and re-root / drop) them before anything is built
+  // ---- 发丝：先构建规格，使帽子能在构建任何内容前分析（并重新扎根 / 丢弃）它们
   const capCenter = HEAD_C.clone().add(new V3(0, -0.02, -0.005));
-  const vs = hat.rim && style.underHat ? { ...style, ...style.underHat } : style; // hat-compatible variant (low tail / bun)
+  const vs = hat.rim && style.underHat ? { ...style, ...style.underHat } : style; // 帽子兼容变体（低马尾 / 低发髻）
   const specs = vs.strands.map((sd, si) => strandSpec(sd, si, capCenter));
   const hatCtx = hat.rim ? analyseHat(hat, specs) : null;
-  const strandInfo = []; let bi = 0; // strandInfo is indexed by the style's strand index (null = dropped under the hat)
+  const strandInfo = []; let bi = 0; // strandInfo 按风格的发丝索引访问（null = 被帽子丢弃）
   for (const sp of specs) {
     const cut = hatCtx ? hatCtx.cut[sp.si] : { keep: true, tExit: 0 };
     if (!cut.keep) { strandInfo.push(null); continue; }
@@ -2006,7 +2006,7 @@ function buildHair(styleIdx, hatIdx = 0, browIdx = 0) {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Tank glass + ink fill (tank-local: capsule axis = +Y)
+// 墨水罐玻璃 + 墨水填充（罐局部：胶囊轴 = +Y）
 // ------------------------------------------------------------------------------------------------
 function buildTankParts() {
   const T = TANK; const chest = REST_BODY.chest;
@@ -2019,7 +2019,7 @@ function buildTankParts() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Squid form: one continuous mantle with blended arrowhead fins, raised visor band, big eyes, ten tentacles
+// 鱿鱼形态：一体连续外套膜，带融合的箭头状鳍、凸起护目带、大眼、十条触手
 // ------------------------------------------------------------------------------------------------
 const SQ_PROF = [[0, -0.034], [0.07, -0.03], [0.108, -0.009], [0.126, 0.03], [0.131, 0.08], [0.127, 0.13], [0.114, 0.175], [0.099, 0.214], [0.081, 0.254], [0.059, 0.298], [0.035, 0.34], [0.015, 0.366], [0, 0.375]];
 const SQ_ZS = 0.86;
@@ -2030,7 +2030,7 @@ function sqPoint(th, y, off, out) {
   const s = Math.sin(th), c = Math.cos(th);
   const f = sqFin(y) * Math.pow(Math.abs(s), 7);
   out.set(s * r + Math.sign(s) * f, y, c * r * SQ_ZS * (1 - 0.8 * Math.min(1, f / 0.05) * Math.pow(Math.abs(s), 4)));
-  out.y -= 0.02 * f * 3 * Math.pow(Math.abs(s), 7);   // wing tips sweep slightly down
+  out.y -= 0.02 * f * 3 * Math.pow(Math.abs(s), 7);   // 翼尖略微下掠
   return out;
 }
 function sqSurfN(th, y, off, out) {
@@ -2041,7 +2041,7 @@ function sqSurfN(th, y, off, out) {
 
 function buildSquid() {
   const body = new Builder(), dark = new Builder(), eyes = new Builder();
-  // ---- mantle + fins
+  // ---- 外套膜 + 鳍
   {
     const nT = 44;
     const ys = densitySamples(34, -0.034, 0.375, (y) => 1 + 1.4 * gauss(y - 0.2, 0.05) + 0.8 * gauss(y + 0.02, 0.03));
@@ -2058,7 +2058,7 @@ function buildSquid() {
       },
     });
   }
-  // ---- tentacles (8 short arms + 2 longer feelers at the back)
+  // ---- 触手（8 条短腕 + 后方 2 条较长的触须）
   const N = 10;
   for (let k = 0; k < N; k++) {
     const a = (k / N) * TAU + 0.31;
@@ -2071,7 +2071,7 @@ function buildSquid() {
     const tA = sw.t, cA = sw.cs;
     body.add(sw.geo, { ex: 1, uv: (i) => [tA[i], cA[i]], color: (p, i) => _c.setRGB(0.12 + 0.3 * tA[i] - 0.25 * (1 - tA[i]) * 0.5, tA[i], k / N) });
   }
-  // ---- raised visor band with rolled edges + eye sockets
+  // ---- 带卷边的凸起护目带 + 眼窝
   {
     const nu = 40, nv = 10;
     const rows = [];
@@ -2099,7 +2099,7 @@ function buildSquid() {
 }
 
 // ------------------------------------------------------------------------------------------------
-// Caches
+// 缓存
 // ------------------------------------------------------------------------------------------------
 let _shared = null;
 const _hair = new Map();
@@ -2108,8 +2108,8 @@ export function getKidShared() {
   return _shared;
 }
 /**
- * Hair-mesh key of a style: accepts a style object ({ hair, hat, brows, … }) or a bare hair index (legacy callers).
- * The hair mesh carries the tentacles, scalp cap, brows, style accessories and headgear, so all three select it.
+ * 风格的头发网格键：接受风格对象（{ hair, hat, brows, … }）或裸头发索引（旧调用方）。
+ * 头发网格包含触手、头皮帽、眉毛、风格配件和头饰，因此三者都选择它。
  */
 const wrapN = (v, n) => ((Math.round(+v || 0) % n) + n) % n;
 function hairKey(st) {
@@ -2133,9 +2133,9 @@ export function getBoneInverses(st) {
   if (!_inv.has(ks)) { const rest = getRestPositions(st); _inv.set(ks, BONE_NAMES.map((n) => new THREE.Matrix4().makeTranslation(-rest[n].x, -rest[n].y, -rest[n].z))); }
   return _inv.get(ks);
 }
-/** Cloth (garment) mesh for a style — every outfit currently shares the tee cut (patterns/colours are shader-side). */
+/** 风格的布料（服装）网格——目前所有套装共用 T 恤版型（图案/颜色在着色器侧）。 */
 export function getClothGeo(st) { return getKidShared().cloth; }
-/** Triangle count of the visible meshes under an object (for budgets / the lab). */
+/** 对象下可见网格的三角形数量（用于预算 / 实验室）。 */
 export function countTriangles(obj) {
   let n = 0;
   obj.traverseVisible((o) => { if (o.isMesh && o.geometry) { const g = o.geometry; n += (g.index ? g.index.count : g.attributes.position.count) / 3; } });

@@ -1,4 +1,4 @@
-// Level surface material: MeshPhysicalMaterial + injected procedural surface patterns and the wet ink layer.
+// 关卡表面材质：MeshPhysicalMaterial + 注入的程序化表面图案和湿墨层。
 import * as THREE from 'three';
 import { TEXLIB_GLSL } from './texlib.js';
 import { G } from '../core/ctx.js';
@@ -19,53 +19,53 @@ export function createLevelMaterial(paintTexture, atlasSize, muralTexture = null
     uInkGlow: { value: 0.06 },
     uMural: { value: muralTexture },
     uLight: { value: opts.lightmap || null },
-    uSeeA: { value: new THREE.Vector3() },   // camera position
-    uSeeB: { value: new THREE.Vector3() },   // player chest
+    uSeeA: { value: new THREE.Vector3() },   // 相机位置
+    uSeeB: { value: new THREE.Vector3() },   // 玩家胸部
     uSeeOn: { value: 0 },
-    uSeeFeet: { value: 0 },                  // local player's feet height (set per draw below)
-    uSeeA2C: { value: 0 },                   // 1 when drawing into a multisampled target (alpha-to-coverage fade)
+    uSeeFeet: { value: 0 },                  // 本地玩家脚部高度（在下方每次绘制时设置）
+    uSeeA2C: { value: 0 },                   // 绘制到多重采样目标时为 1（alpha-to-coverage 淡出）
     uAO: { value: opts.lightmap ? 1.0 : 0.0 },
     uAtlasSize: { value: atlasSize },
-    uPpm: { value: opts.ppm || 20 },          // atlas texels per metre (from the paint system, set per draw)
-    ...inkUniforms(),                        // wet-ink layer (inkShading.js): paint clock + ripple table
-    uGel: { value: 13 },                      // texlib layer of the ink gel micro-surface
-    // swim wakes (src/fx/swimWake.js): 4 swimmers × 12-point trails (xyz, birth time; w < -1 = empty/break),
-    // per-swimmer bounds (xyz centre, radius; 0 = off), head position + presence, head direction + speed
+    uPpm: { value: opts.ppm || 20 },          // 每米图集纹素数（来自涂装系统，每次绘制时设置）
+    ...inkUniforms(),                        // 湿墨层（inkShading.js）：涂装时钟 + 涟漪表
+    uGel: { value: 13 },                      // 墨水凝胶微表面的 texlib 层
+    // 游泳尾迹（src/fx/swimWake.js）：4 名游泳者 × 12 点轨迹（xyz、诞生时间；w < -1 = 空/断开），
+    // 每个游泳者的包围范围（xyz 中心、半径；0 = 关闭）、头部位置 + 存在标志、头部方向 + 速度
     uWake: { value: Array.from({ length: 48 }, () => new THREE.Vector4(0, 0, 0, -9)) },
     uWakeB: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -999, 0, 0)) },
     uSwimH: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, -999, 0, 0)) },
     uSwimF: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 1, 0)) },
   };
-  // Texture library: one slot per PATTERN id (maps.js) → uTL (layer, 1/scale, anti-tiling mode, sym) and uTLt (tint
-  // mode, normal strength, slot used on vertical faces, slot used on top faces). Tint mode 0 = own colours, 1 = albedo x
-  // block colour, 2 = premultiplied paint mask (albedo.rgb + block colour x albedo.a x 1.25, see texlib 'mask').
-  // The last slot (TL_SIDE) = concrete, used for the vertical sides of ramps / asphalt / boatyard slabs.
+  // 纹理库：每个 PATTERN id（maps.js）一个槽位 → uTL（层、1/scale、防平铺模式、sym）和 uTLt（着色
+  // 模式、法线强度、垂直面使用的槽位、顶面使用的槽位）。着色模式 0 = 自身颜色，1 = 反照率 ×
+  // 区块颜色，2 = 预乘涂装遮罩（albedo.rgb + 区块颜色 × albedo.a × 1.25，见 texlib 的 'mask'）。
+  // 最后一个槽位（TL_SIDE）= 混凝土，用于坡道 / 沥青 / 船厂铺板的垂直侧面。
   const lib = opts.texlib || null;
   if (lib) {
     const L = lib.layers, M = lib.meta;
     const map = ['concrete', 'pavers', 'tiles', 'concrete', 'rubber', 'corrugated', 'boardwalk', 'metalpanel', 'tiles', 'concrete',
       'asphalt', 'metalpanel', 'grate', 'brick', 'rubber', 'glasstile', 'pavers',
-      /* 17 planks … 23 render (marina set) */ 'planks', 'hullpaint', 'nonslip', 'gelcoat', 'yard', 'weatherboard', 'render',
-      /* 24 treads … 27 gangdeck (stairs + ramps) */ 'treads', 'stonestep', 'rampboard', 'gangdeck',
+      /* 17 planks … 23 render（码头组） */ 'planks', 'hullpaint', 'nonslip', 'gelcoat', 'yard', 'weatherboard', 'render',
+      /* 24 treads … 27 gangdeck（楼梯 + 坡道） */ 'treads', 'stonestep', 'rampboard', 'gangdeck',
       /* TL_SIDE */ 'concrete'];
     const SIDE = map.length - 1;
-    // ramp / asphalt / yard sides → concrete; car-deck edge → hull plating; stair / ramp sides → steel stringer plating,
-    // rendered cheek wall, timber skirting, painted steel
+    // 坡道 / 沥青 / 堆场侧面 → 混凝土；车甲板边缘 → 船体外板；楼梯 / 坡道侧面 → 钢纵梁板，
+    // 抹灰侧墙、木踢脚板、涂漆钢材
     const onWall = { 4: SIDE, 10: SIDE, 21: SIDE, 19: 18, 24: 18, 25: 23, 26: 17, 27: 11 };
-    const onTop = { 20: 17 };                                  // gelcoat hulls get a planked deck on top
+    const onTop = { 20: 17 };                                  // 胶衣船体顶部使用木板甲板
     uniforms.tAlbedo = { value: lib.albedo };
     uniforms.tNormal = { value: lib.normal };
     uniforms.tOrm = { value: lib.orm };
     uniforms.uTexSize = { value: lib.stats?.size || 512 };
     uniforms.uTL = { value: map.map((n) => new THREE.Vector4(L[n] ?? 0, 1 / ((M[n] && M[n].scale) || 4), (M[n] && M[n].mode) ?? 1, (M[n] && M[n].sym) ?? 7)) };
     uniforms.uTLt = { value: map.map((n, i) => new THREE.Vector4(M[n] && M[n].mask ? 2 : (M[n] && M[n].tint === false ? 0 : 1), n === 'grate' ? 0.6 : 1.0, onWall[i] ?? i, onTop[i] ?? i)) };
-    // stair / ramp slots (meta.stair): top faces are sampled in the ramp's own frame, phase-locked so whole steps fit
+    // 楼梯 / 坡道槽位（meta.stair）：顶面在坡道自身坐标系中采样，相位锁定以适配完整台阶
     uniforms.uTLs = { value: map.map((n) => new THREE.Vector4(...((M[n] && M[n].stair) || [0, 0, 0, 0]))) };
     uniforms.uGel.value = L.gel ?? -1;
     mat.defines = { ...(mat.defines || {}), USE_TEXLIB: 1, TL_SLOTS: map.length };
   }
-  // Mural / signage table (murals.js → texture.userData.murals, indexed by mural id): atlas rect, placement on the face
-  // (metres), weathering. Without a table: the original four 8:1 strips.
+  // 壁画 / 标牌表（murals.js → texture.userData.murals，按壁画 id 索引）：图集矩形、在面上的位置
+  // （米）、风化程度。没有表时：使用原来的四条 8:1 条带。
   {
     const MUR = 12;
     const rows = (muralTexture && muralTexture.userData && muralTexture.userData.murals) || [0, 1, 2, 3].map((id) => ({ rect: [0, 1, (3 - id) / 4, 1 / 4], place: [0, -8, 0, 0] }));
@@ -74,14 +74,14 @@ export function createLevelMaterial(paintTexture, atlasSize, muralTexture = null
     uniforms.uMurC = { value: Array.from({ length: MUR }, (_, i) => new THREE.Vector2(...((rows[i] && rows[i].fx) || [0, 0]))) };
   }
   mat.userData.uniforms = uniforms;
-  // see-through window: feet height of the local player + whether this draw is multisampled (main.js drives the rest)
+  // 透视窗口：本地玩家的脚部高度 + 本次绘制是否多重采样（其余由 main.js 驱动）
   mat.alphaToCoverage = true;
   mat.onBeforeRender = (renderer) => {
     const loc = G.match && !G.match.attract ? G.match.local : null;
     uniforms.uSeeFeet.value = loc ? loc.pos.y : uniforms.uSeeB.value.y - 1.0;
     const rt = renderer.getRenderTarget();
     uniforms.uSeeA2C.value = rt && rt.samples > 0 ? 1 : 0;
-    // paint system: atlas density, paint clock + ripples (inkShading.js)
+    // 涂装系统：图集密度、涂装时钟 + 涟漪（inkShading.js）
     const P = opts.paint || G.paint;
     if (P && P.texture === uniforms.uPaint.value) {
       uniforms.uPpm.value = P.ppm;
@@ -152,7 +152,7 @@ float vnoise(vec2 p) {
   return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y);
 }
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vnoise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
-// anti-aliased grid line: returns 1 on the line
+// 抗锯齿网格线：在线条上返回 1
 float gridLine(float x, float period, float width) {
   float fx = abs(fract(x / period + 0.5) - 0.5) * period;
   float w = fwidth(x) * 0.75;
@@ -174,13 +174,13 @@ ${TEXLIB_GLSL}
 uniform vec4 uMurA[12];
 uniform vec4 uMurB[12];
 uniform vec2 uMurC[12];
-vec3 gTexMod = vec3(1.0);   // surface albedo modulation (≈ 1 mean) + paint coverage, for weathered murals
+vec3 gTexMod = vec3(1.0);   // 表面反照率调制（均值约 1）+ 涂料覆盖度，用于风化的壁画
 float gTexPaint = 1.0;
 vec3 gTexN = vec3(0.0, 0.0, 1.0);
 vec4 gTexORM = vec4(1.0, 0.8, 0.0, 0.5);
 float gTexStr = 0.0;
-vec4 gStair = vec4(0.0);    // stair / ramp top: distance across from one side (m), width (m), edge kind, step coordinate
-float gTexKeep = 0.0;       // share of the texture relief kept under ink (stairs keep their steps)
+vec4 gStair = vec4(0.0);    // 楼梯 / 坡道顶面：距一侧的横向距离（m）、宽度（m）、边缘类型、台阶坐标
+float gTexKeep = 0.0;       // 墨层下保留的纹理起伏比例（楼梯保留其台阶）
 float gTexAlpha = 1.0;
 float gInk = 0.0;
 vec3 gInkCol = vec3(0.0);
@@ -194,27 +194,27 @@ float gInkS = 0.0;
 float gWake = 0.0;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 {
-  // see-through: geometry in front of the local player that overlaps their on-screen silhouette dissolves, so low
-  // cover never hides your character. The window is a capsule in screen space around the body (feet → head) with a
-  // soft edge; only fragments clearly in front of the player dissolve (never anything behind them), and floors /
-  // platform sides at or below the player's feet are never cut (no holes under you).
-  // With MSAA the fade uses alpha-to-coverage (sub-pixel, smooth); without it an 8×8 ordered dither + discard.
+  // 穿透显示：本地玩家前方与其屏幕轮廓重叠的几何体会消融，使低矮
+  // 掩体永远不会遮挡你的角色。该窗口是屏幕空间中围绕身体（脚→头）的胶囊体，带有
+  // 柔和边缘；只有明显位于玩家前方的片元会消融（身后的一律不消融），且玩家脚下或
+  // 下方的地板／平台侧面绝不裁切（脚下不会出现空洞）。
+  // 启用 MSAA 时淡出使用 alpha-to-coverage（亚像素、平滑）；未启用时则用 8×8 有序抖动 + discard。
   diffuseColor.a = 1.0;
   if (uSeeOn > 0.001) {
     vec3 Bv = (viewMatrix * vec4(uSeeB, 1.0)).xyz;
     float dB = -Bv.z, dP = vViewPosition.z;
     if (dB > 0.6 && dP < dB - 0.2) {
-      float bodyH = uSeeB.y - uSeeFeet;                        // kid ≈ 1.0, squid ≈ 0.4
+      float bodyH = uSeeB.y - uSeeFeet;                        // 小孩 ≈ 1.0，鱿鱼 ≈ 0.4
       vec3 Fv = (viewMatrix * vec4(uSeeB.x, uSeeFeet + 0.05, uSeeB.z, 1.0)).xyz;
       vec3 Hv = (viewMatrix * vec4(uSeeB.x, uSeeFeet + bodyH * 1.42 + 0.06, uSeeB.z, 1.0)).xyz;
       vec2 p = -vViewPosition.xy / dP, f = Fv.xy / max(-Fv.z, 0.05), h = Hv.xy / max(-Hv.z, 0.05);
       vec2 fh = h - f;
       float t = clamp(dot(p - f, fh) / max(dot(fh, fh), 1e-8), 0.0, 1.0);
-      float sd = length(p - (f + fh * t)) * dB;                  // metres, measured at the player's distance
-      float R = mix(0.3, 0.46, clamp(bodyH, 0.0, 1.0));          // body half-width + margin
+      float sd = length(p - (f + fh * t)) * dB;                  // 以米为单位，按玩家的距离测量
+      float R = mix(0.3, 0.46, clamp(bodyH, 0.0, 1.0));          // 身体半宽 + 边距
       float k = 1.0 - smoothstep(R, R + 0.42, sd);
-      k *= smoothstep(dB - 0.2, dB - 0.75, dP);                  // only well in front of the player
-      // never cut floors at the player's feet, nor the sides of the platform they stand on
+      k *= smoothstep(dB - 0.2, dB - 0.75, dP);                  // 仅在玩家前方足够远处
+      // 绝不裁切玩家脚下的地板，也不裁切其所站平台的侧面
       float feetTop = uSeeFeet + 0.3;
       if (vWNorm.y > 0.6 && vWPos.y < feetTop) k = 0.0;
       if (abs(vWNorm.y) < 0.6 && vWPos.y + max(vFaceData.w - vFaceUv.y, 0.0) * 0.9 < feetTop) k = 0.0;
@@ -223,8 +223,8 @@ float gWake = 0.0;`)
         ivec2 q = ivec2(gl_FragCoord.xy) & 7;
         int xy = q.x ^ q.y;
         float bay = (float(((xy & 1) << 5) | ((q.x & 1) << 4) | ((xy & 2) << 2) | ((q.x & 2) << 1) | ((xy & 4) >> 1) | ((q.x & 4) >> 2)) + 0.5) / 64.0;
-        // alpha-to-coverage gives 4 levels per pixel; a small ordered offset fills the steps in between, tapered so
-        // the open centre and the untouched rim stay perfectly clean (no screen-door grain over the character)
+        // alpha-to-coverage 每像素只有 4 级；小的有序偏移可填补中间的阶梯，并逐渐收窄，使
+        // 开放的中心和未触及的边缘保持完全干净（角色上不会出现网屏颗粒）
         float a = 1.0 - k;
         if (uSeeA2C > 0.5) diffuseColor.a = clamp(a + (bay - 0.5) * 0.25 * smoothstep(0.0, 0.2, a) * smoothstep(1.0, 0.8, a), 0.0, 1.0);
         else if (k > bay * 0.98 + 0.01) discard;
@@ -234,7 +234,7 @@ float gWake = 0.0;`)
   vec2 fu = vFaceUv;
   float pattern = vFaceData.x;
 #ifdef GRATE
-  // bar grating: 4 cm bars on a 7 cm pitch one way, 2 cm cross-bars every 20 cm; holes are cut out
+  // 条状格栅：一个方向为 7 cm 间距上的 4 cm 条杆，每 20 cm 有 2 cm 横杆；孔洞被镂空
   {
     float gw = fwidth(fu.x) + 1e-4;
     float bx = 1.0 - smoothstep(0.02 - gw, 0.02 + gw, abs(fract(fu.x / 0.07 + 0.5) - 0.5) * 0.07);
@@ -254,21 +254,21 @@ float gWake = 0.0;`)
   {
     int pid = int(pattern + 0.5);
     bool vertical = abs(vWNorm.y) < 0.5;
-    // per-slot remaps: ramp / asphalt / yard sides → concrete, car-deck edge → plating, gelcoat tops → planks
+    // 按槽位重映射：坡道／沥青／场地侧面 → 混凝土，汽车甲板边缘 → 钢板，胶衣顶面 → 木板
     if (vertical) pid = int(uTLt[pid].z + 0.5); else if (vWNorm.y > 0.5) pid = int(uTLt[pid].w + 0.5);
     vec4 tl = uTL[pid]; vec4 tt = uTLt[pid];
-    // stairs / ramps: sample in the ramp's own frame — u across, v downhill from the top landing — with v phase-locked so
-    // a whole number of steps fits the visible flight (the slab runs 0.6 m on under the floor at its low end, level.js)
+    // 楼梯／坡道：在坡道自身坐标系中采样——u 横向，v 从顶部平台向下——并让 v 相位锁定，使
+    // 整数级台阶恰好铺满可见梯段（板在低端延伸入地板下 0.6 m，level.js）
     vec2 tuv = fu * tl.y;
     vec4 sp = uTLs[pid];
     vec2 tA = vec2(1.0, 0.0), tD = vec2(0.0, 1.0);
     if (sp.x > 0.0 && vWNorm.y > 0.5) {
-      bool alongU = abs(vFaceTan.y) > 0.02;                                   // x-running ramps: face u runs up/down the slope
-      float sg = alongU ? sign(vFaceTan.y) : sign(vWNorm.z * vFaceTan.x - vWNorm.x * vFaceTan.z);   // uphill = +axis?
+      bool alongU = abs(vFaceTan.y) > 0.02;                                   // 沿 x 走向的坡道：面的 u 沿坡度上下延伸
+      float sg = alongU ? sign(vFaceTan.y) : sign(vWNorm.z * vFaceTan.x - vWNorm.x * vFaceTan.z);   // 上坡 = +轴？
       float fa = alongU ? fu.x : fu.y, fcr = alongU ? fu.y : fu.x;
       float La = alongU ? fsz.x : fsz.y, Wd = alongU ? fsz.y : fsz.x;
       float dTop = sg > 0.0 ? La - fa : fa;
-      if (dTop > La - 0.3) { sg = -sg; dTop = La - dTop; }                   // bevel past the crest: visible fragments never sit in the buried tail
+      if (dTop > La - 0.3) { sg = -sg; dTop = La - dTop; }                   // 越过顶脊后倒角：可见片元绝不落在被埋的尾段中
       float Lv = max(La - 0.6, sp.x);
       float Ps = Lv / max(1.0, floor(Lv / sp.x + 0.5));
       tuv = vec2(fcr * tl.y, dTop / (Ps * sp.y));
@@ -278,11 +278,11 @@ float gWake = 0.0;`)
       gTexKeep = sp.z;
     }
     TexlibSample ts = texlibSample(tAlbedo, tNormal, tOrm, tuv, tl.x, int(tl.z), int(tl.w));
-    ts.normal = vec3(ts.normal.x * tA + ts.normal.y * tD, ts.normal.z);      // back into the face's (u, v) frame
+    ts.normal = vec3(ts.normal.x * tA + ts.normal.y * tD, ts.normal.z);      // 转回面的 (u, v) 坐标系
     base = tt.x > 1.5 ? ts.albedo.rgb + diffuseColor.rgb * ts.albedo.a * 1.25
          : (tt.x > 0.5 ? diffuseColor.rgb * ts.albedo.rgb * 1.25 : ts.albedo.rgb);
     base *= texlibMacro(vWPos.xz + vWPos.y * 0.7);
-    base *= mix(1.0, ts.orm.r, 0.85);                            // cavity occlusion in grout / seams / grooves
+    base *= mix(1.0, ts.orm.r, 0.85);                            // 灰缝 / 接缝 / 凹槽中的空腔遮蔽
     gTexMod = (tt.x > 1.5 ? vec3(ts.albedo.a * 1.25) : (tt.x > 0.5 ? ts.albedo.rgb * 1.25 : vec3(1.0))) * mix(1.0, ts.orm.r, 0.85);
     gTexPaint = tt.x > 1.5 ? clamp(ts.albedo.a * 1.45, 0.0, 1.0) : 1.0;
     rough = ts.orm.g;
@@ -293,7 +293,7 @@ float gWake = 0.0;`)
   }
   if (pattern < 0.5) {
   } else if (pattern < 1.5) {
-    // court markings over the pavers
+    // 铺石上的球场标线
     float rr = length(vWPos.xz);
     float wr = fwidth(rr);
     float mark = 1.0 - smoothstep(0.09 - wr, 0.09 + wr, abs(rr - 9.5));
@@ -334,14 +334,14 @@ float gWake = 0.0;`)
       base = mix(base, vec3(0.93, 0.93, 0.9), bay * wear);
       rough = mix(rough, 0.7, max(paintM, bay));
   }
-  // ---- modelled detail (shader-only, no layout change) ----
+  // ---- 建模细节（仅着色器，不改变布局） ----
   {
     int pid = int(pattern + 0.5);
     vec2 wp = vWPos.xz;
     float ef = min(min(fu.x, fsz.x - fu.x), min(fu.y, fsz.y - fu.y));
     bool isTop = vWNorm.y > 0.6;
     bool isWall = abs(vWNorm.y) < 0.5;
-    // floors: soft grime patches, sun-bleached warm areas and smoother traffic-polished patches (sheen at grazing sun)
+    // 地板：柔和污垢斑块、日晒褪色的暖色区域，以及被踩踏磨得更光滑的斑块（掠射阳光下泛光泽）
     if (isTop && (pid == 1 || pid == 16 || pid == 10 || pid == 2 || pid == 8 || pid == 17 || pid == 19 || pid == 21)) {
       float m1 = vnoise(wp * 0.09 + 5.3), m2 = vnoise(wp * 0.31 + 1.7), m3 = vnoise(wp * 1.3);
       float grime = smoothstep(0.52, 0.86, m1 * 0.65 + m2 * 0.35);
@@ -349,7 +349,7 @@ float gWake = 0.0;`)
       base *= mix(vec3(1.0), vec3(1.025, 1.005, 0.965), smoothstep(0.42, 0.12, m1));
       rough = mix(rough, rough * 0.72, smoothstep(0.62, 0.9, m2) * 0.7);
     }
-    // stone coping on exposed tops of walls / platforms / parapets, with a drip-groove shadow under the cap
+    // 墙／平台／女儿墙外露顶部的石质压顶，盖板下方有滴水槽阴影
     if (pid == 0 || pid == 2 || pid == 3 || pid == 13 || pid == 15 || pid == 16 || pid == 23) {
       float cop = 0.0, groove = 0.0;
       float cw = mix(0.2, 0.26, step(3.0, min(fsz.x, fsz.y)));
@@ -367,7 +367,7 @@ float gWake = 0.0;`)
       gTexStr *= 1.0 - 0.8 * cop;
       base *= 1.0 - 0.28 * groove;
     }
-    // ramps: anti-slip grooves across the slope
+    // 坡道：横跨坡面的防滑凹槽
     if (pid == 4 && isTop) {
       vec3 Tt = normalize(vFaceTan - vWNorm * dot(vFaceTan, vWNorm)), Bb = cross(vWNorm, Tt);
       vec2 up2 = vec2(Tt.y, Bb.y);
@@ -376,7 +376,7 @@ float gWake = 0.0;`)
       base *= 1.0 - 0.2 * g;
       rough = mix(rough, 0.95, g);
     }
-    // containers: rust streaks bleeding from the top rail and corners, dirt toward the bottom
+    // 集装箱：从顶梁和边角渗出的锈痕，底部渐积污垢
     if (pid == 5 && isWall) {
       float st = vnoise(vec2(dot(wp, vec2(0.707)) * 5.5 + vWPos.x * 0.8, vWPos.y * 0.35));
       float fromTop = smoothstep(fsz.y * 0.25, fsz.y, fu.y);
@@ -386,8 +386,8 @@ float gWake = 0.0;`)
       rough = mix(rough, 0.85, rust);
       base *= mix(0.84, 1.0, smoothstep(0.0, 0.7, fu.y));
     }
-    // stairs / ramps: soft contact shadow along the stringers / kick plates / cheek walls the props put at both sides;
-    // the stone stair is worn smoother and paler down its middle, the steel stair's plate polished along the walking line
+    // 楼梯／坡道：沿道具在两侧设置的侧梁／踢脚板／颊墙的柔和接触阴影；
+    // 石阶中部被磨得更光滑、更浅，钢梯踏板沿行走线被磨亮
     if (gStair.z > 0.5) {
       float e = min(gStair.x, gStair.y - gStair.x);
       float kind = gStair.z;
@@ -397,7 +397,7 @@ float gWake = 0.0;`)
       if (kind > 1.5 && kind < 2.5) { base *= 1.0 + 0.05 * mid; rough = mix(rough, rough * 0.78, mid); }
       if (kind < 1.5) rough = mix(rough, rough * 0.85, mid * (1.0 - gTexPaint));
     }
-    // painted render / timber cladding: rain-washed grime streaks hanging from the top edge of each wall face
+    // 涂漆抹灰／木挂板：自每个墙面顶部边缘垂下的雨水冲刷污痕
     if ((pid == 23 || pid == 22) && isWall) {
       float fromTop = fsz.y - fu.y;
       float st = 0.6 * vnoise(vec2(fu.x * 1.9, fromTop * 0.3 + 7.1)) + 0.4 * vnoise(vec2(fu.x * 6.3, fromTop * 0.8 + 2.3));
@@ -405,7 +405,7 @@ float gWake = 0.0;`)
       base *= 1.0 - 0.2 * streak;
       rough = mix(rough, 0.9, streak * 0.6);
     }
-    // boatyard: galvanised slot drain round the tug's wash-down bay (Alpha-half coordinates; the 180° twin follows)
+    // 船厂：拖船冲洗区周围的镀锌缝隙排水沟（Alpha-half 坐标；180° 对称的另一半随之生成）
     if (pid == 21 && isTop) {
       vec2 q = wp.y > 0.0 ? -wp : wp;
       vec2 d = abs(q - vec2(17.5, -18.4)) - vec2(4.4, 7.0);
@@ -422,8 +422,8 @@ float gWake = 0.0;`)
       rough = mix(rough, 0.48, max(chan * bar, lip));
       gTexORM.b = mix(gTexORM.b, 0.75, max(chan * bar, lip));
       gTexStr *= 1.0 - max(chan, lip);
-      base *= mix(vec3(1.0), vec3(0.94, 0.9, 0.87), step(sd, -0.105) * 0.8);   // the bay floor: darker, run-off stained
-      // world-scale (non-repeating) oil drips and a worn service-lane wheel track beside the bay
+      base *= mix(vec3(1.0), vec3(0.94, 0.9, 0.87), step(sd, -0.105) * 0.8);   // 港湾地面：更暗，带径流污渍
+      // 世界尺度（不重复）的油滴痕迹，以及冲洗区旁磨损的检修道车辙
       float oilW = smoothstep(0.68, 0.88, 0.65 * vnoise(q * 0.9 + 13.1) + 0.35 * vnoise(q * 3.1 + 2.7));
       base *= 1.0 - 0.26 * oilW * (1.0 - chan);
       rough = mix(rough, 0.62, oilW * 0.5);
@@ -433,21 +433,21 @@ float gWake = 0.0;`)
       rough = mix(rough, rough * 0.85, track);
     }
   }
-  if (false) { if (pattern < 0.5) {   // legacy procedural chain below is compiled out of use
+  if (false) { if (pattern < 0.5) {   // 下方旧版程序化链路已编译排除，不再使用
 #else
   base *= 0.93 + 0.1 * big;
   if (pattern < 0.5) {
 #endif
-    // plain painted concrete
+    // 素涂漆混凝土
     base *= 0.97 + 0.05 * fine;
   } else if (pattern < 1.5) {
-    // deck: 2 m concrete slabs with dark joints, tone per slab, speckle
+    // 甲板：2 m 混凝土板，深色接缝，逐板色调，细斑点
     vec2 cell = floor(fu / 2.0);
     base *= 0.95 + 0.08 * h21(cell);
     float j = max(gridLine(fu.x, 2.0, 0.018), gridLine(fu.y, 2.0, 0.018));
     base *= 1.0 - 0.28 * j;
     base *= 0.96 + 0.06 * step(0.93, h21(floor(fu * 22.0)));
-    // painted court markings: centre ring + halfway line (slightly worn)
+    // 涂漆球场标线：中圈 + 中线（略有磨损）
     float rr = length(vWPos.xz);
     float wr = fwidth(rr);
     float mark = 1.0 - smoothstep(0.09 - wr, 0.09 + wr, abs(rr - 9.5));
@@ -457,14 +457,14 @@ float gWake = 0.0;`)
     if (vWNorm.y > 0.5) base = mix(base, vec3(0.97, 0.96, 0.92), mark * 0.9);
     rough = 0.86;
   } else if (pattern < 2.5) {
-    // tiles: 0.5 m tiles with lighter grout
+    // 瓷砖：0.5 m 瓷砖，较浅的填缝
     vec2 cell = floor(fu / 0.5);
     base *= 0.94 + 0.09 * h21(cell + 3.1);
     float j = max(gridLine(fu.x, 0.5, 0.012), gridLine(fu.y, 0.5, 0.012));
     base = mix(base, base * 0.78 + 0.08, j);
     rough = 0.6;
   } else if (pattern < 3.5) {
-    // concrete wall: formwork bands + tie holes + low grime
+    // 混凝土墙：模板带 + 对拉螺栓孔 + 底部污垢
     float band = gridLine(fu.y, 1.2, 0.01);
     base *= 1.0 - 0.14 * band;
     vec2 tp = vec2(fract(fu.x / 1.2) - 0.5, fract(fu.y / 1.2 - 0.25) - 0.5) * 1.2;
@@ -472,14 +472,14 @@ float gWake = 0.0;`)
     base *= 0.94 + 0.06 * smoothstep(0.0, 0.9, fu.y);
     rough = 0.9;
   } else if (pattern < 4.5) {
-    // ramps: grip grooves + yellow safety edges
+    // 坡道：防滑凹槽 + 黄色安全边缘
     float g = gridLine(fu.y, 0.35, 0.02);
     base *= 1.0 - 0.18 * g;
     float edge = 1.0 - smoothstep(0.16, 0.2, min(fu.x, fsz.x - fu.x));
     if (vWNorm.y > 0.5) base = mix(base, vec3(0.93, 0.72, 0.12), edge * 0.95);
     rough = 0.75;
   } else if (pattern < 5.5) {
-    // shipping container: vertical corrugation ribs
+    // 海运集装箱：竖向波纹肋
     float rib = sin(fu.x / 0.28 * 6.2831);
     gRib = rib;
     base *= 0.92 + 0.1 * rib;
@@ -488,7 +488,7 @@ float gWake = 0.0;`)
     base *= 0.95 + 0.07 * fbm(fu * vec2(3.0, 0.7));
     rough = 0.55;
   } else if (pattern < 6.5) {
-    // wood planks
+    // 木板
     float pl = gridLine(fu.y, 0.26, 0.008);
     float plank = floor(fu.y / 0.26);
     float grain = fbm(vec2(fu.x * 0.7 + h21(vec2(plank)) * 30.0, fu.y * 18.0));
@@ -498,13 +498,13 @@ float gWake = 0.0;`)
     base = mix(base, base * 0.82, frame * step(fsz.x, 3.0) * step(fsz.y, 3.0));
     rough = 0.78;
   } else if (pattern < 7.5) {
-    // metal railing: brushed + rivets
+    // 金属栏杆：拉丝 + 铆钉
     base *= 0.92 + 0.08 * vnoise(vec2(fu.x * 40.0, fu.y * 1.5));
     vec2 rp = vec2(fract(fu.x / 0.8) - 0.5, fu.y - fsz.y + 0.12) * vec2(0.8, 1.0);
     base *= 1.0 - 0.3 * (1.0 - smoothstep(0.02, 0.03, length(rp)));
     rough = 0.45;
   } else if (pattern < 8.5) {
-    // spawn deck: tiles + chevron hazard band around the edges
+    // 出生点甲板：瓷砖 + 边缘的 V 形警示带
     vec2 cell = floor(fu / 0.6);
     base *= 0.95 + 0.06 * h21(cell + 7.7);
     float j = max(gridLine(fu.x, 0.6, 0.01), gridLine(fu.y, 0.6, 0.01));
@@ -516,24 +516,24 @@ float gWake = 0.0;`)
     rough = 0.65;
   } else if (pattern > 9.5 && pattern < 10.5) {
     if (abs(vWNorm.y) < 0.5) {
-      // slab edges / trench walls read as poured concrete
+      // 板边／沟槽墙呈现为浇筑混凝土
       base = base * 1.18 * (0.95 + 0.05 * fine);
       base *= 1.0 - 0.12 * gridLine(fu.y, 1.2, 0.01);
       rough = 0.9;
     } else {
       base *= 0.92 + 0.08 * vnoise(fu * 3.0) + 0.04 * (vnoise(fu * 37.0) - 0.5) * (1.0 - smoothstep(0.02, 0.06, length(fwidth(fu))));
       rough = 0.92;
-      // container-yard markings (world space, symmetric under the map's 180° rotation)
+      // 集装箱堆场标线（世界空间，在地图 180° 旋转下对称）
       vec2 wp = vWPos.xz;
       float ax = abs(wp.x), az = abs(wp.y);
       float mw = fwidth(ax) + 1e-4;
-      // dashed yellow lane dividers at x = ±11.5
+      // x = ±11.5 处的黄色虚线车道分隔线
       float dash = step(0.45, fract(az / 3.0));
       float lane = (1.0 - smoothstep(0.07 - mw, 0.07 + mw, abs(ax - 11.5))) * dash * step(4.0, az);
-      // white bay lines beside the base containers
+      // 基地集装箱旁的白色车位线
       float bay = (1.0 - smoothstep(0.05 - mw, 0.05 + mw, abs(fract((ax - 2.0) / 2.6) - 0.5) * 2.6)) * step(24.5, az) * step(az, 27.0) * step(ax, 8.0);
-      // hatched safety zone at the foot of each central ramp
-      float sx = wp.x * sign(wp.y);           // 180°-rotation-symmetric x (ramps sit at x=-4,z<0 and x=+4,z>0)
+      // 每个中央坡道底部的斜线安全区
+      float sx = wp.x * sign(wp.y);           // 关于 180° 旋转对称的 x（坡道位于 x=-4、z<0 和 x=+4、z>0）
       vec2 hz = vec2(sx - 4.0, az - 17.0);
       float inZone = step(abs(hz.x), 2.0) * step(abs(hz.y), 1.0);
       float hatch = step(0.5, fract((wp.x + wp.y) * 1.25)) * inZone;
@@ -543,7 +543,7 @@ float gWake = 0.0;`)
       base = mix(base, vec3(0.93, 0.93, 0.9), bay * wear);
     }
   } else if (pattern > 10.5 && pattern < 11.5) {
-    // painted steel panels: 1.2 m panels with seams + bolt rows
+    // 涂漆钢板：1.2 m 板，带接缝 + 螺栓排
     float seam = max(gridLine(fu.x, 1.2, 0.008), gridLine(fu.y, 1.2, 0.008));
     base *= 1.0 - 0.22 * seam;
     base *= 0.95 + 0.06 * fbm(fu * 1.3);
@@ -552,7 +552,7 @@ float gWake = 0.0;`)
     base *= 0.9;
     rough = 0.45;
   } else if (pattern > 15.5 && pattern < 16.5) {
-    // pavers: 2 m slabs
+    // 铺石：2 m 石板
     vec2 cell = floor(fu / 2.0);
     base *= 0.95 + 0.07 * h21(cell + 1.3);
     float j = max(gridLine(fu.x, 2.0, 0.02), gridLine(fu.y, 2.0, 0.02));
@@ -562,7 +562,7 @@ float gWake = 0.0;`)
     base *= 0.95 + 0.05 * fine;
     rough = 0.7;
   } else {
-    // planter: stone rim with grass bed on top
+    // 花坛：石质边框，顶部草皮
     float e = min(min(fu.x, fsz.x - fu.x), min(fu.y, fsz.y - fu.y));
     float bed = smoothstep(0.24, 0.27, e) * step(0.5, vWNorm.y);
     vec3 grass = vec3(0.32, 0.55, 0.22) * (0.8 + 0.35 * fbm(fu * 6.0));
@@ -572,10 +572,10 @@ float gWake = 0.0;`)
 #ifdef USE_TEXLIB
   }
 #endif
-  // murals / signage
+  // 壁画／标牌
   if (vFaceFlags.z > -0.5) {
-    // atlas rect (mA) + placement on the face in metres (mB: x0, xLen, y0, yLen; xLen < 0 = strip repeating every
-    // -xLen face heights, yLen <= 0 = full face height) + weathering (mC: surface shows through, paint damage cuts it)
+    // 图集矩形（mA）+ 以米为单位的面上放置（mB: x0, xLen, y0, yLen；xLen < 0 = 条带每
+    // -xLen 个面高重复，yLen <= 0 = 整个面高）+ 风化（mC: 表面透出，漆面破损处被切出）
     int mi = int(vFaceFlags.z + 0.5);
     vec4 mA = uMurA[mi], mB = uMurB[mi];
     vec2 mC = uMurC[mi];
@@ -587,17 +587,17 @@ float gWake = 0.0;`)
     mc.a *= mix(1.0, gTexPaint, mC.y);
     base = mix(base, mc.rgb * (0.92 + 0.1 * big), mc.a * 0.96);
   }
-  // crisp modelled edges: thin bright chamfer + soft inner shadow
+  // 清晰的建模边缘：细亮倒角 + 柔和内阴影
   float e = min(min(fu.x, fsz.x - fu.x), min(fu.y, fsz.y - fu.y));
   float ew = fwidth(e);
-  // (edges are real bevel geometry now; the old painted chamfer lines drew seams where faces stack)
-  // contact darkening at the foot of walls that stand on something
+  // （边缘现在使用真实斜切几何体；旧的手绘倒角线会在面堆叠处画出接缝）
+  // 立于某物之上的墙体底部的接触变暗
   if (vFaceFlags.x > 0.5 && vFaceFlags.y > 0.5) {
     base *= mix(0.55, 1.0, smoothstep(0.0, 0.85, fu.y));
   }
   gBaseRough = rough;
 
-  // ---- wet ink (src/world/inkShading.js) ----
+  // ---- 湿墨水（src/world/inkShading.js） ----
 ${INK_COLOR}
   diffuseColor.rgb = base;
 }`)
@@ -609,21 +609,21 @@ metalnessFactor = gTexORM.b * (1.0 - gInk);
 #endif`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
-  // slopes along the face's u / v axes (height per unit length), applied in the face's world tangent frame
+  // 沿面的 u / v 轴的坡度（单位长度上的高度），在面的世界切线坐标系中应用
   vec2 slope = gInkD;
 ${INK_GEL}
 #ifndef USE_TEXLIB
   if (vFaceData.x > 4.5 && vFaceData.x < 5.5) {
-    // corrugation on containers (only where not inked), analytic derivative
+    // 集装箱上的波纹（仅在未被墨水覆盖处），解析导数
     slope.x += (1.0 - gInk) * -sin(vFaceUv.x / 0.28 * 6.2831) * 0.35;
   }
 #endif
   vec3 T = normalize(vFaceTan - vWNorm * dot(vFaceTan, vWNorm));
   vec3 Bt = cross(vWNorm, T);
   if (gInk > 0.01) {
-    // swim wakes: the ink itself ripples where a squid swims. Each trail segment sheds an expanding ripple (a stadium
-    // around the path — their envelope opens into the V-wake) and the submerged body pushes up a glossy mound with a
-    // small bow ridge at speed. Height field → analytic gradient in the face's tangent plane.
+    // 游泳尾迹：鱿鱼游过时墨水本身会起涟漪。每段轨迹都会释放一个扩散的涟漪（一个体育场形
+    // 环绕路径——其包络展开为 V 形尾迹），没入水下的身体会顶起一个光泽隆起，并带有
+    // 高速时的小型船首脊。高度场 → 面切线平面内的解析梯度。
     vec3 wS = vec3(0.0); float wG = 0.0;
     for (int s = 0; s < 4; s++) {
       vec4 Bd = uWakeB[s];
@@ -660,16 +660,16 @@ ${INK_GEL}
         vec3 Cv = D - Fp * al;
         float ac = length(Cv);
         vec3 Cn = Cv / max(ac, 1e-4);
-        // mound over the body (sits a touch behind the head, stretches with speed)
+        // 身体上方的隆起（位于头部稍后方，随速度拉伸）
         float am = al + 0.1, La = 0.3 + 0.2 * F.w, Lc = 0.19;
         float hm = 0.05 * H.w * exp(-(am * am) / (La * La) - (ac * ac) / (Lc * Lc));
-        // bow ridge pushed ahead of the head
+        // 推至头部前方的船首脊
         float ab2 = al - 0.3, hb = 0.022 * H.w * F.w * exp(-(ab2 * ab2) / 0.012 - (ac * ac) / 0.07);
         wS += Fp * (-2.0 * am / (La * La) * hm - 2.0 * ab2 / 0.012 * hb) + Cn * (-2.0 * ac / (Lc * Lc) * hm - 2.0 * ac / 0.07 * hb);
         wG += hm * 16.0 + hb * 20.0;
       }
     }
-    // clamp the slope so crests never flip the normal; fade with distance like the gel (no shimmer on far floors)
+    // 钳制坡度，避免波峰翻转法线；像凝胶一样随距离淡出（远处地面不闪烁）
     float wl = length(wS);
     if (wl > 0.9) wS *= 0.9 / wl;
     float wFar = 1.0 - smoothstep(0.05, 0.16, length(fwidth(vWPos)));
@@ -679,9 +679,9 @@ ${INK_GEL}
 ${INK_SLOPE}
   vec3 nBase = vWNorm;
 #ifdef USE_TEXLIB
-  // surface relief from the texture library; ink fills the grooves so the relief fades out under it
-  // (on corrugated metal the ink still follows the ribs)
-  float keep = max((vFaceData.x > 4.5 && vFaceData.x < 5.5) ? 0.55 : 0.0, gTexKeep);   // containers + stairs
+  // 来自纹理库的表面浮雕；墨水填满凹槽，因此浮雕在其下方淡出
+  // （在波纹金属上，墨水仍会顺着肋纹）
+  float keep = max((vFaceData.x > 4.5 && vFaceData.x < 5.5) ? 0.55 : 0.0, gTexKeep);   // 集装箱 + 楼梯
   nBase = texlibPerturbNormal(gTexN, T, Bt, vWNorm, gTexStr * (1.0 - gInk * (1.0 - max(keep, gInkKeep))));
 #endif
   vec3 wn = normalize(nBase - slope.x * T - slope.y * Bt);
@@ -690,7 +690,7 @@ ${INK_SLOPE}
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>${INK_SHADE}`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>
 if (uAO > 0.0 && vLightUv.x >= 0.0) {
-  // baked ambient occlusion: full on sky/indirect light, a touch on the sun so contact shadows read in daylight
+  // 烘焙环境光遮蔽：对天空／间接光全额，对太阳光微量，使接触阴影在日光下可见
   float bao = mix(1.0, texture2D(uLight, vLightUv).r, uAO);
   reflectedLight.indirectDiffuse *= bao;
   reflectedLight.indirectSpecular *= mix(1.0, bao, 0.85);

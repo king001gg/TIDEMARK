@@ -1,9 +1,9 @@
-// Bot brain: picks turf to claim, paths there (swimming through its own ink), paints on the move, spots and
-// fights enemies with human-ish reaction time and aim error, refills ink, throws bombs and uses specials.
-// Motion: aim is a critically-damped spring with a turn-rate cap and a smoothly wandering error (plus an
-// acquisition over/undershoot that settles), shots follow the bot's *actual* aim ray, the move command slews its
-// heading (no twitch at waypoint switches / strafe flips), strafes ease, bots dodge-hop when hit, swim in to close
-// distance and retreat through own ink to heal when they're losing a duel.
+// 机器人 AI 大脑：选择要占领的涂地区域，规划前往路径（在自己的墨水中游动），移动中涂地，发现并
+// 以接近人类的反应时间和瞄准误差与敌人交战，补充墨水，投掷炸弹并使用特殊武器。
+// 运动：瞄准是一个带转向速率上限的临界阻尼弹簧，并叠加平滑游走的误差（外加一个
+// 会逐渐收敛的捕获过冲/欠冲），射击沿着机器人的*实际*瞄准射线，移动指令会使其
+// 朝向缓慢转向（切换路点/反向横移时不会抽搐），横移带缓动，被击中时会闪避小跳，游近以缩短
+// 距离，并在对枪落败时通过自己的墨水后撤回血。
 import * as THREE from 'three';
 import { G, clamp, angleDiff } from '../core/ctx.js';
 import { PLAYER, DIFFICULTY, SUB } from '../config.js';
@@ -47,7 +47,7 @@ export class BotBrain {
     const it = a.intent;
     if (!a.alive) { it.move.set(0, 0, 0); it.fire = it.squid = it.sub = it.jump = it.special = false; this.path = null; this.target = null; this._wasDead = true; this.mvMag = 0; return; }
     if (this._wasDead && G.match && G.match.playing()) {
-      // just respawned: face the way the body faces, then sometimes super jump to the teammate furthest up the field
+      // 刚重生：面朝身体朝向，然后有时超级跳跃到场上最靠前的队友
       this._wasDead = false;
       this.aimYaw = a.yaw; this.aimPitch = 0; this.aimYawV = 0; this.aimPitchV = 0;
       if (Math.random() < 0.5) {
@@ -66,7 +66,7 @@ export class BotBrain {
     this.think -= dt; this.jumpCd -= dt; this.bombCd -= dt; this.strafeT -= dt; this.paintPause -= dt; this.dodgeCd -= dt;
     this.acqT += dt; this.t += dt;
 
-    // ---------------- perception
+    // ---------------- 感知
     if (this.think <= 0) {
       this.think = 0.15 + Math.random() * 0.1;
       this._perceive();
@@ -74,7 +74,7 @@ export class BotBrain {
     const tgt = this.target;
     if (tgt && !tgt.alive) { this.target = null; }
 
-    // ---------------- mode selection (retreat = break line of sight and heal in own ink when losing a duel)
+    // ---------------- 模式选择（retreat = 对枪落败时切断视线并在自己的墨水中回血）
     const inkFrac = a.ink / PLAYER.inkMax;
     const hpFrac = a.hp / PLAYER.hp;
     const w = a.weapon;
@@ -90,7 +90,7 @@ export class BotBrain {
     if (this.mode === 'refill' && inkFrac >= this.refillUntil) this.mode = 'paint';
     if (this.mode !== 'refill' && this.mode !== 'retreat') this.mode = this.target ? 'fight' : 'paint';
 
-    // ---------------- navigation goal
+    // ---------------- 导航目标
     this.goalTimer -= dt; this.repath -= dt;
     if (this.mode === 'fight' && this.target) {
       if (this.repath <= 0) this._pathTo(this.target.pos, 0.6);
@@ -102,11 +102,11 @@ export class BotBrain {
       this._pickPaintGoal();
     }
 
-    // ---------------- steering along the path
+    // ---------------- 沿路径转向
     const move = this._steer(dt);
     const wantMove = move.lengthSq() > 0.01;
 
-    // ---------------- actions
+    // ---------------- 动作
     it.fire = false; it.sub = false; it.special = false; it.squid = false; it.jump = false;
     let wantYaw = wantMove ? Math.atan2(move.x, move.z) : a.yaw;
     let wantPitch = -0.1;
@@ -119,22 +119,22 @@ export class BotBrain {
       const dist = Math.hypot(dx, dz);
       fightDist = dist;
       const range = this._range();
-      // lead the target a little (projectile flight time)
-      // lead the target by the projectile's time to arrive (lobs: the heave windup + a slower, longer arc)
+      // 对目标做少量提前量（弹丸飞行时间）
+      // 按弹丸到达所需时间对目标做提前量（抛射：蓄力挥掷 + 更慢、更长的弧线）
       const lead = w.kind === 'charger' ? 0 : w.kind === 'slosher' ? (w.windup || 0.13) + dist / ((w.projSpeed || 15) * 0.88) : dist / (w.projSpeed || 30);
       _v.set(t.pos.x + t.vel.x * lead, t.pos.y + (t.smoothY || 0) + (t.form === 'squid' ? 0.3 : 0.85), t.pos.z + t.vel.z * lead);
       _v2.copy(_v); _v2.x -= a.pos.x; _v2.y -= a.pos.y + 1.1; _v2.z -= a.pos.z;
       idealYaw = Math.atan2(_v2.x, _v2.z);
       idealPitch = Math.atan2(_v2.y, Math.hypot(_v2.x, _v2.z));
       aimDist = _v2.length();
-      // human aim error: a slow wander plus an acquisition error that settles over the reaction time
+      // 人类瞄准误差：缓慢游走叠加一个在反应时间内收敛的捕获误差
       const e = this.diff.aimError;
       const acq = Math.exp(-this.acqT / Math.max(0.12, this.diff.reaction * 0.9));
       const wander = (x) => Math.sin(x) * 0.6 + Math.sin(x * 2.27 + 1.3) * 0.4;
       wantYaw = idealYaw + e * (0.75 * wander(this.t * 1.7 + this.ph1) + 2.4 * acq * this.acqSignY);
       wantPitch = idealPitch + e * 0.6 * (0.75 * wander(this.t * 2.1 + this.ph2) + 1.6 * acq * this.acqSignP);
       if (this.mode === 'fight') {
-        // movement in combat: keep preferred distance + eased strafing (+ swim in to close distance)
+        // 战斗中的移动：保持偏好距离 + 带缓动的横移（+ 游近以缩短距离）
         const pref = w.kind === 'charger' ? range * 0.8 : w.kind === 'roller' ? 0.5 : range * 0.7;
         if (this.strafeT <= 0) { this.strafeT = 0.6 + Math.random() * 1.2; this.strafe = Math.random() < 0.5 ? -1 : 1; this.strafeAmp = 0.5 + Math.random() * 0.5; }
         this.strafeS += (this.strafe * this.strafeAmp - this.strafeS) * (1 - Math.exp(-5 * dt));
@@ -146,7 +146,7 @@ export class BotBrain {
         if (w.kind === 'roller' && dist < 7) { mvx = nx; mvz = nz; }
         const l = Math.hypot(mvx, mvz);
         if (l > 0.01) move.set(mvx / l, 0, mvz / l); else move.set(0, 0, 0);
-        // fire only when the *actual* aim is on the body (shots follow the visible aim, not the target)
+        // 仅当*实际*瞄准落在身体上时才开火（射击跟随可见瞄准，而非目标）
         const off = Math.hypot(angleDiff(this.aimYaw, idealYaw), this.aimPitch - idealPitch);
         const tol = Math.max(0.05, Math.atan2(0.55, dist)) * (this._firing ? 2.4 : 1.5);
         const aimed = off < tol;
@@ -158,12 +158,12 @@ export class BotBrain {
           } else if (w.kind === 'roller') {
             it.fire = dist < 5.5 || (a.weaponRunner.rolling && dist < 8);
           } else if (w.kind === 'splatling') {
-            // spin up (a full charge at range, a quicker partial one up close), release, track while the stream runs
+            // 旋转蓄力（远距离蓄满，近距离快速半蓄），释放，在喷射持续期间跟枪
             const wr = a.weaponRunner, want = dist > range * 0.55 ? this.chargeRelease : 0.55 + 0.25 * this.chargeRelease;
             it.fire = !wr.streaming && dist < range * 1.1 && !(wr.charging && wr.charge >= want);
             if (wr.charging) move.multiplyScalar(0.45);
           } else if (w.kind === 'slosher') {
-            it.fire = dist < range * 1.05;   // the lob also reaches targets up on ledges / behind low cover
+            it.fire = dist < range * 1.05;   // 抛射还能打到高台上或低矮掩体后的目标
           } else {
             it.fire = dist < range * 1.08;
           }
@@ -173,30 +173,30 @@ export class BotBrain {
             this._bombAim = true;
           }
         } else if ((w.kind === 'charger' || w.kind === 'splatling') && a.weaponRunner.charging && !enemyVisible) {
-          it.fire = true; // keep charge while target briefly hidden
+          it.fire = true; // 目标短暂隐藏时保持蓄力
         }
-        // out of range with own ink underfoot: swim in (fast, hard to hit) instead of walking
+        // 超出射程且脚下有自己的墨水：改为游近（速度快、难命中），而不是步行
         if (!it.fire && !a.weaponRunner.charging && dist > range * 1.15 && a.groundTeam === 1) it.squid = true;
-        // dodge: a strafe-hop right after taking a hit
+        // 闪避：被击中后立刻横移小跳
         if (w.kind === 'dualies') {
-          // dodge roll: while firing, roll sideways when hit or when the fight gets close (the runner locks the turret after)
+          // 闪避翻滚：开火中，被击中或战斗距离过近时侧向翻滚（之后武器运行器锁定炮塔）
           const wr = a.weaponRunner;
           if (it.fire && this.dodgeCd <= 0 && a.grounded && !wr.dodge && wr.rollsLeft > 0 && (a.lastDamage < 0.3 || dist < 5.5) && Math.random() < 0.08 * dt * 60) {
             const side = Math.random() < 0.5 ? -1 : 1;
             if (!this._nearWater(a, 3.2)) { move.set(-nz * side, 0, nx * side); it.jump = true; this.dodgeCd = 1.4 + Math.random() * 1.6; }
           }
         } else if (a.lastDamage < 0.25 && this.dodgeCd <= 0 && a.grounded && w.kind !== 'charger' && Math.random() < 0.3 && !this._nearWater(a, 1.6)) { it.jump = true; this.dodgeCd = 2 + Math.random() * 2.5; }
-        // special
+        // 特殊武器
         if (a.specialReady()) {
           if (w.special === 'slam' && dist < 4.5) it.special = true;
           if (w.special === 'storm' && dist < 16) it.special = true;
         }
       } else {
-        // retreat: swim away through own ink, keep eyes on the threat
+        // 后撤：通过自己的墨水游走，视线保持锁定威胁
         it.squid = true;
       }
     } else if (this.mode === 'paint') {
-      // paint the ground ahead with a sweeping aim
+      // 用扫掠式瞄准涂刷前方地面
       this.sweep += dt * (w.kind === 'charger' ? 0.8 : 2.1);
       const sweepAmt = w.kind === 'roller' ? 0 : 0.55;
       wantYaw += Math.sin(this.sweep) * sweepAmt;
@@ -206,13 +206,13 @@ export class BotBrain {
       if (w.kind === 'roller') {
         it.fire = inkFrac > 0.08 && (needPaint || Math.random() < 0.02) && wantMove;
       } else if (w.kind === 'charger') {
-        // charge to ~70 % and release a paint line, then a short breather before the next one
+        // 蓄力到约 70 % 后释放一条涂地线，然后短暂喘息再开始下一条
         if (a.weaponRunner.charging) {
           it.fire = a.weaponRunner.charge < 0.7;
           if (!it.fire) this.paintPause = 0.3 + Math.random() * 0.35;
         } else it.fire = needPaint && inkFrac > 0.3 && this.paintPause <= 0;
       } else if (w.kind === 'splatling') {
-        // spin up ~60 %, hose the lane while the stream runs, breathe, repeat
+        // 旋转蓄力约 60 %，在喷射持续期间扫射通道，喘息，重复
         const wr = a.weaponRunner;
         if (wr.streaming) it.fire = false;
         else if (wr.charging) { it.fire = wr.charge < 0.6; if (!it.fire) this.paintPause = 0.25 + Math.random() * 0.3; }
@@ -220,7 +220,7 @@ export class BotBrain {
       } else {
         it.fire = needPaint && inkFrac > 0.18;
       }
-      // travel as a squid through own ink when not painting
+      // 不涂地时以鱿鱼形态穿过自己的墨水移动
       if (!it.fire && this._pathRemaining() > 5 && a.groundTeam === 1) it.squid = true;
       if (a.specialReady() && Math.random() < 0.01) {
         const r = G.paint.regionStats(a.pos.x, a.pos.y, a.pos.z, 5, a.team, _stats);
@@ -229,7 +229,7 @@ export class BotBrain {
     } else if (this.mode === 'refill') {
       it.squid = a.groundTeam === 1 || this._pathRemaining() > 2;
       if (a.groundTeam !== 1 && this._pathRemaining() < 1.5 && inkFrac > 0.03) {
-        // no ink here: paint a puddle to swim in
+        // 此处无墨水：先涂一滩以便游进去
         it.squid = false; it.fire = true;
         wantPitch = -1.0;
       }
@@ -237,7 +237,7 @@ export class BotBrain {
     if (this._bombAim) { it.sub = true; this._bombAim = false; this._releaseBomb = true; }
     else if (this._releaseBomb) { it.sub = false; this._releaseBomb = false; }
 
-    // ---------------- aim: critically-damped spring with a turn-rate cap (flicks accelerate and settle; no twitch)
+    // ---------------- 瞄准：带转向速率上限的临界阻尼弹簧（甩枪会加速并收敛；不抽搐）
     const fighting = this.mode === 'fight';
     const om = fighting ? (this.diff.aimOmega ?? 13) : 8;
     const maxRate = fighting ? (this.diff.aimTurn ?? 10) : 6;
@@ -250,7 +250,7 @@ export class BotBrain {
     this.aimPitchV = clamp(this.aimPitchV, -maxRate * 0.7, maxRate * 0.7);
     this.aimPitch = clamp(this.aimPitch + this.aimPitchV * dt, -1.1, 1.0);
     a.aimYaw = this.aimYaw; a.aimPitch = this.aimPitch;
-    // shots go where the bot is actually aiming (its eye ray at the target's distance), never straight to the target
+    // 射击落在机器人实际瞄准的位置（其视线射线到目标距离处），绝不直接指向目标
     {
       const cp = Math.cos(this.aimPitch);
       const d = fighting && this.target ? aimDist : this.mode === 'refill' ? 1.6 : 6;
@@ -258,21 +258,21 @@ export class BotBrain {
       if (!fighting) { const gy = a.pos.y; if (a.aimPoint.y < gy) a.aimPoint.y = gy; }
     }
 
-    // ---------------- smooth the move command: heading slews (no twitch at waypoint switches / strafe flips)
+    // ---------------- 平滑移动指令：朝向缓慢转向（切换路点/反向横移时不会抽搐）
     const ml = Math.min(1, move.length());
     if (ml > 0.01) {
       const des = Math.atan2(move.x, move.z);
       const d = angleDiff(this.mvYaw, des);
       if (this.mvMag < 0.05) this.mvYaw = des;
-      else if (Math.abs(d) > 2.1) { this.mvYaw = des; this.mvMag *= 0.35; }      // reversal: let the body plant and reverse
+      else if (Math.abs(d) > 2.1) { this.mvYaw = des; this.mvMag *= 0.35; }      // 反向：让身体站定后反转
       else this.mvYaw += clamp(d, -11 * dt, 11 * dt);
     }
     this.mvMag += (ml - this.mvMag) * (1 - Math.exp(-14 * dt));
     it.move.set(Math.sin(this.mvYaw) * this.mvMag, 0, Math.cos(this.mvYaw) * this.mvMag);
-    // edge guard: never steer off a deck into the sea. Probe the ground a stopping distance ahead; if it's water, slide
-    // along the edge (whichever diagonal is safe) or stop.
+    // 边缘防护：绝不从甲板转向海里。向前方一个停止距离探测地面；若是水面，则
+    // 沿边缘滑动（选择安全的那条对角线）或停下。
     if (this.mvMag > 0.05 && a.grounded) this._edgeGuard(a, it.move);
-    // stuck recovery, based on progress toward the current waypoint: hop → skip the waypoint → replan
+    // 卡住恢复，依据朝当前路点的进展：小跳 → 跳过该路点 → 重新规划
     const trying = this.path && wantMove && !(w.kind === 'charger' && a.weaponRunner.charging);
     if (!trying) this.noProg = 0;
     if (this.noProg > 0.7 && this.jumpCd <= 0 && a.grounded && !this._nearWater(a, 1.2)) { it.jump = true; this.jumpCd = 1.0; }
@@ -283,7 +283,7 @@ export class BotBrain {
     if (this._needJump && this.jumpCd <= 0 && a.grounded) { it.jump = true; this.jumpCd = 0.6; this._needJump = false; }
   }
 
-  // Low on health mid-duel: head for own ink away from the threat (swim = heal + hard to spot), then come back.
+  // 对枪中血量偏低：朝远离威胁的自己墨水移动（游动 = 回血 + 难以被发现），然后返回。
   _pickRetreat() {
     const a = this.a, t = this.target;
     let bestP = null, bs = -Infinity;
@@ -327,7 +327,7 @@ export class BotBrain {
     if (best) {
       if (best !== this.target) {
         this.target = best; this.react = this.diff.reaction * (0.7 + Math.random() * 0.6); this.repath = 0;
-        // first look lands a little off (over- or under-shoot) and settles — like a human flick
+        // 首次看向会略有偏差（过冲或欠冲）再收敛——如同人类的甩枪
         this.acqT = 0; this.acqSignY = (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random() * 0.5); this.acqSignP = (Math.random() - 0.5) * 1.2;
       }
       this.seeTimer = 1.2;
@@ -369,7 +369,7 @@ export class BotBrain {
       if (d > 34) continue;
       const st = G.paint.regionStats(n.x, n.y, n.z, 3.5, a.team, _stats);
       if (!st.n) continue;
-      const progress = 1 - Math.hypot(n.x - enemyPad.x, n.z - enemyPad.z) / total; // 0 at own base → 1 at enemy base
+      const progress = 1 - Math.hypot(n.x - enemyPad.x, n.z - enemyPad.z) / total; // 0 = 己方基地 → 1 = 敌方基地
       let score = (st.empty + st.enemy * 1.25) * 12 - d * 0.18 + clamp(progress, 0, 0.8) * 4 + Math.random() * 2.5;
       for (const m of mates) if (m.bot.goal >= 0) { const g = nav.nodes[m.bot.goal]; if (Math.hypot(g.x - n.x, g.z - n.z) < 7) score -= 4; }
       if (score > bs) { bs = score; best = id; }
@@ -382,7 +382,7 @@ export class BotBrain {
 
   _pickRefill() {
     const a = this.a;
-    // search nearby for own ink
+    // 在附近搜索自己的墨水
     let bestP = null, bd = Infinity;
     for (let i = 0; i < 14; i++) {
       const ang = Math.random() * Math.PI * 2, r = 1 + Math.random() * 7;
@@ -401,9 +401,9 @@ export class BotBrain {
     return Math.hypot(n.x - this.a.pos.x, n.z - this.a.pos.z);
   }
 
-  // body-width line of sight at knee height (centre + both shoulders) so bots never cut corners they can't fit past
+  // 膝盖高度的身体宽度视线（中心 + 两肩），使机器人绝不切过无法通过的拐角
   _wet(x, z, y) { const gy = G.level.groundHeight(x, z, y + 0.6); return gy === -Infinity || gy < PLAYER.fallDeathY; }
-  // ground all the way along a straight walk (samples every 0.45 m)
+  // 沿直线行走全程有地面（每 0.45 m 采样一次）
   _dryLine(x0, y0, z0, x1, z1) {
     const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(d / 0.45);
     for (let i = 1; i <= n; i++) { const t = i / n; if (this._wet(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, y0)) return false; }
@@ -442,7 +442,7 @@ export class BotBrain {
     const a = this.a, nav = G.nav, out = this._mv || (this._mv = new THREE.Vector3());
     out.set(0, 0, 0);
     if (!this.path || this.pi >= this.path.length) return out;
-    // advance waypoints we've reached (generous vertically when dropping down)
+    // 推进已到达的路点（下落时垂直方向放宽）
     while (this.pi < this.path.length) {
       const n = nav.nodes[this.path[this.pi]];
       const dx = n.x - a.pos.x, dz = n.z - a.pos.z, dy = n.y - a.pos.y;
@@ -452,13 +452,13 @@ export class BotBrain {
     if (this.pi >= this.path.length) return out;
     const cur = nav.nodes[this.path[this.pi]];
     const hd = Math.hypot(cur.x - a.pos.x, cur.z - a.pos.z);
-    // waypoint is above us and we can't get there from here (slipped off a ledge, got pushed): replan now
+    // 路点位于上方且无法从这里抵达（从台沿滑落、被推开）：立即重新规划
     if (a.grounded && cur.y - a.pos.y > 0.9 && hd < 1.2 && nav.edgeType(this.path[Math.max(0, this.pi - 1)], this.path[this.pi]) !== 'jump') {
       this.path = null; this.repath = 0; this.goalTimer = 0;
       return out;
     }
-    // look ahead: aim at the furthest waypoint we can walk to in a straight line on this level (re-chosen every
-    // ~0.1 s or when the waypoint advances — the probes are the costly part, the heading still updates every frame)
+    // 向前看：瞄准在同一层面上可直线走到的最远路点（每
+    // 约 0.1 s 或路点推进时重新选择——探测是开销大的部分，朝向仍每帧更新）
     let ti = this.pi;
     this._laT = (this._laT ?? 0) - dt;
     if (this._laT > 0 && this._laPi === this.pi && this._laPath === this.path && this._laTi < this.path.length) ti = this._laTi;
@@ -468,7 +468,7 @@ export class BotBrain {
         if (Math.abs(n.y - a.pos.y) > 0.4) break;
         if (nav.edgeType(this.path[k - 1], this.path[k]) !== 'walk') break;
         if (!this._fatLos(a.pos.x, a.pos.y, a.pos.z, n.x, n.y, n.z)) break;
-        if (!this._dryLine(a.pos.x, a.pos.y, a.pos.z, n.x, n.z)) break;   // never cut a corner across water
+        if (!this._dryLine(a.pos.x, a.pos.y, a.pos.z, n.x, n.z)) break;   // 绝不斜穿水面抄近路
         ti = k;
       }
       this._laT = 0.1; this._laPi = this.pi; this._laPath = this.path; this._laTi = ti;
@@ -477,12 +477,12 @@ export class BotBrain {
     out.set(n.x - a.pos.x, 0, n.z - a.pos.z);
     const l = out.length();
     if (l > 0.001) out.multiplyScalar(1 / l);
-    // jump edges
+    // 跳过边缘
     if (this.pi > 0) {
       const et = nav.edgeType(this.path[this.pi - 1], this.path[this.pi]);
       if (et === 'jump' && cur.y - a.pos.y > 0.4 && hd < 1.6) this._needJump = true;
     }
-    // separation from teammates (only sideways relative to travel, so it never stalls forward progress)
+    // 与队友分离（仅相对行进方向的侧向，因此绝不会中断前进）
     for (const o of G.actors) {
       if (o === a || !o.alive) continue;
       const dx = a.pos.x - o.pos.x, dz = a.pos.z - o.pos.z, d2 = dx * dx + dz * dz;
@@ -495,7 +495,7 @@ export class BotBrain {
     }
     const l2 = out.length();
     if (l2 > 1) out.multiplyScalar(1 / l2);
-    // progress tracking toward the current waypoint (used by the stuck recovery)
+    // 朝当前路点的进展跟踪（供卡住恢复使用）
     if (hd < this.bestD - 0.2) { this.bestD = hd; this.noProg = 0; } else this.noProg += dt;
     return out;
   }

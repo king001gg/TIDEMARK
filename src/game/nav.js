@@ -1,5 +1,5 @@
-// Navigation graph auto-generated from the level: 1 m grid of walkable samples on every floor/platform/ramp,
-// connected by walk / jump-up / drop-down edges. A* with a binary heap.
+// 由关卡自动生成的导航图：每个地板/平台/坡道上的 1 m 可行走采样网格，
+// 由行走 / 跳上 / 落下边连接。使用二叉堆的 A*。
 import * as THREE from 'three';
 import { PLAYER } from '../config.js';
 
@@ -38,7 +38,7 @@ export class NavGraph {
         }
         const list = [];
         for (const y of heights) {
-          // headroom + clearance (not inside geometry, not hugging walls)
+          // 头顶空间 + 间隙（不处于几何体内部，不贴墙）
           if (!this._clear(x, y, z)) continue;
           const node = { id: this.nodes.length, x, y, z, ix, iz, nb: [], zone: -1 };
           for (let t = 0; t < 2; t++) {
@@ -51,7 +51,7 @@ export class NavGraph {
         this.cells[iz * this.nx + ix] = list;
       }
     }
-    // edges
+    // 边
     for (const n of this.nodes) {
       for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
         if (!dx && !dz) continue;
@@ -62,7 +62,7 @@ export class NavGraph {
           const dy = m.y - n.y;
           const flat = Math.hypot(dx, dz) * this.step;
           if (Math.abs(dy) <= 0.5) {
-            if (dx && dz) { // diagonal: both orthogonal neighbours must exist at similar height
+            if (dx && dz) { // 对角：两个正交邻居必须存在且高度相近
               if (!this._has(n.ix + dx, n.iz, n.y) || !this._has(n.ix, n.iz + dz, n.y)) continue;
             }
             n.nb.push({ to: mid, cost: flat, type: 'walk' });
@@ -74,7 +74,7 @@ export class NavGraph {
         }
       }
     }
-    // keep only the largest connected component (walk edges, both directions)
+    // 仅保留最大的连通分量（行走边，双向）
     this._prune();
   }
 
@@ -86,8 +86,8 @@ export class NavGraph {
   _clear(x, y, z) {
     const L = this.level;
     const r = PLAYER.radius + 0.08;
-    // lowest probe at knee height: anything shorter is a step-up, and a 0.15 m probe clipped the surface of any ramp
-    // steeper than ~17° (they got no nodes at all)
+    // 最低探测点在膝盖高度：更矮的视为上台阶，而 0.15 m 的探测会擦到任何
+    // 陡于约 17° 的坡道表面（它们完全得不到节点）
     for (const h of [0.32, 0.8, 1.4]) {
       if (L.pointInside(_p.set(x, y + h, z), 0)) return false;
       for (let k = 0; k < 8; k++) {
@@ -99,7 +99,7 @@ export class NavGraph {
   }
 
   _prune() {
-    // undirected reachability from a spawn-adjacent node using all edges both ways
+    // 从出生点相邻节点出发的无向可达性，所有边均双向使用
     const N = this.nodes.length;
     const adj = Array.from({ length: N }, () => []);
     for (const n of this.nodes) for (const e of n.nb) { adj[n.id].push(e.to); adj[e.to].push(n.id); }
@@ -138,7 +138,7 @@ export class NavGraph {
     return best;
   }
 
-  // A* from node a to node b; `team` blocks the enemy spawn zone. Returns array of node ids (incl. a and b) or null.
+  // 从节点 a 到节点 b 的 A*；`team` 用于阻挡敌方出生区。返回节点 id 数组（含 a 和 b）或 null。
   path(a, b, team, maxIter = 6000) {
     if (a < 0 || b < 0) return null;
     const N = this.nodes.length;

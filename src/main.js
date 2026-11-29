@@ -1,4 +1,4 @@
-// INKWAVE — boot, main loop and game-flow orchestration (menus ⇄ attract mode ⇄ matches ⇄ results).
+// TIDEMARK — 启动、主循环与游戏流程编排（菜单 ⇄ 演示模式 ⇄ 对局 ⇄ 结算）。
 import * as THREE from 'three';
 import { G, on, emit, clamp, damp } from './core/ctx.js';
 import { Renderer } from './core/renderer.js';
@@ -27,10 +27,10 @@ import { Showcase } from './game/showcase.js';
 const params = new URLSearchParams(location.search);
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
-// ------------------------------------------------------------------------------------------ persistence
+// ------------------------------------------------------------------------------------------ 持久化
 function loadJSON(key, def) { try { const v = JSON.parse(localStorage.getItem(key)); return v ? { ...def, ...v } : { ...def }; } catch { return { ...def }; } }
-function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* private mode */ } }
-const DEFAULT_PROFILE = { name: 'Player', level: 1, xp: 0, wins: 0, matches: 0, totalTurf: 0, weapon: 'shooter' };
+function saveJSON(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); } catch { /* 私密模式 */ } }
+const DEFAULT_PROFILE = { name: '玩家', level: 1, xp: 0, wins: 0, matches: 0, totalTurf: 0, weapon: 'shooter' };
 
 async function loadModule(path, stubName) {
   try { return await import(path); }
@@ -44,29 +44,29 @@ async function loadModule(path, stubName) {
 class Game {
   async boot() {
     const t0 = performance.now();
-    // real top-down thumbnails for the stage cards, generated from each layout's geometry
+    // 地图卡片用的真实俯视缩略图，由每个布局的几何体生成
     for (const m of MAPS) { try { m.thumb = layoutThumbSVG(MAP_LAYOUTS[m.layout || m.id], m.theme); } catch (e) { console.warn('thumb', m.id, e); } }
     this.settings = G.settings = loadJSON('inkwave.settings', DEFAULT_SETTINGS);
-    // v1.1: fov became horizontal — migrate old vertical values once
+    // v1.1：fov 改为水平——旧垂直值一次性迁移
     if (this.settings.fovMode !== 'h') { this.settings.fov = DEFAULT_SETTINGS.fov; this.settings.fovMode = 'h'; saveJSON('inkwave.settings', this.settings); }
     this.profile = loadJSON('inkwave.profile', DEFAULT_PROFILE);
     const app = document.getElementById('app');
     this.uiRoot = document.getElementById('ui-root');
     this.fadeEl = document.getElementById('fade');
 
-    // UI first so the loading screen shows immediately
+    // 先做 UI，好让加载界面立即显示
     const [menusMod, hudMod] = await Promise.all([loadModule('./ui/menus.js'), loadModule('./ui/hud.js')]);
     this.menus = G.menus = menusMod.Menus ? new menusMod.Menus(this.uiRoot, this._menuApi()) : null;
     this.hud = G.hud = hudMod.HUD ? new hudMod.HUD(this.uiRoot, { playSound: (n, o) => G.audio?.play(n, o) }) : null;
-    // map diorama pins/finish live inside the HUD layer (under every other HUD element)
+    // 地图立体模型的图钉/终点位于 HUD 层内（在所有其他 HUD 元素之下）
     try { const { DioramaOverlay } = await import('./ui/diorama.js'); this.diorama = new DioramaOverlay(this.hud ? this.hud.el : this.uiRoot); } catch (e) { console.error('[inkwave] diorama', e); this.diorama = null; }
     this.hud?.setVisible(false);
     this.menus?.show('loading');
     this.bootMarks = [];
     const progress = async (p, label) => { this.bootMarks.push([label, Math.round(performance.now() - t0)]); this.menus?.setLoading(p, label); await nextFrame(); };
-    await progress(0.05, 'Mixing ink…');
+    await progress(0.05, '正在调制墨水…');
 
-    // renderer / scene
+    // 渲染器 / 场景
     this.R = new Renderer(app, this.settings);
     G.renderer = this.R.renderer;
     const scene = (G.scene = new THREE.Scene());
@@ -76,12 +76,12 @@ class Game {
     this.input = G.input = new Input(this.R.renderer.domElement);
     this.input.onKey = (e, repeat) => this._onKey(e, repeat);
     this.input.onUnlock = () => this._onPointerUnlock();
-    // after a focus steal while the map was held, the next click on the game takes the mouse back (no pause detour)
+    // 按住地图时被抢焦点后，下次点击游戏即重新捕获鼠标（不绕道暂停）
     this.R.renderer.domElement.addEventListener('mousedown', () => {
       if (this._relock && G.mode === 'match' && this.match && !this.match.paused && !this.menus?.current) { this._relock = false; this.input.requestLock(); }
     });
 
-    // modules built by other authors
+    // 由其他作者构建的模块
     const [charMod, fxMod, envMod, audioMod, musicMod] = await Promise.all([
       loadModule('./game/character.js', true), loadModule('./fx/fx.js', true), loadModule('./world/environment.js', true),
       loadModule('./audio/audio.js', true), loadModule('./audio/music.js', true),
@@ -89,10 +89,10 @@ class Game {
     this.CharacterClass = charMod.Character;
     try { this.PropKit = (await import('./world/props.js')).PropKit; } catch (e) { console.error('[inkwave] prop kit failed to load', e); this.PropKit = null; }
     G.audio = audioMod.audio; G.music = musicMod.music;
-    await progress(0.15, 'Building the plaza…');
+    await progress(0.15, '正在搭建广场…');
 
-    // world
-    // (old ?map=sunset links = Tidewater at dusk)
+    // 世界
+    // （旧 ?map=sunset 链接 = 黄昏的 Tidewater）
     const pm = params.get('map') === 'sunset' ? 'tidewater' : params.get('map');
     const map = MAPS.find((m) => m.id === pm) || MAPS[0];
     this.time = params.get('time') === 'dusk' || params.get('map') === 'sunset' ? 'dusk' : (this.settings.timeOfDay === 'dusk' ? 'dusk' : 'day');
@@ -104,15 +104,15 @@ class Game {
       this.texlib = await createTextureLibrary(G.renderer, { size: q.paintAtlas >= 4096 ? 512 : 256 });
     } catch (e) { console.error('[inkwave] texture library failed — procedural fallback', e); this.texlib = null; }
     await this._buildWorld(map);
-    await progress(0.4, 'Filling the harbor…');
+    await progress(0.4, '正在注满港湾…');
     const B = G.level.bounds;
     G.env = new envMod.Environment(G.renderer, scene, { bounds: B, theme: this.theme, shadowSize: q.shadowSize, footprint: this._footprint(G.level) });
     if (G.env.envMap) scene.environment = G.env.envMap;
-    // lighting balance: less omnidirectional sky flood, more directional sky/ground fill → surfaces keep their form
+    // 光照平衡：减少全向天空泛光，增加方向性天空/地面补光 → 表面保持形体
     scene.environmentIntensity = 0.66;
     G.renderer.toneMappingExposure = 0.94;
     if (G.env.hemi) G.env.hemi.intensity = Math.max(G.env.hemi.intensity, 0.38);
-    await progress(0.55, 'Teaching squids to swim…');
+    await progress(0.55, '正在教鱿鱼游泳…');
     G.projectiles = new Projectiles(scene);
     G.fx = new fxMod.FX(scene, { quality: q });
     G.fx.setLighting?.(G.env.getSkyColors?.());
@@ -126,23 +126,23 @@ class Game {
     this._tmpV = new THREE.Vector3(); this._tmpC = new THREE.Color();
     this.rig = new CameraRig(camera);
     G.post = this.R; G.game = this; G.rig = this.rig;
-    // optional modules the VFX / screen-FX modules (absent = skipped)
+    // 可选模块：VFX / 屏幕特效模块（不存在则跳过）
     try { const m = await import('./fx/fxHooks.js'); this.fxHooks = m.initFxHooks?.(G) || null; } catch (e) { if (!/Failed to fetch|Cannot find module|404/i.test(String(e))) console.error('[inkwave] fxHooks', e); }
     try { const m = await import('./fx/screenfx.js'); this.screenfx = m.ScreenFX ? new m.ScreenFX(this.R, G) : null; } catch (e) { if (!/Failed to fetch|Cannot find module|404/i.test(String(e))) console.error('[inkwave] screenfx', e); }
     this.showcase = new Showcase(G.renderer, this.CharacterClass);
-    await progress(0.7, 'Tuning the tentacles…');
+    await progress(0.7, '正在调试触手…');
 
     this._setPalette(this._pickPalette());
     this._bindEvents();
     this._startAttract();
-    // warm up: compile every shader now so the first shot/splat never hitches
-    await progress(0.85, 'Warming up…');
+    // 预热：现在编译所有着色器，使第一次射击/泼溅不卡顿
+    await progress(0.85, '正在热身…');
     this._warmup();
-    // compile in parallel (KHR_parallel_shader_compile) so the loading screen keeps animating instead of freezing
+    // 并行编译（KHR_parallel_shader_compile），让加载界面持续动画而不冻结
     try { await G.renderer.compileAsync(scene, camera); } catch { G.renderer.compile(scene, camera); }
-    await progress(0.93, 'Warming up…');
+    await progress(0.93, '正在热身…');
     for (let i = 0; i < 3; i++) { this._frame(1 / 60); await nextFrame(); }
-    await progress(1, 'Ready!');
+    await progress(1, '就绪！');
     await new Promise((r) => setTimeout(r, 250));
 
     this.timer = new THREE.Timer(); this.timer.connect?.(document);
@@ -153,12 +153,12 @@ class Game {
     requestAnimationFrame(() => this._loop());
     if (params.has('autostart')) this.api.startMatch({ mapId: map.id, difficulty: this.settings.difficulty, duration: +params.get('autostart') || this.settings.matchLength });
     this.bootMs = Math.round(performance.now() - t0);
-    window.__inkwave = this; // debug/audit hook
+    window.__inkwave = this; // 调试/审查钩子
     window.__G = G;
     this.debug = {
       endMatch: (t = 0.5) => { if (this.match && !this.match.attract) this.match.time = t; },
       paintRandom: (n = 400) => { const v = new THREE.Vector3(); for (let i = 0; i < n; i++) { v.set((Math.random() - 0.5) * 48, 0.4, (Math.random() - 0.5) * 86); G.paint.splat(v, 0.8 + Math.random() * 1.4, Math.random() < 0.5 ? 0 : 1); } },
-      // deterministic stepping for audits: freeze(), then step(ms) advances the sim at a fixed 60 Hz and renders once
+      // 审查用的确定性步进：freeze() 后，step(ms) 以固定 60 Hz 推进模拟并渲染一次
       freeze: () => { this.frozen = true; },
       unfreeze: () => { this.frozen = false; this.timer.update(); },
       step: (ms = 16.7) => {
@@ -174,8 +174,8 @@ class Game {
     };
   }
 
-  // Build (or rebuild) everything that depends on the stage layout: level, collision, paint atlas, surface material,
-  // decor, navigation graph and minimap. Environment/FX/projectiles persist across stages.
+  // 构建（或重建）所有依赖地图布局的内容：关卡、碰撞、涂地图集、表面材质、
+  // 装饰、导航图和迷你地图。环境/FX/投射物跨地图保留。
   async _buildWorld(map) {
     const scene = G.scene;
     const layoutId = map.layout || map.id;
@@ -187,7 +187,7 @@ class Game {
     this.layoutId = layoutId;
     this.mapDef = map;
     const q = QUALITY[this.settings.quality] || QUALITY.high;
-    // set dressing first: solid props hand back collision boxes that become part of the level (physics, nav, paint)
+    // 先做场景道具：实体道具返回碰撞盒，成为关卡的一部分（物理、导航、涂地）
     const colliders = [];
     if (this.PropKit) {
       try {
@@ -209,7 +209,7 @@ class Game {
     this.levelMesh.castShadow = true; this.levelMesh.receiveShadow = true;
     this.levelMesh.name = 'level';
     scene.add(this.levelMesh);
-    // grates: same surface shader, cut-out holes, no ink (they cast no shadow; the mesh is too fine for the shadow map)
+    // 格栅：同一表面着色器，镂空孔洞，不接受墨水（不投射阴影；网格对阴影贴图来说太细）
     this.grateMat = createLevelMaterial(G.paint.texture, G.paint.size, this.murals, { grate: true, lightmap, texlib: this.texlib });
     const gg = level.buildGeometry(G.paint.size, (b) => b.grate);
     this.grateMesh = new THREE.Mesh(gg, this.grateMat);
@@ -223,7 +223,7 @@ class Game {
     if (G.teamColors[0]) this._setPalette(this.palette || this._pickPalette());
   }
 
-  // Baked AO (tools/bake-ao.mjs). Applied only when the bake matches this exact layout.
+  // 烘焙 AO（tools/bake-ao.mjs）。仅当烘焙结果与此精确布局匹配时应用。
   async _loadLightmap(level, layoutId) {
     try {
       const meta = await (await fetch(`assets/lightmaps/${layoutId}.json`, { cache: 'no-cache' })).json();
@@ -247,7 +247,7 @@ class Game {
   }
 
   _warmup() {
-    // trigger one of each effect off-screen so shaders + pools exist
+    // 在屏幕外触发每种特效一次，以创建着色器 + 对象池
     const p = new THREE.Vector3(0, -30, 0), n = new THREE.Vector3(0, 1, 0);
     const c = G.teamColors[0];
     try {
@@ -256,7 +256,7 @@ class Game {
     } catch (e) { console.warn('fx warmup', e); }
   }
 
-  // ---------------------------------------------------------------------------------------- palette
+  // ---------------------------------------------------------------------------------------- 调色板
   _pickPalette() {
     if (this.settings.colorblind) return COLORBLIND_PALETTE;
     const p = TEAM_PALETTES[(Math.random() * TEAM_PALETTES.length) | 0];
@@ -269,8 +269,8 @@ class Game {
     this.levelMat.userData.uniforms.uTeamA.value.copy(G.teamColors[0]);
     this.levelMat.userData.uniforms.uTeamB.value.copy(G.teamColors[1]);
     if (this.grateMat) { this.grateMat.userData.uniforms.uTeamA.value.copy(G.teamColors[0]); this.grateMat.userData.uniforms.uTeamB.value.copy(G.teamColors[1]); }
-    // warm/low light mutes saturated ink: give it more self-glow at dusk so team colours stay the loudest thing on screen
-    // ink self-light: more at dusk, a touch more in golden hour's long shadows
+    // 暖/低光照会压低饱和墨水：黄昏时增加自发光，让队伍颜色保持为屏幕上最抢眼的东西
+    // 墨水自发光：黄昏更多，黄金时刻的长阴影中再多一点
     this.levelMat.userData.uniforms.uInkGlow.value = { sunset: 0.2, golden: 0.1 }[this.theme] ?? 0.07;
     this.decor.setTeamColors(G.teamColors);
     this.props?.setTeamColors?.(G.teamColors[0], G.teamColors[1]);
@@ -285,7 +285,7 @@ class Game {
     return -1;
   }
 
-  // ---------------------------------------------------------------------------------------- menus api
+  // ---------------------------------------------------------------------------------------- 菜单 API
   _menuApi() {
     const self = this;
     const api = (this.api = {
@@ -297,8 +297,8 @@ class Game {
         const p = self.profile;
         return { ...p, played: p.matches, xpToNext: PROGRESSION.xpForLevel(p.level) };
       },
-      setProfileName: (n) => { self.profile.name = String(n || 'Player').slice(0, 16); saveJSON('inkwave.profile', self.profile); },
-      // locker look ({ hair, skin, outfit, eyes, hat, brows, … } — indices into character-style.js tables)
+      setProfileName: (n) => { self.profile.name = String(n || '玩家').slice(0, 16); saveJSON('inkwave.profile', self.profile); },
+      // 更衣室外观（{ hair, skin, outfit, eyes, hat, brows, … }——character-style.js 表中的索引）
       setProfileStyle: (st) => { self.profile.style = { ...(st || {}) }; saveJSON('inkwave.profile', self.profile); },
       getLoadout: () => ({ weapon: self.profile.weapon || 'shooter' }),
       setLoadout: ({ weapon }) => {
@@ -331,16 +331,16 @@ class Game {
     if (s === 'loadout') this.showcase.showLoadout(this.profile.weapon || 'shooter', G.teamColors[0], this.profile.style);
     else if (s !== 'results') { if (this.showcase.mode === 'loadout') this.showcase.hide(); }
     if (G.mode === 'menu') {
-      if (s === 'title' || s === 'main' || s === 'setup' || s === 'settings' || s === 'howto' || s === 'credits' || s === 'loadout' || s === 'locker') {
+      if (s === 'title' || s === 'main' || s === 'setup' || s === 'settings' || s === 'howto' || s === 'loadout' || s === 'locker') {
         if (this._musicTrack !== (s === 'title' ? 'title' : 'menu')) this._playMusic(s === 'title' ? 'title' : 'menu');
       }
     }
   }
-  _playMusic(t) { this._musicTrack = t; try { G.music?.play(t, { fade: 1.2 }); } catch (e) { /* not initialised yet */ } }
+  _playMusic(t) { this._musicTrack = t; try { G.music?.play(t, { fade: 1.2 }); } catch (e) { /* 尚未初始化 */ } }
 
-  // ---------------------------------------------------------------------------------------- input routing
+  // ---------------------------------------------------------------------------------------- 输入路由
   _onKey(e, repeat) {
-    // first gesture unlocks audio
+    // 首次手势解锁音频
     if (!this._audioOn) { this._audioOn = true; G.audio?.init?.(); this._applyAudioVolumes(); this._playMusic(this.menus?.current === 'title' || !this.menus ? 'title' : 'menu'); }
     if (G.mode === 'match' && this.match && !this.match.paused && !this.menus?.current) {
       if (e.code === 'Escape' || e.code === 'KeyP') { this.pause(); return true; }
@@ -350,13 +350,13 @@ class Game {
     return false;
   }
   _onPointerUnlock() {
-    // only a live round pauses on focus loss; intro / time's up / judge / results release the mouse on purpose.
-    // Holding the map is never a reason to pause (some browsers/embeds steal focus on TAB): relock on the next click.
+    // 只有进行中的回合在失焦时暂停；开场 / 时间到 / 裁定 / 结算会有意释放鼠标。
+    // 按住地图绝不是暂停的理由（某些浏览器/内嵌页在 TAB 时抢焦点）：下次点击时重新锁定。
     if (this.match?.controller?.mapHeld || this.rig.mapK > 0) { this._relock = true; return; }
     if (G.mode === 'match' && this.match && !this.match.paused && this.match.state === 'playing' && !this.menus?.current) this.pause();
   }
 
-  // pull the fog back while the view is overhead (the stage is ~150 m away up there), restore it exactly after
+  // 视角在高空时把雾推远（那里地图约在 150 m 外），之后精确恢复
   _dioFog() {
     const f = G.scene?.fog, k = this.rig.mapK;
     if (!f || !f.isFog) return;
@@ -367,7 +367,7 @@ class Game {
     } else if (this._fog0) { f.near = this._fog0.near; f.far = this._fog0.far; this._fog0 = null; }
   }
 
-  // ---------------------------------------------------------------------------------------- events → HUD/audio
+  // ---------------------------------------------------------------------------------------- 事件 → HUD/音频
   _bindEvents() {
     const self = this;
     let lastHitSnd = 0, lastHurtSnd = 0;
@@ -387,15 +387,15 @@ class Game {
         let dx = v.x, dy = -v.y;
         const behind = v.z > 1;
         if (behind) { dx = -dx; dy = -dy; }
-        if (!behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) ang = dx >= 0 ? 0 : Math.PI;   // attacker on screen: ink the nearer side edge, never over them
+        if (!behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) ang = dx >= 0 ? 0 : Math.PI;   // 攻击者在屏幕上：在较近的侧边缘涂墨提示，绝不盖在他们身上
         else ang = Math.atan2(dy * innerHeight, dx * innerWidth);
       }
       this.hud?.damage(clamp(amount / 80, 0.15, 1), G.teamHex[victim.enemyTeam], ang);
       if (G.time - lastHurtSnd > 0.25) { lastHurtSnd = G.time; G.audio?.play('hurt', { volume: 0.7 }); }
-      if (amount >= 40) this.rig.addShake(clamp((amount - 30) / 220, 0, 0.4));   // only heavy hits move the camera; chip damage reads through the HUD
+      if (amount >= 40) this.rig.addShake(clamp((amount - 30) / 220, 0, 0.4));   // 只有重击才晃动相机；小额伤害通过 HUD 体现
     });
-    // a squid dropping back into its own ink (dolphin-jump re-entry, hopping in from dry ground) gets a wet plunge;
-    // transform dives already play squid_in
+    // 鱿鱼落回己方墨水（海豚跳再入、从干地跳入）会有湿润的入水声；
+    // 变形下潜已播放 squid_in
     const formT = new WeakMap();
     on('actor:form', ({ actor }) => formT.set(actor, G.time));
     on('actor:dive', ({ actor, speed }) => {
@@ -407,20 +407,20 @@ class Game {
       const local = this.match.local;
       if (attacker?.isLocal) {
         G.audio?.play('splat_enemy', { volume: 0.9 });
-        this.hud?.feed({ text: `You splatted ${victim.name}!`, color: G.teamHex[local.team], kind: 'kill' });
+        this.hud?.feed({ text: `你击倒了 ${victim.name}！`, color: G.teamHex[local.team], kind: 'kill' });
       } else if (victim.isLocal) {
         G.audio?.play('splatted_self');
         G.audio?.duck?.(0.45, 2.2);
-        const by = attacker ? attacker.name : cause === 'water' ? 'the sea' : 'enemy ink';
+        const by = attacker ? attacker.name : cause === 'water' ? '大海' : '敌方墨水';
         this.hud?.showSplatted({ by, byColor: attacker ? G.teamHex[attacker.team] : '#6fd0ff', respawn: PLAYER.respawnTime });
         this.rig.mode = 'spectate';
         this.rig.spectate = { actor: attacker && attacker.alive ? attacker : null, pos: victim.pos.clone(), from: victim.pos.clone() };
         this.rig.lookAt.copy(victim.pos);
       } else if (victim.team === local?.team) {
         G.audio?.play('ally_splatted', { volume: 0.5 });
-        this.hud?.feed({ text: `${victim.name} was splatted${attacker ? ' by ' + attacker.name : ''}`, color: G.teamHex[victim.enemyTeam], kind: 'death' });
+        this.hud?.feed({ text: `${victim.name} 被击倒了${attacker ? '，击倒者：' + attacker.name : ''}`, color: G.teamHex[victim.enemyTeam], kind: 'death' });
       } else if (attacker && attacker.team === local?.team) {
-        this.hud?.feed({ text: `${attacker.name} splatted ${victim.name}`, color: G.teamHex[attacker.team], kind: 'ally' });
+        this.hud?.feed({ text: `${attacker.name} 击倒了 ${victim.name}`, color: G.teamHex[attacker.team], kind: 'ally' });
       }
     });
     on('respawn', ({ actor }) => {
@@ -436,7 +436,7 @@ class Game {
     on('shake', ({ amount, pos }) => { if (!this.match?.attract) this.rig.addShake(amount, pos); });
     on('recoil', ({ amount }) => { if (!this.match?.attract) this.rig.recoil(amount); });
     on('lowink', ({ actor }) => { if (actor.isLocal) this._lowInkFlash = 1.2; });
-    // footsteps (character animation → 'actor:footstep'): surface-aware, only for actors near the camera
+    // 脚步声（角色动画 → 'actor:footstep'）：感知表面，仅相机附近的角色
     on('actor:footstep', ({ actor, surface, pos, speed }) => {
       if (!actor || !actor.alive || actor.form === 'squid') return;
       const p = pos || actor.pos;
@@ -463,7 +463,7 @@ class Game {
     });
   }
 
-  // ---------------------------------------------------------------------------------------- attract mode
+  // ---------------------------------------------------------------------------------------- 演示模式
   _startAttract() {
     if (this.match) this.match.dispose();
     G.projectiles.clear(); G.fx.clear?.(); G.paint.clear();
@@ -502,8 +502,8 @@ class Game {
     }
   }
 
-  // ---------------------------------------------------------------------------------------- match flow
-  // lamps, signs, lit windows: follow the environment's night factor (0 day / golden … 1 dusk)
+  // ---------------------------------------------------------------------------------------- 对局流程
+  // 灯、招牌、亮窗：跟随环境的夜间系数（0 白天 / 黄金时刻 … 1 黄昏）
   _applyNight() {
     const k = G.env?.getSkyColors?.()?.night ?? 0;
     this.props?.setNight?.(k); this.decor?.setNight?.(k);
@@ -535,12 +535,12 @@ class Game {
       if (G.env.envMap) G.scene.environment = G.env.envMap;
       G.fx.setLighting?.(G.env.getSkyColors?.());
     }
-    this._applyNight();   // after any stage rebuild too (new prop kit / decor)
+    this._applyNight();   // 任何地图重建后也一样（新的道具组 / 装饰）
     this.mapDef = map;
     this._setPalette(this._pickPalette());
     const m = (this.match = G.match = new Match({
       attract: false, duration: opts.duration, difficulty: opts.difficulty, weapon: this.profile.weapon || 'shooter',
-      playerName: this.profile.name || 'Player', CharacterClass: this.CharacterClass, rig: this.rig, input: this.input,
+      playerName: this.profile.name || '玩家', CharacterClass: this.CharacterClass, rig: this.rig, input: this.input,
       autopilot: params.has('autopilot'), style: this.profile.style || null,
     }));
     m.setup();
@@ -555,7 +555,7 @@ class Game {
   _intro() {
     const L = G.level, pad = L.spawnPads[0];
     const local = this.match.local;
-    // sweep from high over the enemy base down behind the player (a stage can open on its own hero shot instead)
+    // 从敌方基地高空扫到玩家身后（地图也可用自己的开场镜头）
     const I = L.layout?.intro;
     const from = I ? new THREE.Vector3(...I.from) : new THREE.Vector3(18, 26, 30), to = new THREE.Vector3(pad.x, pad.y + 2.6, pad.z - (I?.toBack ?? 5.2));
     const lookFrom = I ? new THREE.Vector3(...I.lookFrom) : new THREE.Vector3(0, 0, 10), lookTo = new THREE.Vector3(pad.x, pad.y + 1.6, pad.z + 6);
@@ -569,7 +569,7 @@ class Game {
 
   pause() {
     if (!this.match || this.match.attract || this.match.paused) return;
-    // only a live round (or its intro) can pause — never on top of time's up / judge / results
+    // 只有进行中的回合（或其开场）可以暂停——绝不在时间到 / 裁定 / 结算之上暂停
     if (this.match.state !== 'playing' && this.match.state !== 'intro') return;
     this.match.paused = true;
     this.input.exitLock();
@@ -610,7 +610,7 @@ class Game {
     const won = m.result.winner === 0;
     m.setState('results');
     this.hud?.setVisible(false);
-    // profile / XP
+    // 档案 / 经验值
     const local = m.local;
     const p = this.profile;
     const turf = Math.round(local.stats.turf);
@@ -625,7 +625,7 @@ class Game {
       xp: { gained, levelBefore: before.level, levelAfter: p.level, xpBefore: before.xp, xpAfter: p.xp, xpToNextBefore: before.toNext, xpToNextAfter: PROGRESSION.xpForLevel(p.level) },
       mapName: this.mapDef.name,
     };
-    // your team on the podium
+    // 你的队伍在领奖台上
     const team = m.actors.filter((a) => a.team === 0);
     this.showcase.showResults(0, won, G.teamColors[0], team.map((a) => ({ weapon: a.weaponId, style: a.character.style || { hair: a.slot % 4, skin: (a.slot * 3) % 4 }, name: a.name })));
     this.menus?.showResults(data);
@@ -645,7 +645,7 @@ class Game {
     });
   }
 
-  // ---------------------------------------------------------------------------------------- loop
+  // ---------------------------------------------------------------------------------------- 循环
   _loop() {
     requestAnimationFrame(() => this._loop());
     this.timer.update(); let dt = this.timer.getDelta();
@@ -657,9 +657,9 @@ class Game {
     this._frame(dt);
   }
 
-  // keep weaker GPUs playable: when a 4 s window of a live round averages under ~40 fps, drop render density one notch.
-  // Stepping back up needs 12 s of real headroom and happens at most twice, so the image never pumps between sizes
-  // (re-sizing every couple of seconds read as flicker).
+  // 让较弱 GPU 保持可玩：进行中回合的 4 s 窗口平均低于约 40 fps 时，渲染密度降一档。
+  // 回升需要 12 s 的真实余量且最多两次，因此画面不会在档位间来回跳
+  // （每隔几秒改一次分辨率看起来像闪烁）。
   _dynRes(dt) {
     if (dt <= 0 || dt > 0.25) return;
     const d = this._dyn || (this._dyn = { acc: 0, n: 0, t: 0, fast: 0, ups: 0 });
@@ -684,7 +684,7 @@ class Game {
     const m = this.match;
     if (m) {
       m.updateController(dt);
-      const sub = dt > 1 / 45 ? 2 : 1; // substep physics on slow frames
+      const sub = dt > 1 / 45 ? 2 : 1; // 慢帧时物理分步
       for (let i = 0; i < sub; i++) m.update(dt / sub);
       if (!m.paused) G.projectiles.update(dt);
       if (m.attract) this._updateAttract(dt);
@@ -696,21 +696,21 @@ class Game {
     G.env.update?.(dt, G.camera);
     this.decor.update(dt);
     this.props?.update?.(dt, G.time);
-    // map diorama: held map key during live play (or while waiting to respawn) swoops the view overhead
+    // 地图立体模型：实时游玩（或等待复活）时按住地图键，视角俯冲到高空
     this.rig.setMap?.(!!(m && !m.attract && !m.paused && m.state === 'playing' && m.controller?.mapHeld && !this.menus?.current));
     this.rig.update(dt);
     this._dioFog();
     this.diorama?.update(dt, this.rig.mapK);
-    // local player camera-dependent aim must use this frame's camera
+    // 本地玩家依赖相机的瞄准必须使用本帧的相机
     if (m && m.controller && m.state === 'playing') m.controller.computeAim?.();
-    // bomb arc preview
+    // 炸弹弧线预览
     const loc = m?.local;
     G.projectiles.updateArc(loc, !!(loc && loc.alive && loc.weaponRunner.aimingSub && m.state === 'playing' && !m.paused));
     const tB = performance.now();
-    // paint → atlas, shader uniforms
+    // 涂地 → 图集，着色器 uniform
     G.paint.flush(dt);
     this.levelMat.userData.uniforms.uTime.value = G.time;
-    // see-through window toward the local player
+    // 朝本地玩家的透视窗口
     {
       const lu = this.levelMat.userData.uniforms;
       const on = !!(m && !m.attract && loc && loc.alive && this.rig.mode === 'follow' && this.rig.target === loc && this.rig.mapK < 0.3);
@@ -720,23 +720,23 @@ class Game {
       if (this.grateMat) { const gu = this.grateMat.userData.uniforms; gu.uSeeOn.value = lu.uSeeOn.value; gu.uSeeA.value.copy(lu.uSeeA.value); gu.uSeeB.value.copy(lu.uSeeB.value); }
     }
     if (this.grateMat) this.grateMat.userData.uniforms.uTime.value = G.time;
-    // swimmers' wakes in the ink surface
+    // 游泳者在墨水表面的尾迹
     if (this.swimWake && (!m || !m.paused)) this.swimWake.update(dt, this.levelMat.userData.uniforms, G.camera.position);
     this.showcase.update(dt);
     this._updateLocalLoops(dt);
     this._updateAmbience(dt);
-    // audio listener
+    // 音频监听器
     if (G.audio?.setListener) {
-      const cam = this.rig.gameCam || G.camera;   // the player's ears stay with the player while the map is up
+      const cam = this.rig.gameCam || G.camera;   // 地图打开时玩家的“耳朵”仍留在玩家处
       G.audio.setListener(cam.position, cam.getWorldDirection(this._lf || (this._lf = new THREE.Vector3())), cam.up);
     }
-    // post uniforms (low-hp vignette)
+    // 后处理 uniform（低血量暗角）
     const g = this.R.grade.uniforms;
     const hpK = loc && m && !m.attract && loc.alive ? clamp(1 - loc.hp / 55, 0, 1) : 0;
     g.uHurt.value = damp(g.uHurt.value, hpK * 0.8, 6, dt);
     if (loc) g.uHurtColor.value.copy(G.teamColors[loc.enemyTeam]);
-    // shadows: every frame (half-rate updates made moving shadows — your own, right under the crosshair — judder);
-    // only the low preset halves it
+    // 阴影：每帧更新（半速更新会让移动阴影——你自己那团，就在准星下——抖动）；
+    // 只有低预设才降为半速
     const sm = G.renderer.shadowMap;
     sm.autoUpdate = false;
     this._frameN = (this._frameN || 0) + 1;
@@ -756,8 +756,8 @@ class Game {
     this.input.endFrame();
   }
 
-  // continuous sounds tied to the local player's state (swim gurgle, wall climb, enemy-ink sizzle)
-  // harbour soundscape: continuous sea wash + occasional gull cries out over the water
+  // 绑定本地玩家状态的持续音效（游泳咕嘟声、爬墙、敌方墨水嘶嘶声）
+  // 港口环境音：持续海浪声 + 水面上偶尔的海鸥叫声
   _updateAmbience(dt) {
     if (!this._audioOn || !G.audio?.loop) return;
     if (!this._amb) this._amb = G.audio.loop('harbor_ambience', { volume: 0.55 });
@@ -769,7 +769,7 @@ class Game {
       p.set(Math.cos(a) * (B.maxX + 25), 12 + Math.random() * 8, Math.sin(a) * (B.maxZ + 20));
       G.audio.play('gull', { pos: p, volume: 0.6 + Math.random() * 0.4, pitch: 0.9 + Math.random() * 0.25 });
     }
-    // marina: rigging ringing against the masts in the gusts, and now and then a ship's horn out in the channel
+    // 游艇码头：阵风中索具敲击桅杆的声响，偶尔有航道上的船笛
     if (G.level?.layout?.id === 'halyard') {
       const p = this._ambP || (this._ambP = new THREE.Vector3());
       this._gustT = (this._gustT ?? 2) - dt;
@@ -814,9 +814,9 @@ class Game {
     if (this.menus?.current) {
       const nav = (d) => this.menus.nav?.(d);
       if (pp.has(12)) nav('up'); if (pp.has(13)) nav('down'); if (pp.has(14)) nav('left'); if (pp.has(15)) nav('right');
-      if (pp.has(0)) nav('accept'); if (pp.has(1)) nav('back'); if (pp.has(2)) nav('alt');   // X: locker shuffle etc.
+      if (pp.has(0)) nav('accept'); if (pp.has(1)) nav('back'); if (pp.has(2)) nav('alt');   // X：更衣室随机换装等
       if (pp.has(4)) nav('tab_prev'); if (pp.has(5)) nav('tab_next');
-      // left stick as d-pad with repeat
+      // 左摇杆当方向键并支持重复
       const ly = inp.padAxis(1), lx = inp.padAxis(0);
       this._stickT = (this._stickT || 0) - 1 / 60;
       if (this._stickT <= 0) {
@@ -831,7 +831,7 @@ class Game {
     const m = this.match, a = m.local, cam = G.camera;
     this.minimap.update(dt);
     const w = a.weapon;
-    // crosshair spread = the weapon's live cone (first-shot accurate, blooms with sustained fire / in the air)
+    // 准星扩散 = 武器的实时散布锥（首发精准，持续射击 / 空中时扩散）
     const vHalf = (G.camera.fov * Math.PI) / 360;
     const coneDeg = a.weaponRunner.spread ?? (w.kind === 'shooter' ? 5.5 : w.kind === 'blaster' ? 1.2 : 0);
     const spread = w.kind === 'roller' ? 28 : Math.min(90, (Math.tan((coneDeg * Math.PI) / 180) / Math.tan(vHalf)) * (innerHeight / 2));
@@ -840,13 +840,13 @@ class Game {
     for (const o of m.actors) {
       if (!o.alive) continue;
       if (o.team !== a.team && !o.isLocal) {
-        // enemies only show on the map when visible to your team (not submerged far away)
+        // 敌人只在对你的队伍可见时显示在地图上（远处潜游时不显示）
         if (o.anim.form === 'swim') continue;
       }
       this.minimap.toCanvas(o.pos.x, o.pos.z, t);
       players.push({ x: t.x / this.minimap.w, y: t.y / this.minimap.h, team: o.team, isSelf: o.isLocal, yaw: -o.yaw + (this.minimap.flip ? Math.PI : 0), alive: o.alive, color: G.teamHex[o.team] });
     }
-    // ally markers
+    // 队友标记
     const markers = [];
     const v = this._mv || (this._mv = new THREE.Vector3());
     const W = innerWidth, H = innerHeight;
@@ -868,17 +868,17 @@ class Game {
       }
       markers.push({ x, y, name: o.name, color: G.teamHex[o.team], onScreen, angle, dist: o.pos.distanceTo(a.pos) });
     }
-    // contextual prompts (light tutorial)
+    // 情境提示（轻量教程）
     this._hintT += dt;
     let prompt = null;
     const inkF = a.ink / PLAYER.inkMax;
     if (m.state === 'playing' && a.alive) {
-      if (m.controller?.mapHeld) prompt = null;   // the map diorama carries its own super-jump hints
+      if (m.controller?.mapHeld) prompt = null;   // 地图立体模型自带超级跳跃提示
       else if (a.superJumpState) prompt = null;
-      else if (this._lowInkFlash > 0) { this._lowInkFlash -= dt; prompt = 'Low ink! Hold SHIFT in your ink to refill'; }
-      else if (a.specialReady() && (this._hints.specialT = (this._hints.specialT || 0) + dt) > 2) prompt = `Special ready! Press F`;
-      else if (inkF < 0.25 && a.form !== 'squid') prompt = 'Hold SHIFT to swim in your ink and refill';
-      else if (m.duration - m.time < 8 && !this._hints.shot) prompt = 'Paint the ground — most turf wins!';
+      else if (this._lowInkFlash > 0) { this._lowInkFlash -= dt; prompt = '墨水不足！在自己的墨水中按住 SHIFT 补充墨水'; }
+      else if (a.specialReady() && (this._hints.specialT = (this._hints.specialT || 0) + dt) > 2) prompt = `特殊武器就绪！按 F 发动`;
+      else if (inkF < 0.25 && a.form !== 'squid') prompt = '按住 SHIFT 潜入自己的墨水补充墨水';
+      else if (m.duration - m.time < 8 && !this._hints.shot) prompt = '涂满地面——涂地面积更大的一方获胜！';
       if (!a.specialReady()) this._hints.specialT = 0;
       if (a.intent.fire) this._hints.shot = true;
     }
@@ -890,7 +890,7 @@ class Game {
       hp: a.hp / PLAYER.hp,
       weapon: a.weaponId, charge: a.weaponRunner.charge,
       crosshair: { spread, onTarget: m.controller?.onTarget ? 'enemy' : null, inRange: m.controller ? m.controller.inRange !== false : true },
-      // corner minimap follows the setting; the TAB map (needed for super jumps) is always available
+      // 角落迷你地图跟随设置；TAB 地图（超级跳跃需要）始终可用
       map: (this.settings.minimap !== false) ? { canvas: this.minimap.canvas, expanded: false, players } : null,
       markers,
       prompt,
@@ -904,5 +904,5 @@ const game = new Game();
 game.boot().catch((e) => {
   console.error(e);
   const el = document.getElementById('boot-error');
-  if (el) { el.textContent = 'Something went wrong while loading: ' + e.message; el.style.display = 'block'; }
+  if (el) { el.textContent = '加载时出了点问题：' + e.message; el.style.display = 'block'; }
 });

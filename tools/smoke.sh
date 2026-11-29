@@ -1,5 +1,5 @@
 #!/bin/sh
-# Boot the game, play 8 s on autopilot, report state + any console errors. Exit 1 on errors.
+# 启动游戏，自动驾驶游玩 8 秒，报告状态 + 任何控制台错误。出错时以 1 退出。
 cd "$(dirname "$0")/.."
 OUT=$(node tools/play.mjs "http://localhost:8490/?autostart=60&autopilot" '[{"until":"window.__inkwave && __inkwave.match && __inkwave.match.state===\"playing\" && __inkwave.match.local"},{"wait":8000},{"eval":"JSON.stringify({state:__inkwave.match.state,t:+__inkwave.match.time.toFixed(1),boot:__inkwave.bootMs,fps:__inkwave.fps,perf:__inkwave.perf,turf:__inkwave.match.actors.map(a=>Math.round(a.stats.turf))})","log":"smoke"}]' 2>&1)
 echo "$OUT" | grep -v "Failed to fetch\|404\|preload"

@@ -1,25 +1,25 @@
-// INKWAVE — in-match HUD (contract: docs/CONTRACTS.md §3).
+// TIDEMARK — 对局内 HUD（契约：docs/CONTRACTS.md §3）。
 //   const hud = new HUD(rootEl [, { playSound }]);
 //   hud.setVisible(bool) · hud.update(dt, HudFrame) · hud.banner(kind, text) · hud.countdown(n)
 //   hud.hitMarker('hit'|'kill') · hud.feed({text,color,kind}) · hud.damage(amount, color, angle?)
 //   hud.showSplatted({by, byColor, respawn}) · hud.hideSplatted() · hud.judge({colors, percents, names}) → Promise
-// Additive: hud.attachScreenFX(fx) (src/fx/screenfx.js takes over the damage smears + low-HP vignette + splat tint),
-//           hud.lab = { local, actors } (ui-lab: drives the event-driven systems without a match).
+// 附加：hud.attachScreenFX(fx)（src/fx/screenfx.js 接管伤害涂抹 + 低血量暗角 + 击倒色调），
+//           hud.lab = { local, actors }（ui-lab：无需对局即可驱动事件驱动系统）。
 //
-// Systems (all event/frame driven, dirty-checked, transforms/opacity only in per-frame paths):
-//   roster top bar (weapon badges, splatted X + respawn ring, special-ready glow, you-caret, state pops) · timer
-//   (last-minute / final-10 states) · special gauge (liquid orb, gain pulses, ready flare + rays, active spin) · turf
-//   total pill + "+Np" ticker (aggregated 'turf' events) · per-weapon reticles (fire bloom, damage-scaled hit ticks,
-//   kill X + ring burst, charge ring + full flash, spawn-shield ring, bomb-aim cost chip) · damage direction arcs ·
-//   sloshing canvas ink tank (bubbles on refill, sub-cost line, low/empty states) · kill cards (victim + weapon) ·
-//   streak callouts (first/double/triple/quad/wipeout/revenge/streak) · assist cards · ally-down pings in 3D ·
-//   ally tags with weapon icons · minimap frame with super-jump beacons (1-4 keys, virtual cursor, click to jump) ·
-//   intro team lineup · banners · final countdown · splatted card · judge reveal · feed.
+// 系统（全部由事件/帧驱动、带脏检查，逐帧路径只改 transform/opacity）：
+//   队伍栏顶栏（武器徽章、击倒 X + 重生环、特殊武器就绪辉光、你的指示箭头、状态弹出）· 计时器
+//   （最后一分钟 / 最后 10 秒状态）· 特殊武器槽（液体球、充能脉冲、就绪闪光 + 射线、激活旋转）· 涂地
+//   总涂地胶囊 + “+Np” 滚动计数（聚合的 'turf' 事件）· 各武器准星（开火扩散、按伤害缩放的命中刻度、
+//   击倒 X + 光环爆发、蓄力环 + 满蓄闪光、出生保护环、炸弹瞄准消耗标签）· 受伤方向弧 ·
+//   晃动的 canvas 墨罐（补充时冒泡、副武器消耗线、低/空状态）· 击倒卡片（被击倒者 + 武器）·
+//   连杀播报（first/double/triple/quad/wipeout/revenge/streak）· 助攻卡片 · 3D 中的队友倒下标记 ·
+//   带武器图标的队友标签 · 带超级跳跃信标的小地图框（1-4 键、虚拟光标、点击跳跃）·
+//   开场队伍阵容 · 横幅 · 最终倒计时 · 击倒卡片 · 裁判揭晓 · 信息流。
 //
-// Conventions for frame fields the contract leaves open:
-//   map.players[].yaw   radians on the minimap canvas: 0 = pointing up (−y), positive = clockwise.
-//   markers[].angle     radians in screen space toward the off-screen ally: 0 = right, positive = clockwise (y down).
-//   percents            accepted as 0..100 or 0..1.
+// 契约未明确规定的帧字段约定：
+//   map.players[].yaw   小地图 canvas 上的弧度：0 = 朝上（−y），正值 = 顺时针。
+//   markers[].angle     屏幕空间中指向屏幕外队友的弧度：0 = 右，正值 = 顺时针（y 向下）。
+//   percents            接受 0..100 或 0..1。
 import { h, clamp, colorVars, toHex, fmtTime, fmtInt, splatSVG, splatShape, pct, shade, lerp, easeOutBack, easeOutCubic, restartAnim, prefersReducedMotion } from './ui-util.js';
 import { SQUID, SPLAT_ICON, DEATH_ICON, GLYPHS, SUB_ICONS, richText, keycap, specialIcon, weaponIcon } from './ui-icons.js';
 import { WEAPONS, SPECIALS, TEAM_NAMES, SUB, PLAYER, MATCH } from '../config.js';
@@ -27,18 +27,18 @@ import { on, G } from '../core/ctx.js';
 
 let HUD_ID = 0;
 const BUMP = { duration: 320, easing: 'cubic-bezier(.34,1.8,.64,1)' };
-// dualies: the ring of the pistol that just fired jabs outward (SVG → Web Animations; the reflow restart trick needs HTML)
+// dualies：刚开火的手枪对应的环向外弹一下（SVG → Web Animations；靠 reflow 重启动画的技巧需要 HTML）
 const TWIN_KICK = [{ transform: 'scale(1.55)', strokeWidth: '2.6px' }, { transform: 'scale(1)', strokeWidth: '1.8px' }];
 const TWIN_KICK_T = { duration: 130, easing: 'cubic-bezier(.2,.8,.3,1)' };
 const TAU = Math.PI * 2;
-const STREAKS = { 2: 'DOUBLE SPLAT!', 3: 'TRIPLE SPLAT!', 4: 'QUAD SPLAT!' };
+const STREAKS = { 2: '双杀！', 3: '三杀！', 4: '四杀！' };
 const kindOf = (w) => (WEAPONS[w] && WEAPONS[w].kind) || w || 'shooter';
 
-// ------------------------------------------------------------------ HUD-only art
+// ------------------------------------------------------------------ 仅 HUD 使用的美术
 const K = '#15121c';
 const SPAWN_ICON = `<svg viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="32" cy="48" rx="24" ry="9" fill="none" stroke="${K}" stroke-width="8"/><ellipse cx="32" cy="48" rx="24" ry="9" fill="none" stroke="currentColor" stroke-width="4"/><path d="M32 6 L32 36 M20 25 L32 38 L44 25" fill="none" stroke="${K}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M32 6 L32 36 M20 25 L32 38 L44 25" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const DROP_ICON = `<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 C32 5 51 28 51 41 C51 52 42.5 59 32 59 C21.5 59 13 52 13 41 C13 28 32 5 32 5 Z" fill="currentColor" stroke="${K}" stroke-width="4"/><path d="M24 37 Q24 30 29 26" stroke="#fff" stroke-opacity=".7" stroke-width="4" fill="none" stroke-linecap="round"/></svg>`;
-// squid-head badge silhouette (roster)
+// 鱿鱼头徽章剪影（队伍栏）
 const BADGE_PATH = 'M32 2.5 C35.5 2.5 43 9 47.5 14.5 C50 14 55 15.5 57 18.5 C58.6 21 57.4 23.6 55.2 24.8 A24.5 24.5 0 1 1 8.8 24.8 C6.6 23.6 5.4 21 7 18.5 C9 15.5 14 14 16.5 14.5 C21 9 28.5 2.5 32 2.5 Z';
 function arcPath(r0, r1, halfDeg, tip) {
   const a = (halfDeg * Math.PI) / 180;
@@ -52,17 +52,17 @@ export class HUD {
     this.root = rootEl || document.body;
     this.playSound = opts.playSound || null;
     this.id = ++HUD_ID;
-    this._L = {};           // last-written values (dirty checks)
+    this._L = {};           // 最后一次写入的值（脏检查）
     this._smears = [];
     this._visible = false;
-    this.timeScale = 1;     // effect clock multiplier (debug / slow-mo)
-    this.paused = false;    // freezes self-driven effects (judge, smears, splatted ring)
+    this.timeScale = 1;     // 特效时钟倍率（调试 / 慢动作）
+    this.paused = false;    // 冻结自驱动特效（裁判、涂抹、击倒环）
     this._fxTime = 0;
-    this.fx = null;         // ScreenFX (optional)
-    this.lab = null;        // ui-lab driver { local, actors }
-    this._t = 0;            // HUD clock (frame driven)
-    this._dd = [];          // damage direction indicators
-    this._downs = [];       // ally-down pings
+    this.fx = null;         // ScreenFX（可选）
+    this.lab = null;        // ui-lab 驱动器 { local, actors }
+    this._t = 0;            // HUD 时钟（帧驱动）
+    this._dd = [];          // 受伤方向指示器
+    this._downs = [];       // 队友倒下标记
     this._turfAcc = 0; this._turfT = 0; this._turfTotal = 0; this._turfShown = 0;
     this._kills = { times: [], streak: 0, first: false, lastKiller: null, dealt: new Map() };
     this._bloom = 0; this._kick = 0; this._hitN = 0; this._hitT = -9;
@@ -77,7 +77,7 @@ export class HUD {
     this._bindBus();
   }
 
-  // ================================================================ build
+  // ================================================================ 构建
   _build() {
     const el = this.el = h('div', { class: 'iw-hud is-hidden', 'aria-hidden': 'true' });
     colorVars(el, 'self', '#ff8a14');
@@ -87,7 +87,7 @@ export class HUD {
     this.canvas = h('canvas', { class: 'iw-hud__smear' });
     this.ctx = this.canvas.getContext('2d');
 
-    // ---- top bar: roster + timer
+    // ---- 顶栏：队伍栏 + 计时器
     const squad = (side) => h('div', { class: `iw-squad iw-squad--${side}` }, Array.from({ length: 4 }, () => {
       const ring = h('i', { class: 'iw-sq__ring', html: '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="29" pathLength="100"/></svg>' });
       return h('span', { class: 'iw-sq' },
@@ -104,7 +104,7 @@ export class HUD {
     this.timer = h('div', { class: 'iw-timer' }, h('span', { class: 'iw-timer__blob' }), h('span', { class: 'iw-timer__drip' }), this.timerTxt);
     this.top = h('div', { class: 'iw-hud__top' }, this.squads[0], this.timer, this.squads[1]);
 
-    // ---- special gauge (liquid orb) + turf total
+    // ---- 特殊武器槽（液体球）+ 涂地总量
     const sid = `iwsp${this.id}`;
     const blob = 'M50 6 C72 5 93 20 94 45 C95 70 80 94 52 95 C25 96 6 78 6 51 C6 25 26 7 50 6 Z';
     let wave = 'M-100 0';
@@ -127,7 +127,7 @@ export class HUD {
       h('i', { class: 'iw-sp__ring' }),
       h('span', { class: 'iw-sp__icon' }),
       h('span', { class: 'iw-sp__pct' }),
-      h('div', { class: 'iw-sp__ready' }, h('span', null, 'READY!'), h('span', { html: keycap('F') })));
+      h('div', { class: 'iw-sp__ready' }, h('span', null, '就绪！'), h('span', { html: keycap('F') })));
     this.spLiquid = this.sp.querySelector('.iw-sp__liquid');
     this.spIcon = this.sp.querySelector('.iw-sp__icon');
     this.spPct = this.sp.querySelector('.iw-sp__pct');
@@ -135,7 +135,7 @@ export class HUD {
     this.turfEl = h('div', { class: 'iw-turf' }, h('i', { html: DROP_ICON }), this.turfNum, h('small', null, 'p'));
     this.feedEl = h('div', { class: 'iw-feed' });
 
-    // ---- crosshair cluster
+    // ---- 准星组件
     this.ret = h('div', { class: 'iw-ret' });
     this.hitEl = h('div', { class: 'iw-hit' }, h('i'), h('i'), h('i'), h('i'));
     this.killEl = h('div', { class: 'iw-kill' }, h('span', { class: 'iw-kill__ring' }), h('span', { class: 'iw-kill__splat', html: SPLAT_ICON }), h('i'), h('i'), h('i'), h('i'));
@@ -143,24 +143,24 @@ export class HUD {
     this.subChip = h('div', { class: 'iw-subaim' }, h('i', { html: SUB_ICONS.bomb }), h('span', { class: 'iw-subaim__bar' }, h('i')), h('b', null, `${Math.round(SUB.bomb.inkCost)}%`));
     this.tankCanvas = h('canvas', { class: 'iw-tank__cv' });
     this.tankCtx = this.tankCanvas.getContext('2d');
-    this.tank = h('div', { class: 'iw-tank' }, this.tankCanvas, h('div', { class: 'iw-tank__low' }, 'LOW INK'));
+    this.tank = h('div', { class: 'iw-tank' }, this.tankCanvas, h('div', { class: 'iw-tank__low' }, '墨水不足'));
     this.tpops = h('div', { class: 'iw-tpops' });
     this.xh = h('div', { class: 'iw-xh' }, this.shield, this.ret, this.hitEl, this.killEl, this.tank, this.subChip, this.tpops);
     this.ddLayer = h('div', { class: 'iw-dds' });
 
-    // ---- minimap + super-jump beacons
+    // ---- 小地图 + 超级跳跃信标
     this.mapSlot = h('div', { class: 'iw-map__slot' });
     const arrow = '<svg class="iw-mdot__arrow" viewBox="-13 -15 26 30" aria-hidden="true"><path class="o" d="M0 -11 L9 11 L0 5.5 L-9 11 Z"/><path class="i" d="M0 -11 L9 11 L0 5.5 L-9 11 Z"/></svg>';
     this.mapDots = Array.from({ length: 8 }, () => h('i', { class: 'iw-mdot', html: '<b></b>' + arrow }));
     this.mapFrame = h('div', { class: 'iw-map__frame' }, this.mapSlot, h('div', { class: 'iw-map__dots' }, this.mapDots), h('i', { class: 'iw-map__gloss' }));
-    this.mapLabel = h('div', { class: 'iw-map__label' }, h('span', { html: keycap('TAB') }), h('span', null, 'MAP'));
+    this.mapLabel = h('div', { class: 'iw-map__label' }, h('span', { html: keycap('TAB') }), h('span', null, '地图'));
     this.beacons = Array.from({ length: 4 }, (_, i) => {
       const b = h('div', { class: 'iw-bcn' + (i === 3 ? ' iw-bcn--home' : '') },
         h('span', { class: 'iw-bcn__stem' }, h('i')),
         h('span', { class: 'iw-bcn__pulse' }),
         h('span', { class: 'iw-bcn__disc' }, h('span', { class: 'iw-bcn__icon', html: i === 3 ? SPAWN_ICON : '' })),
         h('span', { class: 'iw-bcn__key' }, String(i + 1)),
-        h('span', { class: 'iw-bcn__label' }, h('small', null, 'SUPER JUMP'), h('b', null, i === 3 ? 'Base' : '')));
+        h('span', { class: 'iw-bcn__label' }, h('small', null, '超级跳跃'), h('b', null, i === 3 ? '基地' : '')));
       b.addEventListener('pointerenter', () => { if (this._map.open) this._map.hover = i; });
       b.addEventListener('pointerleave', () => { if (this._map.hover === i) this._map.hover = -1; });
       b.addEventListener('click', (e) => { e.stopPropagation(); this._jumpTo(i); });
@@ -172,7 +172,7 @@ export class HUD {
       const row = h('div', { class: 'iw-lg__row' + (i === 3 ? ' is-home' : '') },
         h('span', { class: 'iw-lg__key', html: keycap(String(i + 1)) }),
         h('span', { class: 'iw-lg__w', html: i === 3 ? SPAWN_ICON : '' }),
-        h('span', { class: 'iw-lg__name' }, i === 3 ? 'Base' : '—'),
+        h('span', { class: 'iw-lg__name' }, i === 3 ? '基地' : '—'),
         h('span', { class: 'iw-lg__st' }));
       row.addEventListener('pointerenter', () => { if (this._map.open) this._map.hover = i; });
       row.addEventListener('pointerleave', () => { if (this._map.hover === i) this._map.hover = -1; });
@@ -180,10 +180,10 @@ export class HUD {
       return row;
     });
     this.mapLegend = h('div', { class: 'iw-map__legend' },
-      h('div', { class: 'iw-lg__title iw-display' }, 'SUPER JUMP'),
-      h('div', { class: 'iw-lg__sub' }, 'Pick a landing spot'),
+      h('div', { class: 'iw-lg__title iw-display' }, '超级跳跃'),
+      h('div', { class: 'iw-lg__sub' }, '选择落地点'),
       h('div', { class: 'iw-lg__rows' }, this.legendRows),
-      h('div', { class: 'iw-lg__foot', html: richText('Press [1] – [4] or click · release [TAB] to cancel') }));
+      h('div', { class: 'iw-lg__foot', html: richText('按 [1] – [4] 或点击 · 松开 [TAB] 取消') }));
     this.map = h('div', { class: 'iw-map' }, this.mapFrame, this.mapJumpLine, h('div', { class: 'iw-map__bcns' }, this.beacons), this.mapCursor, this.mapLabel, this.mapLegend);
     this.mapDim = h('div', { class: 'iw-map-dim' });
     this._mapT = 0; this._mapV = 0;
@@ -204,7 +204,7 @@ export class HUD {
       this.kcards, this.callouts, this.promptEl, this.mapDim, this.map, this.fpsEl, this.countLayer, this.bannerLayer, this.splatLayer);
     this.root.appendChild(el);
 
-    // judge + splatted + lineup live outside the hideable HUD so they survive setVisible(false)
+    // 裁判 + 击倒 + 阵容位于可隐藏 HUD 之外，因此能在 setVisible(false) 后保留
     this.overLayer = h('div', { class: 'iw-hud-over' });
     colorVars(this.overLayer, 'self', '#ff8a14');
     colorVars(this.overLayer, 'enemy', '#2f5bff');
@@ -212,7 +212,7 @@ export class HUD {
     this._resizeCanvas();
   }
 
-  // ================================================================ public
+  // ================================================================ 公开接口
   setVisible(v) {
     v = !!v;
     if (v === this._visible) return;
@@ -221,7 +221,7 @@ export class HUD {
     if (v) restartAnim(this.el, 'is-enter');
   }
 
-  /** ScreenFX takes over the lens-ink damage smears, the low-HP vignette and the splatted desaturation. */
+  /** ScreenFX 接管镜头墨水伤害涂抹、低血量暗角和击倒时的去饱和。 */
   attachScreenFX(fx) {
     this.fx = fx || null;
     this.el.classList.toggle('iw-hud--fx', !!fx);
@@ -257,7 +257,7 @@ export class HUD {
 
   banner(kind = 'custom', text) {
     const k = ['ready', 'go', 'one_minute', 'timesup', 'special', 'custom'].includes(kind) ? kind : 'custom';
-    const defaults = { ready: 'READY?', go: 'GO!', one_minute: '1 minute left!', timesup: "TIME'S UP!", special: 'SPECIAL!', custom: '' };
+    const defaults = { ready: '就绪？', go: '出发！', one_minute: '还剩 1 分钟！', timesup: '时间到！', special: '特殊武器！', custom: '' };
     const label = text != null && text !== '' ? String(text) : defaults[k];
     const group = k === 'one_minute' ? 'side' : k === 'special' ? 'low' : 'center';
     this.bannerLayer.querySelectorAll(`.iw-bn[data-g="${group}"]`).forEach((b) => b.remove());
@@ -302,7 +302,7 @@ export class HUD {
   hitMarker(kind = 'hit') {
     const dmg = this._lastHitDmg || 36;
     this._lastHitDmg = 0;
-    // consecutive hits escalate (ticks grow, fly further and warm toward your ink colour); heavy hits get fat ticks
+    // 连续命中逐级增强（刻度变大、飞得更远并逐渐偏向你的墨水颜色）；重击获得粗刻度
     const now = this._fxTime;
     this._hitN = now - (this._hitT ?? -9) < 0.55 ? Math.min((this._hitN || 0) + 1, 6) : 0;
     this._hitT = now;
@@ -315,7 +315,7 @@ export class HUD {
   }
 
   feed({ text = '', color = '#ffffff', kind = 'info' } = {}) {
-    // your own splats get the big kill card (below the crosshair) — don't repeat them as a feed pill
+    // 你自己的击倒会显示大击倒卡片（准星下方）— 不要再以信息流胶囊重复
     if (kind === 'kill' && this._live() && !this.lab) return;
     const icon = kind === 'kill' ? SPLAT_ICON : kind === 'death' ? DEATH_ICON : kind === 'ally' ? SQUID : GLYPHS.drop;
     const el = h('div', { class: `iw-feed__item iw-feed__item--${kind}` },
@@ -328,8 +328,8 @@ export class HUD {
     el._t = setTimeout(() => this._expireFeed(el), 4200);
   }
 
-  // angle (optional): screen-space direction toward the attacker (0 = right, +clockwise, y down). Without ScreenFX the
-  // smears land on that edge; with ScreenFX the lens ink does the smear and the HUD only draws direction arcs.
+  // angle（可选）：屏幕空间中指向攻击者的方向（0 = 右，+顺时针，y 向下）。没有 ScreenFX 时
+  // 涂抹落在该边缘；有 ScreenFX 时由镜头墨水完成涂抹，HUD 只绘制方向弧。
   damage(amount = 0.3, color = '#2f5bff', angle = null) {
     if (this.fx) return;
     amount = clamp(+amount || 0);
@@ -344,7 +344,7 @@ export class HUD {
     this.hideSplatted(true);
     const C = 2 * Math.PI * 44;
     const num = h('b', { class: 'iw-spl__num' }, String(Math.ceil(respawn)));
-    const ring = h('div', { class: 'iw-spl__ring', html: `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" class="bg"/><circle cx="50" cy="50" r="44" class="fg" style="stroke-dasharray:${C.toFixed(1)};stroke-dashoffset:${C.toFixed(1)};animation-duration:${Math.max(0.1, respawn)}s"/></svg>` }, num, h('small', null, 'RESPAWN'));
+    const ring = h('div', { class: 'iw-spl__ring', html: `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" class="bg"/><circle cx="50" cy="50" r="44" class="fg" style="stroke-dasharray:${C.toFixed(1)};stroke-dashoffset:${C.toFixed(1)};animation-duration:${Math.max(0.1, respawn)}s"/></svg>` }, num, h('small', null, '重生'));
     const tint = h('div', { class: 'iw-spl__tint' });
     this.el.prepend(tint);
     const killer = this._kills.lastKiller;
@@ -354,11 +354,11 @@ export class HUD {
         h('div', { class: 'iw-spl__splat', html: splatSVG({ seed: 64, cls: 'iw-fby', r: 62, arms: 11, drops: 5, viewBox: 240 }) }),
         kw,
         h('div', { class: 'iw-spl__text' },
-          h('div', { class: 'iw-spl__by' }, by ? 'SPLATTED BY' : 'SPLATTED!'),
+          h('div', { class: 'iw-spl__by' }, by ? '击倒者' : '被击倒！'),
           by ? h('div', { class: 'iw-spl__name iw-display' }, String(by)) : null,
           killer && killer.weaponId ? h('div', { class: 'iw-spl__wn' }, (WEAPONS[killer.weaponId] || {}).name || '') : null),
         ring),
-      h('div', { class: 'iw-spl__hint', html: richText('Hold [TAB] to plan a Super Jump') }));
+      h('div', { class: 'iw-spl__hint', html: richText('长按 [TAB] 规划超级跳跃') }));
     colorVars(el, 'by', toHex(byColor, '#2f5bff'));
     this.splatLayer.appendChild(el);
     const st = { el, tint, end: this._fxTime + Math.max(0, respawn), num, last: Math.ceil(respawn) };
@@ -369,7 +369,7 @@ export class HUD {
       const n = Math.max(0, Math.ceil(st.t));
       if (n !== st.last) {
         st.last = n;
-        num.textContent = n > 0 ? String(n) : 'GO';
+        num.textContent = n > 0 ? String(n) : '出发';
         num.animate([{ transform: 'scale(1.5)' }, { transform: 'scale(1)' }], BUMP);
         if (n > 0 && n <= 3) this._snd('countdown_tick', { volume: 0.5 });
       }
@@ -397,13 +397,13 @@ export class HUD {
       const barB = h('div', { class: 'iw-jd__bar b' });
       const edgeA = h('i', { class: 'iw-jd__edge a' }), edgeB = h('i', { class: 'iw-jd__edge b' });
       const clash = h('div', { class: 'iw-jd__clash', html: splatSVG({ seed: 99, fill: '#fff', r: 50, arms: 10, drops: 8 }) });
-      const wText = winner < 0 ? "IT'S A TIE!" : `${(names[winner] || TEAM_NAMES[winner] || '').toUpperCase()} WINS!`;
+      const wText = winner < 0 ? '平局！' : `${(names[winner] || TEAM_NAMES[winner] || '').toUpperCase()} 获胜！`;
       const win = h('div', { class: 'iw-jd__win' + (winner === 1 ? ' is-b' : winner === 0 ? ' is-a' : ' is-tie') },
         h('div', { class: 'iw-jd__winsplat', html: splatSVG({ seed: 5, cls: 'iw-fwin', r: 58, arms: 11, drops: 5 }) }),
         h('div', { class: 'iw-jd__wintext iw-display' }, wText));
       const el = h('div', { class: 'iw-jd' },
         h('div', { class: 'iw-jd__bg' }),
-        h('div', { class: 'iw-jd__title iw-display' }, h('span', null, 'JUDGING'), h('span', { class: 'iw-jd__dots' }, h('i'), h('i'), h('i'))),
+        h('div', { class: 'iw-jd__title iw-display' }, h('span', null, '判定中'), h('span', { class: 'iw-jd__dots' }, h('i'), h('i'), h('i'))),
         h('div', { class: 'iw-jd__arena' },
           h('div', { class: 'iw-jd__labels' },
             h('div', { class: 'iw-jd__side a' }, h('span', { class: 'iw-jd__name' }, names[0] || TEAM_NAMES[0]), numA),
@@ -478,8 +478,8 @@ export class HUD {
     this.el.remove(); this.overLayer.remove();
   }
 
-  // ================================================================ bus: event-driven systems
-  _snd(name, o) { try { this.playSound && this.playSound(name, o); } catch (e) { /* optional */ } }
+  // ================================================================ 总线：事件驱动系统
+  _snd(name, o) { try { this.playSound && this.playSound(name, o); } catch (e) { /* 可选 */ } }
   _live() { if (this.lab) return true; const m = G.match; return !!(m && !m.attract && G.mode === 'match'); }
   _local() { return this.lab ? this.lab.local : G.match?.local || null; }
   _actors() { return this.lab ? this.lab.actors || [] : G.match?.actors || G.actors || []; }
@@ -534,7 +534,7 @@ export class HUD {
     const me = this._local();
     const K = this._kills;
     const now = this._now();
-    // per-actor streaks (for "shutdown" / revenge bookkeeping)
+    // 按角色记录的连杀（用于 “shutdown” / 复仇记账）
     if (!K.perActor) K.perActor = new Map();
     const vStreak = K.perActor.get(victim) || 0;
     K.perActor.set(victim, 0);
@@ -551,17 +551,17 @@ export class HUD {
       K.streak++;
       const multi = K.times.length;
       this._killCard(victim, 'kill');
-      // callouts, most important first
+      // 播报，最重要的在前
       let call = null, sub = null;
       const enemies = this._actors().filter((a) => a.team !== me.team);
-      if (enemies.length >= 4 && enemies.every((a) => !a.alive)) { call = 'WIPEOUT!'; sub = 'The whole team is splatted'; }
+      if (enemies.length >= 4 && enemies.every((a) => !a.alive)) { call = '团灭！'; sub = '敌方全队被击倒'; }
       else if (multi >= 2) call = STREAKS[Math.min(4, multi)];
-      else if (!K.first) { call = 'FIRST SPLAT!'; }
-      else if (K.lastKiller && victim === K.lastKiller) { call = 'REVENGE!'; K.lastKiller = null; }
-      else if (vStreak >= 3) { call = 'SHUTDOWN!'; sub = `Ended ${victim.name}'s streak`; }
-      else if (K.streak >= 3 && K.streak % 2 === 1) { call = `SPLAT STREAK ×${K.streak}`; }
+      else if (!K.first) { call = '首杀！'; }
+      else if (K.lastKiller && victim === K.lastKiller) { call = '复仇！'; K.lastKiller = null; }
+      else if (vStreak >= 3) { call = '终结连杀！'; sub = `终结了 ${victim.name} 的连杀`; }
+      else if (K.streak >= 3 && K.streak % 2 === 1) { call = `连杀 ×${K.streak}`; }
       K.first = true;
-      if (call) this._callout(call, sub, multi >= 3 || call === 'WIPEOUT!');
+      if (call) this._callout(call, sub, multi >= 3 || call === '团灭！');
       return;
     }
     if (me && attacker && attacker.team === me.team && K.dealt.has(victim) && now - K.dealt.get(victim) < 4) {
@@ -571,15 +571,15 @@ export class HUD {
     if (me && victim.team === me.team) this._allyDown(victim, attacker);
   }
 
-  // ---------------------------------------------------------------- kill / assist cards + callouts
+  // ---------------------------------------------------------------- 击倒 / 助攻卡片 + 播报
   _killCard(victim, kind) {
     const col = toHex(G.teamHex?.[victim.team], kind === 'assist' ? '#ffffff' : (this._L.cb || '#2f5bff'));
     const card = h('div', { class: `iw-kcard iw-kcard--${kind}` },
       h('span', { class: 'iw-kcard__splat', html: splatSVG({ seed: 30 + ((Math.random() * 40) | 0), cls: 'iw-fself', r: 56, arms: 9, drops: 4 }) }),
       h('span', { class: 'iw-kcard__w', html: weaponIcon(kindOf(victim.weaponId)) }),
       h('span', { class: 'iw-kcard__txt' },
-        h('small', null, kind === 'assist' ? 'ASSIST' : 'SPLATTED'),
-        h('b', null, victim.name || 'Squidkid')));
+        h('small', null, kind === 'assist' ? '助攻' : '击倒'),
+        h('b', null, victim.name || '鱿鱼崽')));
     colorVars(card, 'v', col);
     this.kcards.prepend(card);
     const cards = [...this.kcards.children].filter((c) => !c._out);
@@ -607,7 +607,7 @@ export class HUD {
     this._snd(big ? 'special_ready' : 'ui_confirm', { volume: big ? 0.7 : 0.55 });
   }
 
-  // ---------------------------------------------------------------- intro lineup
+  // ---------------------------------------------------------------- 开场阵容
   _lineup(match) {
     this.overLayer.querySelectorAll('.iw-lineup').forEach((e) => e.remove());
     const actors = (match && match.actors) || this._actors();
@@ -621,7 +621,7 @@ export class HUD {
         list.map((a, i) => h('div', { class: 'iw-lu__card' + (a.isLocal ? ' is-self' : ''), style: { '--i': i } },
           h('span', { class: 'iw-lu__w', html: weaponIcon(kindOf(a.weaponId)) }),
           h('span', { class: 'iw-lu__txt' }, h('b', null, a.name), h('small', null, (WEAPONS[a.weaponId] || {}).name || '')),
-          a.isLocal ? h('em', null, 'YOU') : null)));
+          a.isLocal ? h('em', null, '你') : null)));
       colorVars(wrap, 't', col(t));
       return wrap;
     };
@@ -635,7 +635,7 @@ export class HUD {
     setTimeout(() => el.remove(), 3500);
   }
 
-  // ---------------------------------------------------------------- damage direction arcs
+  // ---------------------------------------------------------------- 受伤方向弧
   _addDamageDir(attacker) {
     let d = this._dd.find((x) => x.a === attacker);
     if (!d) {
@@ -674,7 +674,7 @@ export class HUD {
     }
   }
 
-  // ---------------------------------------------------------------- ally-down pings
+  // ---------------------------------------------------------------- 队友倒下标记
   _allyDown(victim, attacker) {
     if (!victim.pos) return;
     const el = h('div', { class: 'iw-down' }, h('i', { html: DEATH_ICON }), h('span', null, victim.name));
@@ -701,7 +701,7 @@ export class HUD {
     }
   }
   _project(cam, x, y, z) {
-    // world → NDC without three.js (camera matrices are plain arrays)
+    // 不依赖 three.js 的世界 → NDC 变换（相机矩阵为普通数组）
     const v = cam.matrixWorldInverse.elements, p = cam.projectionMatrix.elements;
     const ex = v[0] * x + v[4] * y + v[8] * z + v[12], ey = v[1] * x + v[5] * y + v[9] * z + v[13], ez = v[2] * x + v[6] * y + v[10] * z + v[14];
     const cx = p[0] * ex + p[4] * ey + p[8] * ez + p[12], cy = p[1] * ex + p[5] * ey + p[9] * ez + p[13], cz = p[2] * ex + p[6] * ey + p[10] * ez + p[14], cw = p[3] * ex + p[7] * ey + p[11] * ez + p[15];
@@ -709,7 +709,7 @@ export class HUD {
     return { x: cx / cw, y: cy / cw, z: cw < 0 ? 2 : cz / cw };
   }
 
-  // ================================================================ per-frame pieces
+  // ================================================================ 逐帧组件
   _updTimer(time) {
     if (time == null) return;
     const L = this._L;
@@ -786,19 +786,19 @@ export class HUD {
         <path class="iw-ret__ring" d="M46 -15 L56 -15 Q60 -15 60 -11 L60 11 Q60 15 56 15 L46 15"/>
         <path class="iw-ret__ring thin" d="M-30 22 Q0 30 30 22"/></svg>`;
     } else if (kind === 'dualies') {
-      // twin reticle: one ring per pistol (each kicks on its own shot), spread ticks, and a lock diamond after a roll
+      // 双枪准星：每把手枪一个环（各自在开火时弹跳）、扩散刻度，以及翻滚后的锁定菱形
       r.innerHTML = `<i class="iw-ret__dot"></i><svg class="iw-ret__svg" viewBox="-40 -40 80 80" aria-hidden="true">
         <circle cx="-10.5" r="6.2" class="iw-ret__ring thin iw-ret__twin l"/><circle cx="10.5" r="6.2" class="iw-ret__ring thin iw-ret__twin r"/>
         <path class="iw-ret__lock" d="M0 -19 L19 0 L0 19 L-19 0 Z"/></svg>
         <i class="iw-ret__tick" style="--a:0deg"></i><i class="iw-ret__tick" style="--a:90deg"></i><i class="iw-ret__tick" style="--a:180deg"></i><i class="iw-ret__tick" style="--a:270deg"></i>`;
       this._twin = [r.querySelector('.iw-ret__twin.r'), r.querySelector('.iw-ret__twin.l')];
     } else if (kind === 'slosher') {
-      // the lob: an arch over the aim point and a landing "bucket" bracket under it
+      // 抛投：瞄准点上方的弧线，以及其下方落点的 “桶状” 括线
       r.innerHTML = `<i class="iw-ret__dot"></i><svg class="iw-ret__svg" viewBox="-40 -40 80 80" aria-hidden="true">
         <path class="iw-ret__ring iw-ret__arch" d="M-24 6 Q0 -26 24 6"/><path class="iw-ret__ring thin" d="M-10 13 L-6 18 L6 18 L10 13"/>
         <path class="iw-ret__ring thin" d="M-24 6 L-27 1 M24 6 L27 1"/></svg>`;
     } else if (kind === 'splatling') {
-      // spin-up meter (8 segments) that fills while charging and drains while the stream runs + spread ticks
+      // 旋转蓄力条（8 段），蓄力时填充、连射时消耗 + 扩散刻度
       r.innerHTML = `<i class="iw-ret__dot"></i><svg class="iw-ret__svg" viewBox="-40 -40 80 80" aria-hidden="true"><circle r="21" class="iw-ret__track"/>
         <circle r="21" class="iw-ret__charge" pathLength="100" style="stroke-dasharray:100;stroke-dashoffset:100"/>
         <g class="iw-ret__segs">${Array.from({ length: 8 }, (_, i) => `<path d="M0 -17 L0 -25" transform="rotate(${i * 45})"/>`).join('')}</g></svg>
@@ -823,9 +823,9 @@ export class HUD {
       this.xh.className = `iw-xh iw-xh--${kind}` + (L.tgt ? ' is-target' : '') + (L.far ? ' is-far' : '');
       this.spIcon.innerHTML = specialIcon(W ? W.special : 'slam');
     }
-    // per-shot kick (recoil events) on top of the live cone the engine reports in screen px (already includes bloom)
+    // 在引擎以屏幕像素报告的实时锥形（已包含扩散）之上叠加每发后坐弹跳（recoil 事件）
     this._bloom = Math.max(0, this._bloom - dt * 5);
-    this._kick = Math.max(0, (this._kick || 0) - dt * 16);   // per-shot reticle kick (~60 ms), on top of the live spread
+    this._kick = Math.max(0, (this._kick || 0) - dt * 16);   // 每发准星弹跳（约 60 毫秒），叠加在实时扩散之上
     const ch = f.crosshair || {};
     if (L.kind === 'shooter' || L.kind === 'blaster' || L.kind === 'dualies' || L.kind === 'splatling') {
       const kk = L.kind === 'blaster' ? 0 : this._kick * this._kick * (L.kind === 'splatling' ? 4 : 7);
@@ -867,7 +867,7 @@ export class HUD {
       const k = this._kick;
       if (L.bk == null || Math.abs(k - L.bk) > 0.02) { L.bk = k; this.ret.style.setProperty('--kk', k.toFixed(2)); }
     }
-    // spawn shield + bomb aim (read straight off the local actor; absent in the lab unless mocked)
+    // 出生保护 + 炸弹瞄准（直接读取本地角色；在 lab 中除非模拟否则不存在）
     const a = this._local();
     const inv = !!(a && a.alive && a.invuln > 0.05);
     if (inv !== L.inv) { L.inv = inv; this.shield.classList.toggle('is-up', inv); }
@@ -881,7 +881,7 @@ export class HUD {
     }
   }
 
-  // ---------------------------------------------------------------- ink tank (canvas, sloshing liquid)
+  // ---------------------------------------------------------------- 墨罐（canvas，晃动液体）
   _updTank(f, dt) {
     const L = this._L, T = this._tank;
     const ink = clamp(f.ink == null ? 1 : +f.ink);
@@ -890,11 +890,11 @@ export class HUD {
     const nosub = sub > 0 && ink < sub;
     if (low !== L.low) { L.low = low; this.tank.classList.toggle('is-low', low); }
     if (nosub !== L.nosub) { L.nosub = nosub; this.tank.classList.toggle('is-nosub', nosub); }
-    // fade when full + idle
+    // 满墨且空闲时淡出
     L.fullT = ink >= 0.995 && !low && !L.aim ? (L.fullT || 0) + dt : 0;
     const idle = L.fullT > 1.4;
     if (idle !== L.idle) { L.idle = idle; this.tank.classList.toggle('is-idle', idle); }
-    // slosh drive: camera turn rate + lateral acceleration of the local player
+    // 晃动驱动：本地玩家的相机转向速率 + 横向加速度
     T.t += dt;
     let drive = 0;
     const a = this._local();
@@ -912,7 +912,7 @@ export class HUD {
     T.slosh = clamp(T.slosh + T.sloshV * dt, -0.6, 0.6);
     T.wobble = Math.max(0, T.wobble - dt * 1.8);
     T.empty = Math.max(0, T.empty - dt);
-    // bubbles while refilling
+    // 补充时冒泡
     const rising = ink > T.prevInk + 1e-4;
     if (rising && T.bubbles.length < 14 && Math.random() < dt * (ink - T.prevInk > dt * 0.2 ? 40 : 12)) T.bubbles.push({ x: 0.2 + Math.random() * 0.6, y: 0, r: 0.6 + Math.random() * 1.4, v: 0.5 + Math.random() * 0.7 });
     T.prevInk = ink;
@@ -940,12 +940,12 @@ export class HUD {
       T2.g.addColorStop(0, cDark); T2.g.addColorStop(0.45, cMid); T2.g.addColorStop(1, cLight);
     }
     const body = T2.body;
-    // glass back
+    // 玻璃背板
     c.fillStyle = 'rgba(14,11,22,.62)';
     c.fill(body);
     c.save();
     c.clip(body);
-    // liquid with a sloshing wavy surface
+    // 带晃动波面的液体
     const lvl = pad + bh * (1 - T.level);
     const amp = (1.2 + T.wobble * 3 + Math.abs(T.sloshV) * 2.2) * dpr;
     const tilt = T.slosh * bw * 0.9;
@@ -961,12 +961,12 @@ export class HUD {
     c.closePath();
     c.fillStyle = T2.g;
     c.fill();
-    // depth shading toward the bottom
+    // 向底部加深的深度明暗
     const g2 = c.createLinearGradient(0, lvl, 0, H);
     g2.addColorStop(0, 'rgba(255,255,255,.18)'); g2.addColorStop(0.15, 'rgba(255,255,255,0)'); g2.addColorStop(1, cDeep + '66');
     c.fillStyle = g2;
     c.fill();
-    // bubbles
+    // 气泡
     c.fillStyle = 'rgba(255,255,255,.6)';
     for (let i = T.bubbles.length - 1; i >= 0; i--) {
       const b = T.bubbles[i];
@@ -976,7 +976,7 @@ export class HUD {
       c.beginPath(); c.arc(pad + b.x * bw + Math.sin(b.y * 20) * dpr, by, b.r * dpr, 0, TAU); c.fill();
     }
     c.restore();
-    // sub-weapon cost line
+    // 副武器消耗线
     if (sub > 0) {
       const sy = pad + bh * (1 - sub);
       c.fillStyle = nosub ? '#ff4d5e' : '#fff';
@@ -984,14 +984,14 @@ export class HUD {
       c.fillStyle = 'rgba(0,0,0,.55)';
       c.fillRect(pad - 1 * dpr, sy + 1.2 * dpr, bw + 2 * dpr, 1 * dpr);
     }
-    // gloss + rim
+    // 高光 + 边缘光
     c.fillStyle = 'rgba(255,255,255,.5)';
     c.beginPath(); c.roundRect(pad + bw * 0.2, pad + bh * 0.07, bw * 0.16, bh * 0.4, bw * 0.08); c.fill();
     c.lineWidth = 3.4 * dpr; c.strokeStyle = 'rgba(12,9,20,.8)'; c.stroke(body);
     c.lineWidth = 1.8 * dpr; c.strokeStyle = low ? (Math.sin(T.t * 14) > 0 ? '#ff3d5e' : '#ffffff') : '#ffffff'; c.stroke(body);
   }
 
-  // ---------------------------------------------------------------- special gauge
+  // ---------------------------------------------------------------- 特殊武器槽
   _updSpecial(f, dt) {
     const L = this._L;
     const s = clamp(+f.special || 0);
@@ -1019,7 +1019,7 @@ export class HUD {
     void dt;
   }
 
-  // ---------------------------------------------------------------- turf ticker
+  // ---------------------------------------------------------------- 涂地滚动计数
   _updTurf(dt) {
     this._turfT += dt;
     if (this._turfAcc > 0 && (this._turfT > 0.4 || this._turfAcc > 40)) {
@@ -1029,7 +1029,7 @@ export class HUD {
       if (this._turfAcc < 0) this._turfAcc = 0;
       this._turfT = 0;
     }
-    // total counts up toward the real value
+    // 总量逐步累加到真实值
     const tgt = this._turfTotal;
     if (this._turfShown < tgt) this._turfShown = Math.min(tgt, this._turfShown + Math.max(6, (tgt - this._turfShown) * 7) * dt);
     const txt = fmtInt(Math.floor(this._turfShown));
@@ -1056,7 +1056,7 @@ export class HUD {
     if (crit !== L.crit) { L.crit = crit; this.vig.classList.toggle('is-crit', crit); }
   }
 
-  // ---------------------------------------------------------------- minimap + super jump
+  // ---------------------------------------------------------------- 小地图 + 超级跳跃
   _updMap(m, dt) {
     const L = this._L, M = this._map;
     const show = !!(m && m.canvas);
@@ -1069,7 +1069,7 @@ export class HUD {
       m.canvas.classList.add('iw-map__canvas');
       L.mapBox = null;
     }
-    // the big map only opens during live play (the controller's TAB state can stay latched through time's up)
+    // 大地图仅在实时对局中打开（控制器的 TAB 状态可能在时间结束后仍保持锁定）
     const target = m.expanded && (this.lab || !G.match || G.match.state === 'playing') ? 1 : 0;
     if (target !== L.mapExp) {
       L.mapExp = target;
@@ -1101,7 +1101,7 @@ export class HUD {
       st.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`;
       st.width = bw.toFixed(1) + 'px'; st.height = bh.toFixed(1) + 'px';
     }
-    // dots
+    // 圆点
     const ps = m.players || [];
     const ca = L.ca || '#ff8a14', cb = L.cb || '#2f5bff';
     for (let i = 0; i < this.mapDots.length; i++) {
@@ -1126,7 +1126,7 @@ export class HUD {
     this._updBeacons(bw, bh, dt, u);
   }
 
-  // beacon targets: allies in actor order (same numbering as the player controller), then the base spawn pad
+  // 信标目标：按角色顺序的队友（与玩家控制器编号一致），然后是基地出生垫
   _beaconTargets() {
     const me = this._local();
     const out = [null, null, null, null];
@@ -1142,7 +1142,7 @@ export class HUD {
       out[i] = { x: tc.x / mm.w, y: tc.y / mm.h, name: o.name, weapon: o.weaponId, ok: !!(o.alive && !o.superJumpState), respawn: o.alive ? 0 : Math.ceil(o.respawnTimer || 0), actor: o };
     }
     const pad = G.level && G.level.spawnPads && G.level.spawnPads[me.team];
-    if (pad && mm) { mm.toCanvas(pad.x, pad.z, tc); out[3] = { x: tc.x / mm.w, y: tc.y / mm.h, name: 'Base', ok: true, home: true, pad }; }
+    if (pad && mm) { mm.toCanvas(pad.x, pad.z, tc); out[3] = { x: tc.x / mm.w, y: tc.y / mm.h, name: '基地', ok: true, home: true, pad }; }
     return out;
   }
 
@@ -1154,7 +1154,7 @@ export class HUD {
     const tg = this._beaconTargets();
     const me = this._local();
     const canJump = this.lab ? true : !!(me && me.canSuperJump && me.canSuperJump());
-    // virtual cursor (pointer is locked in-game: steer with mouse deltas; magnet toward beacons)
+    // 虚拟光标（游戏内指针被锁定：用鼠标增量操控；向信标吸附）
     const inp = G.input;
     if (M.open && inp && inp.locked) {
       M.cx = clamp(M.cx + (inp.mouse.dx || 0) / Math.max(80, bw), 0.02, 0.98);
@@ -1171,10 +1171,10 @@ export class HUD {
       this.mapCursor.classList.toggle('is-snap', M.hover >= 0);
     }
     if (M.open !== L.curOn) { L.curOn = M.open; this.mapCursor.classList.toggle('is-on', !!(M.open && inp && inp.locked)); }
-    // number keys pressed this frame → flash the matching beacon (the controller performs the jump)
+    // 本帧按下的数字键 → 闪烁对应信标（由控制器执行跳跃）
     if (M.open && inp) for (let i = 0; i < 4; i++) if (inp.wasPressed && inp.wasPressed('Digit' + (i + 1))) { M.pressed = i; M.pressT = 0.5; this._restart(this.beacons[i], 'is-press'); }
     M.pressT = Math.max(0, M.pressT - dt);
-    // spread overlapping beacons apart (allies often stand together at spawn); stems point at the true spots
+    // 将重叠的信标分开（队友在出生点常聚在一起）；引线仍指向真实位置
     const P = this._bcnP || (this._bcnP = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, ox: 0, oy: 0, on: false })));
     const minD = u * 3.4 * 1.3 * (this._mapT > 0.5 ? 1 : 0.6);
     for (let i = 0; i < 4; i++) { const b = tg[i], p = P[i]; p.on = !!b; if (b) { p.x = p.ox = b.x * bw; p.y = p.oy = b.y * bh; } }
@@ -1208,7 +1208,7 @@ export class HUD {
         el.querySelector('.iw-bcn__label b').textContent = b.ok ? b.name : `${b.name} · ${b.respawn || '…'}`;
       }
     }
-    // dashed jump arc from you to the hovered beacon
+    // 从你到悬停信标的虚线跳跃弧
     const hb = M.hover >= 0 ? tg[M.hover] : null;
     const showLine = !!(hb && hb.ok && canJump && M.sx != null);
     if (showLine !== L.jl) { L.jl = showLine; this.mapJumpLine.classList.toggle('is-on', showLine); }
@@ -1229,7 +1229,7 @@ export class HUD {
     if (!b) return;
     if (!b.home && row._w !== b.weapon) { row._w = b.weapon; row.querySelector('.iw-lg__w').innerHTML = weaponIcon(kindOf(b.weapon)); }
     row.querySelector('.iw-lg__name').textContent = b.name;
-    const st = !canJump ? '—' : b.ok ? 'READY' : b.respawn ? `${b.respawn}s` : 'BUSY';
+    const st = !canJump ? '—' : b.ok ? '就绪' : b.respawn ? `${b.respawn}s` : '忙碌';
     row.querySelector('.iw-lg__st').textContent = st;
     row.classList.toggle('is-off', !b.ok || !canJump);
     row.classList.toggle('is-hover', M.hover === i && b.ok && canJump);
@@ -1307,7 +1307,7 @@ export class HUD {
     if (txt !== L.fpsTxt) { L.fpsTxt = txt; this.fpsEl.textContent = txt; this.fpsEl.classList.toggle('is-bad', fps < 45); }
   }
 
-  // ================================================================ effects loop (self-driven so it works while paused / after the match)
+  // ================================================================ 特效循环（自驱动，因此在暂停时 / 对局结束后仍工作）
   _addFx(name, fn) {
     this._fxMap = this._fxMap || new Map();
     this._fxMap.set(name, fn);
@@ -1341,7 +1341,7 @@ export class HUD {
     a.onfinish = () => el.remove();
   }
 
-  // ---------------------------------------------------------------- damage smears (fallback when ScreenFX is absent)
+  // ---------------------------------------------------------------- 伤害涂抹（ScreenFX 缺失时的回退）
   _resizeCanvas() {
     const s = 0.6;
     const w = Math.max(2, Math.round(innerWidth * s)), hh = Math.max(2, Math.round(innerHeight * s));
@@ -1419,5 +1419,5 @@ export class HUD {
   }
 }
 
-// reduced motion: the CSS handles most of it; expose for callers that want to skip heavy one-shots
+// 减弱动态：主要由 CSS 处理；暴露给希望跳过重型一次性效果的调用方
 export const hudReducedMotion = prefersReducedMotion;

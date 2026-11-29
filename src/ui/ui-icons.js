@@ -1,16 +1,16 @@
-// INKWAVE UI — inline SVG icon set, input glyphs, logo and illustrations.
-// Everything is a markup string (cheap to clone via innerHTML) using currentColor / CSS classes for team ink:
-//   .iw-fa = accent/team A ink, .iw-fb = accent/team B ink (see ui.css).
+// TIDEMARK UI —— 内联 SVG 图标集、输入符号、标志和插图。
+// 所有内容都是标记字符串（通过 innerHTML 克隆开销低），使用 currentColor / CSS 类表示队伍墨水：
+//   .iw-fa = 强调色/队伍 A 墨水，.iw-fb = 强调色/队伍 B 墨水（见 ui.css）。
 import { esc, splatShape, blobPath } from './ui-util.js';
 
-const K = '#15121c';        // outline ink
-const DK = '#2b2735';       // dark plastic
-const LT = '#e4e8ef';       // light metal/plastic
+const K = '#15121c';        // 轮廓墨水
+const DK = '#2b2735';       // 深色塑料
+const LT = '#e4e8ef';       // 浅色金属/塑料
 const O = `stroke="${K}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"`;
 
 const svg = (body, vb = '0 0 64 64', cls = '') => `<svg class="iw-ico ${cls}" viewBox="${vb}" aria-hidden="true">${body}</svg>`;
 
-// ------------------------------------------------------------------ weapons / subs / specials (two-tone, ink = currentColor)
+// ------------------------------------------------------------------ 主武器 / 副武器 / 特殊武器（双色，墨水 = currentColor）
 export const WEAPON_ICONS = {
   shooter: svg(`<g ${O}>
       <path d="M17 37 L13.5 53.5 Q13 57 16.5 57 L22.5 57 Q25.5 57 26 54 L29 38 Z" fill="${DK}"/>
@@ -58,7 +58,7 @@ export const WEAPON_ICONS = {
       <rect x="36.5" y="20.5" width="5.5" height="21" rx="2.2" fill="currentColor"/>
     </g>
     <ellipse cx="19.5" cy="24.5" rx="5.2" ry="3.6" fill="#fff" fill-opacity=".6"/>`),
-  // twin pistols: the back one offset down-right, both with the team fin on the slide
+  // 双持手枪：后方一把向右下偏移，两者套筒上都有队伍鳍片
   dualies: svg(`<g ${O}>
       <g transform="translate(15 16)">
         <path d="M9 21 L6 36.5 Q5.6 39 8 39 L13 39 Q15 39 15.5 37 L18 22 Z" fill="${DK}"/>
@@ -75,7 +75,7 @@ export const WEAPON_ICONS = {
       <rect x="15" y="12" width="9" height="4" rx="2" fill="currentColor"/>
     </g>
     <path d="M9 12.5 L30 12.5" stroke="#fff" stroke-opacity=".6" stroke-width="2.6" stroke-linecap="round"/>`),
-  // bucket mid-heave: ink wave curling out over the lip with a trail of globs
+  // 泼桶挥动中：墨浪从桶口卷出，并带一串墨团
   slosher: svg(`<g ${O}>
       <path d="M10 22 L7 25 Q6 27 8.5 28 L12 29" fill="none" stroke-width="3.4"/>
       <path d="M12 24 L41 20 L44 51 Q44.5 55 40.5 55.5 L22.5 58 Q18.5 58.5 18 54.5 Z" fill="${LT}"/>
@@ -85,7 +85,7 @@ export const WEAPON_ICONS = {
     </g>
     <path d="M19 45 L38 42.6" stroke="${K}" stroke-opacity=".35" stroke-width="2" stroke-linecap="round"/>
     <path d="M40 15.5 Q47 11.5 53 13" fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="2.4" stroke-linecap="round"/>`),
-  // rotary splatling: windowed ink drum on top, housing, six-barrel cluster, grip + foregrip
+  // 旋转式泼溅枪：顶部带观察窗的墨鼓、机匣、六管枪管组、握把 + 前握把
   splatling: svg(`<g ${O}>
       <path d="M14 38 L11 51.5 Q10.6 54 13 54 L18 54 Q20 54 20.5 52 L23 39 Z" fill="${DK}"/>
       <path d="M32 38 L31 47 Q31 49.5 33.5 49.5 L36 49.5 Q38 49.5 38 47.5 L38.5 38 Z" fill="${DK}"/>
@@ -130,7 +130,7 @@ export const SPECIAL_ICONS = {
     <path d="M14 26 Q15 22.5 19 23" stroke="#fff" stroke-opacity=".6" stroke-width="3" fill="none" stroke-linecap="round"/>`),
 };
 
-// ------------------------------------------------------------------ squid (team icons, avatar)
+// ------------------------------------------------------------------ 鱿鱼（队伍图标、头像）
 export const SQUID = svg(`<g ${O} stroke-width="3.4">
     <path d="M22 44 Q19 53 13 58 Q20 61 26 50 Z" fill="currentColor"/>
     <path d="M29 46 Q28.5 55 25 61 Q32.5 61 33 48 Z" fill="currentColor"/>
@@ -146,7 +146,7 @@ export const SQUID = svg(`<g ${O} stroke-width="3.4">
     <ellipse cx="37" cy="37" rx="2.2" ry="3" fill="${K}"/>
   </g>`, '0 0 64 64', 'iw-squid');
 
-// ------------------------------------------------------------------ line glyphs (single colour, currentColor)
+// ------------------------------------------------------------------ 线性符号（单色，currentColor）
 const G = `fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"`;
 function gearPath() {
   const pts = []; const n = 8;
@@ -182,7 +182,7 @@ export const GLYPHS = {
   users: svg(`<circle cx="22" cy="22" r="9" fill="currentColor"/><circle cx="43" cy="22" r="9" fill="currentColor"/><path d="M6 52 Q6 36 22 36 Q38 36 38 52 Z M30 52 Q30 36 43 36 Q58 36 58 52 Z" fill="currentColor"/>`),
   drop: svg(`<path d="M32 6 C32 6 50 28 50 40 C50 51 42 58 32 58 C22 58 14 51 14 40 C14 28 32 6 32 6 Z" fill="currentColor"/>`),
   swords: svg(`<path d="M12 10 L40 38 M52 10 L24 38" ${G} stroke-width="6"/><path d="M34 44 L44 34 M20 34 L30 44 M42 42 L54 54 M22 42 L10 54" ${G} stroke-width="6"/>`),
-  // locker / stage select
+  // 更衣室 / 地图选择
   hanger: svg(`<path d="M26 16 Q26 8.5 32 8.5 Q38 8.5 38 14.5 Q38 19.5 32 21.5 L32 26" ${G} stroke-width="5"/><path d="M32 25 L7 42.5 Q3.5 45.5 8.5 48 L55.5 48 Q60.5 45.5 57 42.5 Z" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M16 43 L48 43" stroke="var(--k, #15121c)" stroke-width="3" stroke-linecap="round" opacity=".45"/>`),
   dice: svg(`<rect x="8" y="8" width="48" height="48" rx="12" fill="currentColor" transform="rotate(-8 32 32)"/><g fill="var(--k, #15121c)" transform="rotate(-8 32 32)"><circle cx="21" cy="21" r="4.6"/><circle cx="43" cy="21" r="4.6"/><circle cx="32" cy="32" r="4.6"/><circle cx="21" cy="43" r="4.6"/><circle cx="43" cy="43" r="4.6"/></g>`),
   shirt: svg(`<path d="M23 9 L12 13 L3.5 26 L13 32.5 L17 27.5 L17 56 L47 56 L47 27.5 L51 32.5 L60.5 26 L52 13 L41 9 Q38 16.5 32 16.5 Q26 16.5 23 9 Z" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M17 36 L47 36" stroke="var(--k, #15121c)" stroke-width="4" opacity=".4"/>`),
@@ -196,7 +196,7 @@ export const GLYPHS = {
   feather: svg(`<path d="M52 8 Q22 12 16 40 L12 54 L17 50 Q46 44 52 8 Z" fill="currentColor" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M14 52 L40 22" stroke="var(--k, #15121c)" stroke-width="3" stroke-linecap="round" opacity=".45"/>`),
 };
 
-/** Kill-feed / stat glyphs */
+/** 击倒信息 / 统计符号 */
 export const SPLAT_ICON = (() => {
   const s = splatShape(32, 32, 17, { seed: 11, arms: 8, drops: 4, armLen: 0.5 });
   return svg(`<path d="${s.core}" fill="currentColor" stroke="${K}" stroke-width="3" stroke-linejoin="round"/>${s.drops.map((d) => `<circle cx="${d.x}" cy="${d.y}" r="${Math.max(2.2, d.r)}" fill="currentColor" stroke="${K}" stroke-width="2"/>`).join('')}`);
@@ -206,15 +206,15 @@ export const DEATH_ICON = svg(`<g ${O} stroke-width="3.4">
   </g>
   <path d="M21.5 31.5 L29 39 M29 31.5 L21.5 39 M35 31.5 L42.5 39 M42.5 31.5 L35 39" stroke="${K}" stroke-width="3.6" stroke-linecap="round"/>`);
 
-// ------------------------------------------------------------------ input glyphs
+// ------------------------------------------------------------------ 输入符号
 const PAD_FACE = { A: '#3fc46e', B: '#ff4f5a', X: '#3c8cff', Y: '#ffc31d' };
-/** Keycap. `k` is the label ('W', 'SHIFT', 'SPACE', ...). */
+/** 键帽。`k` 为标签（'W'、'SHIFT'、'SPACE' 等）。 */
 export function keycap(k) {
   const s = String(k);
   const wide = s.length > 2 ? ' iw-key--wide' : '';
   return `<kbd class="iw-key${wide}">${esc(s === ' ' ? 'SPACE' : s)}</kbd>`;
 }
-/** Mouse glyph: which = 'L' | 'R' | 'M' (move) | 'W' (wheel) */
+/** 鼠标符号：which = 'L' | 'R' | 'M'（移动）| 'W'（滚轮） */
 export function mouseGlyph(which = 'L') {
   const l = which === 'L' ? 'var(--a, #ff8a14)' : '#fff';
   const r = which === 'R' ? 'var(--a, #ff8a14)' : '#fff';
@@ -225,7 +225,7 @@ export function mouseGlyph(which = 'L') {
     <path d="M24 6 Q38.5 6 39.7 24 L24 24 Z" style="fill:${r}" stroke="${K}" stroke-width="3" stroke-linejoin="round"/>
     <rect x="21.5" y="11" width="5" height="9" rx="2.5" fill="${K}"/></svg></span>`;
 }
-/** Gamepad glyph: 'A' 'B' 'X' 'Y' 'LB' 'RB' 'LT' 'RT' 'LS' 'RS' 'View' 'Start' 'DPad' */
+/** 手柄符号：'A' 'B' 'X' 'Y' 'LB' 'RB' 'LT' 'RT' 'LS' 'RS' 'View' 'Start' 'DPad' */
 export function padGlyph(b) {
   if (PAD_FACE[b]) return `<span class="iw-pad iw-pad--face" style="--pc:${PAD_FACE[b]}">${b}</span>`;
   if (b === 'LB' || b === 'RB') return `<span class="iw-pad iw-pad--bumper">${b}</span>`;
@@ -236,19 +236,19 @@ export function padGlyph(b) {
   if (b === 'DPad') return `<span class="iw-pad iw-pad--sys"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3 H15 V9 H21 V15 H15 V21 H9 V15 H3 V9 H9 Z" fill="currentColor"/></svg></span>`;
   return `<span class="iw-pad iw-pad--bumper">${esc(b)}</span>`;
 }
-/** Renders "Hold [SHIFT] to swim" → text with keycaps. `{A}` renders a gamepad glyph. */
+/** 将 "Hold [SHIFT] to swim" 渲染为带键帽的文本。`{A}` 渲染一个手柄符号。 */
 export function richText(str) {
   return esc(str)
     .replace(/\[([^\]]{1,10})\]/g, (_, k) => (k === 'LMB' ? mouseGlyph('L') : k === 'RMB' ? mouseGlyph('R') : keycap(k)))
     .replace(/\{([A-Za-z]{1,5})\}/g, (_, k) => padGlyph(k));
 }
 
-// ------------------------------------------------------------------ logo
-/** Big display logo: letters + ink splat + animated drips. size: 'xl' | 'md' | 'sm' */
-export function logoMarkup(title = 'INKWAVE', subtitle = 'Turf Riot', size = 'xl') {
+// ------------------------------------------------------------------ 标志
+/** 大号展示标志：字母 + 墨斑 + 动画滴落。size: 'xl' | 'md' | 'sm' */
+export function logoMarkup(title = 'TIDEMARK', subtitle = '潮痕', size = 'xl') {
   const letters = [...title].map((ch, i) => `<span class="iw-logo__l" style="--i:${i}" data-l="${esc(ch)}">${esc(ch)}</span>`).join('');
   const s = splatShape(300, 110, 88, { seed: 23, arms: 11, drops: 9, armLen: 0.55 });
-  // drips hanging off the splat, grow + drop
+  // 挂在墨斑上的滴落物，逐渐变大并下落
   const drips = [[190, 150, 1.0], [262, 162, 1.35], [335, 158, 0.8], [402, 150, 1.15]].map(([x, y, k], i) =>
     `<g class="iw-drip" style="--d:${i}"><path class="iw-fa" d="M${x - 7} ${y} L${x + 7} ${y} L${x + 5} ${y + 28 * k} Q${x} ${y + 38 * k} ${x - 5} ${y + 28 * k} Z"/>
      <circle class="iw-fa iw-drip__drop" cx="${x}" cy="${y + 36 * k}" r="5.5"/></g>`).join('');
@@ -266,8 +266,8 @@ export function logoMarkup(title = 'INKWAVE', subtitle = 'Turf Riot', size = 'xl
   </div>`;
 }
 
-// ------------------------------------------------------------------ map thumbnails
-/** Stylised top-down illustration of an arena. theme: 'day' | 'sunset' */
+// ------------------------------------------------------------------ 地图缩略图
+/** 场地的风格化俯视插图。theme: 'day' | 'sunset' */
 export function mapThumb(map, seed = 3) {
   const sunset = map && map.theme === 'sunset';
   const id = 'm' + Math.floor(Math.random() * 1e9).toString(36);
@@ -313,7 +313,7 @@ export function mapThumb(map, seed = 3) {
   </svg>`;
 }
 
-// ------------------------------------------------------------------ how-to illustrations (120 x 80)
+// ------------------------------------------------------------------ 玩法说明插图（120 x 80）
 export const RULE_ART = {
   turf: `<svg viewBox="0 0 120 80" aria-hidden="true">
     <path d="M10 60 L60 34 L110 60 L60 78 Z" fill="#f4ecdc" stroke="${K}" stroke-width="2.5" stroke-linejoin="round"/>
@@ -348,6 +348,6 @@ export const RULE_ART = {
   </svg>`,
 };
 
-// ------------------------------------------------------------------ helpers
+// ------------------------------------------------------------------ 辅助函数
 export const weaponIcon = (idOrKind) => WEAPON_ICONS[idOrKind] || WEAPON_ICONS.shooter;
 export const specialIcon = (id) => SPECIAL_ICONS[id] || SPECIAL_ICONS.slam;

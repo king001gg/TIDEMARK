@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="icon" href="data:,">
-  <title>INKWAVE — UI Lab</title>
+  <title>TIDEMARK — UI Lab</title>
   <link rel="stylesheet" href="../styles/ui.css">
   <script type="importmap">{"imports":{"three":"../vendor/three/build/three.module.js","three/addons/":"../vendor/three/jsm/"}}</script>
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #7cc8ef; }
-    /* ---- fake "3D scene" behind the UI: busy, bright, saturated — to judge legibility ---- */
+    /* ---- UI 背后的假“3D 场景”：繁杂、明亮、饱和 —— 用于判断可读性 ---- */
     #scene { position: fixed; inset: 0; overflow: hidden; }
     #scene .sky { position: absolute; inset: 0; background: linear-gradient(180deg, #5ab8f0 0%, #9fdcff 38%, #e9f7ff 52%); }
     #scene .sun { position: absolute; left: 70%; top: 8%; width: 16vh; height: 16vh; border-radius: 50%; background: radial-gradient(circle, #fffbe6 0 35%, rgba(255, 248, 200, .55) 36%, transparent 70%); }
@@ -37,7 +37,7 @@
     #scene .dancer { top: 13%; width: 13vh; animation: dance .6s ease-in-out infinite alternate; }
     @keyframes dance { to { translate: 0 -2vh; rotate: 6deg; } }
 
-    /* ---- lab control panel ---- */
+    /* ---- 实验台控制面板 ---- */
     #lab { position: fixed; left: 8px; top: 8px; z-index: 100; width: 250px; max-height: calc(100vh - 16px); overflow: auto; padding: 10px; border-radius: 12px;
       background: rgba(10, 8, 18, .9); color: #fff; font: 12px/1.3 system-ui, sans-serif; box-shadow: 0 6px 24px rgba(0, 0, 0, .4); }
     #lab.hidden { display: none; }

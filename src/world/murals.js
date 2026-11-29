@@ -1,24 +1,24 @@
-// Procedural wall murals / signage, drawn into one canvas atlas that the level shader samples underneath the ink
-// layer. Rows 0-3 are the original tileable 2048x256 strips (ids 0-3, unchanged pixels); below them sit face-fitted
-// decals for Halyard Marina (ids 4+: the ferry's car-deck floor markings and cabin livery). The placement table
-// travels on texture.userData.murals (indexed by mural id) and is read by levelMaterial.js:
-//   rect  [u0, uw, v0, vh]     atlas rectangle in texture space (v from the bottom: CanvasTexture flips Y)
-//   place [x0, xLen, y0, yLen] where it sits on the face in metres (face u / v); xLen < 0 = strip repeating every
-//                              -xLen face heights (the original rows), yLen <= 0 = full face height
-//   fx    [weather, chip]      how much the surface's paint mottling shows through / its chips + peeling cut the mural
+// 程序化墙面壁画 / 标识，绘制到一张 canvas 图集中，关卡着色器在墨水层
+// 下方采样。第 0-3 行是原有的可平铺 2048x256 条带（id 0-3，像素未变）；其下方是
+// Halyard Marina 的贴面装饰（id 4+：渡轮汽车甲板的地面标线和船舱涂装）。放置表
+// 保存在 texture.userData.murals 上（按壁画 id 索引），由 levelMaterial.js 读取：
+//   rect  [u0, uw, v0, vh]     纹理空间中的图集矩形（v 从底部起：CanvasTexture 会翻转 Y）
+//   place [x0, xLen, y0, yLen] 其在面上以米为单位的位置（面 u / v）；xLen < 0 = 每
+//                              -xLen 个面高度重复的条带（原有行），yLen <= 0 = 整个面高度
+//   fx    [weather, chip]      表面漆面斑驳的透出程度 / 其掉漆 + 剥落对壁画的切割程度
 import * as THREE from 'three';
 
 const W = 2048, RH = 256, ROWS = 4, H = 2048;
 const NAVY = '#27304d', CORAL = '#ec7a6b', TEAL = '#3fa8a2', MUSTARD = '#eec35c', CREAM = '#fbf5e8', SKY = '#7cc6e6';
 
-// Halyard decals: canvas rects (px) + face size (m). 64 px/m on the deck, 96 px/m on the cabin.
+// Halyard 贴花：canvas 矩形（px）+ 面尺寸（m）。甲板上 64 px/m，船舱上 96 px/m。
 export const MURAL = { deck: 4, cabinSide: 5, cabinEnd: 6 };
-const DECK = { x: 0, y: 1040, w: 2048, h: 640, m: [32, 10] };           // ferry-deck top face: 32 x 10 m
-const CSIDE = { x: 0, y: 1696, w: 1248, h: 240, m: [13, 2.5] };         // ferry-cabin ±Z faces: 13 x 2.5 m
-const CEND = { x: 1264, y: 1696, w: 557, h: 240, m: [5.8, 2.5] };      // ferry-cabin ±X faces: 5.8 x 2.5 m
+const DECK = { x: 0, y: 1040, w: 2048, h: 640, m: [32, 10] };           // 渡轮甲板顶面：32 x 10 m
+const CSIDE = { x: 0, y: 1696, w: 1248, h: 240, m: [13, 2.5] };         // 渡轮船舱 ±Z 面：13 x 2.5 m
+const CEND = { x: 1264, y: 1696, w: 557, h: 240, m: [5.8, 2.5] };      // 渡轮船舱 ±X 面：5.8 x 2.5 m
 
 export async function createMuralTexture() {
-  try { await Promise.all([document.fonts.load('120px "Titan One"'), document.fonts.load('800 100px Rubik')]); } catch { /* fallback font */ }
+  try { await Promise.all([document.fonts.load('120px "Titan One"'), document.fonts.load('800 100px Rubik')]); } catch { /* 后备字体 */ }
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
@@ -59,7 +59,7 @@ function blob(g, x, y, r, seed, color) {
 }
 
 function squid(g, x, y, s, color, eye = CREAM) {
-  // a little squid icon (mantle + fins + tentacles + eyes)
+  // 一个小鱿鱼图标（外套膜 + 鳍 + 触手 + 眼睛）
   g.save(); g.translate(x, y); g.scale(s, s);
   g.fillStyle = color;
   g.beginPath(); g.moveTo(0, -60); g.bezierCurveTo(34, -40, 34, 10, 26, 22); g.lineTo(-26, 22); g.bezierCurveTo(-34, 10, -34, -40, 0, -60); g.fill();
@@ -71,10 +71,10 @@ function squid(g, x, y, s, color, eye = CREAM) {
   g.restore();
 }
 
-// Row 0: big "INKWAVE" banner for the back walls
+// 第 0 行：用于后墙的大型 “TIDEMARK” 横幅
 function drawBanner(g, y0, font) {
   g.save(); g.translate(0, y0);
-  // stripe band
+  // 条纹带
   g.fillStyle = NAVY; g.fillRect(0, 150, W, 70);
   g.fillStyle = MUSTARD; g.fillRect(0, 150, W, 10);
   g.fillStyle = CORAL; g.fillRect(0, 214, W, 8);
@@ -85,18 +85,18 @@ function drawBanner(g, y0, font) {
     g.font = font(150);
     g.textBaseline = 'alphabetic';
     g.lineJoin = 'round';
-    g.lineWidth = 22; g.strokeStyle = CREAM; g.strokeText('INKWAVE', ox + 300, 186);
-    g.fillStyle = NAVY; g.fillText('INKWAVE', ox + 300, 186);
-    g.fillStyle = CORAL; g.fillText('INKWAVE', ox + 294, 180);
-    g.font = font(34); g.fillStyle = CREAM; g.fillText('TURF RIOT  •  TIDEWATER PLAZA', ox + 320, 205 + 2);
-    // splat accents
+    g.lineWidth = 22; g.strokeStyle = CREAM; g.strokeText('TIDEMARK', ox + 300, 186);
+    g.fillStyle = NAVY; g.fillText('TIDEMARK', ox + 300, 186);
+    g.fillStyle = CORAL; g.fillText('TIDEMARK', ox + 294, 180);
+    g.font = font(34); g.fillStyle = CREAM; g.fillText('TURF WAR  •  TIDEWATER PLAZA', ox + 320, 205 + 2);
+    // 墨斑点缀
     blob(g, ox + 960, 70, 26, 5 + k, MUSTARD);
     blob(g, ox + 925, 110, 12, 7 + k, MUSTARD);
   }
   g.restore();
 }
 
-// Row 1: bold chevron arrows + hazard stripes for dividing walls
+// 第 1 行：用于分隔墙的粗人字箭头 + 危险条纹
 function drawChevrons(g, y0, font) {
   g.save(); g.translate(0, y0);
   g.fillStyle = TEAL; g.fillRect(0, 60, W, 140);
@@ -108,7 +108,7 @@ function drawChevrons(g, y0, font) {
   g.restore();
 }
 
-// Row 2: kiosk shop sign
+// 第 2 行：售货亭招牌
 function drawShop(g, y0, font) {
   g.save(); g.translate(0, y0);
   for (let k = 0; k < 2; k++) {
@@ -117,16 +117,16 @@ function drawShop(g, y0, font) {
     g.fillStyle = CREAM; roundRect(g, ox + 54, 44, 916, 122, 30); g.fill();
     g.font = font(92); g.fillStyle = NAVY; g.textBaseline = 'middle';
     g.fillText('TIDE SNACKS', ox + 250, 108);
-    // ice-cream squid icon
+    // 冰淇淋鱿鱼图标
     g.fillStyle = MUSTARD; g.beginPath(); g.moveTo(ox + 140, 150); g.lineTo(ox + 110, 90); g.lineTo(ox + 170, 90); g.closePath(); g.fill();
     squid(g, ox + 140, 86, 0.7, CORAL, CREAM);
-    // awning scallops
+    // 雨棚扇形边
     for (let x = 0; x < 1024; x += 64) { g.fillStyle = (x / 64) % 2 ? CREAM : CORAL; g.beginPath(); g.arc(ox + x + 32, 212, 30, 0, Math.PI); g.fill(); }
   }
   g.restore();
 }
 
-// Row 3: shipping line logo for containers
+// 第 3 行：用于集装箱的航运公司标志
 function drawShipping(g, y0, font) {
   g.save(); g.translate(0, y0);
   for (let k = 0; k < 2; k++) {
@@ -135,7 +135,7 @@ function drawShipping(g, y0, font) {
     g.fillStyle = 'rgba(251,245,232,0.92)';
     g.fillText('KRAKEN', ox + 140, 110);
     g.font = font(44); g.fillText('LINES  ~  SEA FREIGHT', ox + 150, 190);
-    // tentacle wave
+    // 触手波浪
     g.strokeStyle = 'rgba(251,245,232,0.92)'; g.lineWidth = 16; g.lineCap = 'round';
     g.beginPath(); g.moveTo(ox + 40, 140); g.bezierCurveTo(ox + 70, 60, ox + 120, 200, ox + 110, 70); g.stroke();
     g.beginPath(); g.arc(ox + 105, 64, 12, 0, Math.PI * 2); g.stroke();
@@ -148,15 +148,15 @@ function roundRect(g, x, y, w, h, r) {
 }
 
 // ------------------------------------------------------------------------------------------------------------------
-// Halyard Marina decals
+// Halyard Marina 贴花
 // ------------------------------------------------------------------------------------------------------------------
 const K = { navy: '#2f3a57', hull: '#3f5372', teal: '#3f9f97', tealDk: '#2c7a74', white: '#f1ede4', coral: '#df7c66', yellow: '#e2b64c', black: '#2a2c31' };
 
-// small deterministic RNG for the wear passes
+// 用于磨损处理的简易确定性 RNG
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
-// Paint wear inside a rect: many small erase flecks (worn, chipped paint), a few bigger soft scuffs, and optional long
-// erase strokes along given paths (tyre tracks) — destination-out, so it only thins what is already painted.
+// 在矩形内制造漆面磨损：许多细小的擦除斑点（磨损、掉漆），几个较大的柔和刮痕，以及可选的
+// 沿给定路径的长条擦除笔画（轮胎印）—— 使用 destination-out，因此只会减薄已绘制的部分。
 function wear(g, r, { flecks = 2600, fleck = [0.6, 2.4], scuffs = 60, scuff = [6, 22], strokes = [], seed = 1 } = {}) {
   const R = rng(seed);
   g.save();
@@ -180,7 +180,7 @@ function wear(g, r, { flecks = 2600, fleck = [0.6, 2.4], scuffs = 60, scuff = [6
   g.restore();
 }
 
-// Stencil text in a local frame: at (x, y) in the current transform, reading along +x, `size` = cap height units.
+// 局部坐标系中的模板文字：在当前变换的 (x, y) 处，沿 +x 方向阅读，`size` = 大写高度单位。
 function stencil(g, str, x, y, size, color, { weight = 800, spacing = 0.08, align = 'center', family = 'Rubik' } = {}) {
   g.save();
   g.translate(x, y);
@@ -194,8 +194,8 @@ function stencil(g, str, x, y, size, color, { weight = 800, spacing = 0.08, alig
   g.restore();
 }
 
-// Ferry car deck (the ferry-deck block's top face, u = -x, v = +z). Drawn in world metres: the transform below maps
-// world (X, Z) straight onto the face, and the Bravo end is the same drawing turned 180° (the map's symmetry).
+// 渡轮汽车甲板（ferry-deck 块的顶面，u = -x，v = +z）。以世界米绘制：下面的变换将
+// 世界 (X, Z) 直接映射到该面，Bravo 端是同一图形旋转 180°（地图的对称性）。
 function drawCarDeck(g, r) {
   const S = r.w / r.m[0];                                           // 64 px / m
   const world = (s) => g.setTransform(-S * s, 0, 0, -S * s, r.x + r.w / 2, r.y + r.h / 2);
@@ -204,30 +204,30 @@ function drawCarDeck(g, r) {
   g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
   for (const s of [1, -1]) {
     world(s);
-    // tyre-polish tracks down each lane (subtle, under everything)
+    // 每条车道上的轮胎抛光痕迹（细微，位于所有内容之下）
     g.fillStyle = dark;
     for (const zc of [-2.9, 0, 2.9]) for (const o of [-0.8, 0.8]) g.fillRect(6.6, zc + o - 0.14, 9.4, 0.28);
-    // yellow walkway edge lines along both bulwarks, the full length of the ship
+    // 沿两侧舷墙、贯穿整艘船的黄色人行道边线
     g.fillStyle = yellow;
     for (const z of [-4.3, 4.3]) g.fillRect(0.0, z - 0.05, 15.55, 0.1);
-    // white dashed lane dividers on the car deck
+    // 汽车甲板上的白色虚线车道分隔线
     g.fillStyle = white;
     for (const z of [-1.45, 1.45]) for (let x = 7.7; x < 15.4; x += 2.4) g.fillRect(x, z - 0.055, Math.min(1.4, 15.4 - x), 0.11);
-    // stop line in front of the cabin (clear of the sun-deck stair)
+    // 船舱前的停车线（避开日光甲板楼梯）
     g.fillRect(7.45, -0.8, 0.12, 5.05);
-    // direction arrows toward the ramp
+    // 指向坡道的方向箭头
     arrow(g, 9.1, 0.0, 1.9, white);
     arrow(g, 13.75, 2.9, 1.7, white);
-    // hatched keep-clear boxes: the stair foot and the plank landing
+    // 带斜线填充的禁停区：楼梯底部和跳板落点
     hatch(g, 12.7, -2.95, 14.05, -0.85, yellow);
     hatch(g, 14.95, -4.6, 15.95, -2.6, yellow);
-    // KEEP CLEAR in the stair box, read by someone walking in from the ramp (facing -X)
+    // 楼梯区域内的 KEEP CLEAR，供从坡道走来的人阅读（面朝 -X）
     g.save(); g.translate(13.38, -1.9); g.rotate(-Math.PI / 2); stencil(g, 'KEEP CLEAR', 0, 0, 0.19, 'rgba(241,237,228,0.85)', { spacing: 0.1 }); g.restore();
-    // lane numbers at the ramp end (read by drivers boarding, facing -X)
+    // 坡道端的车道编号（供上船的司机阅读，面朝 -X）
     for (const [z, n] of [[0, '2'], [2.9, '3']]) { g.save(); g.translate(15.15, z); g.rotate(-Math.PI / 2); stencil(g, n, 0, 0, 0.5, white); g.restore(); }
-    // gangway landing: yellow / black hazard band on the open deck edge
+    // 舷梯落点：开放甲板边缘的黄 / 黑危险带
     hazardBand(g, -1.8, -5.0, 1.8, -4.62);
-    // rust bleeding from the freeing ports along the bulwark foot
+    // 沿舷墙底部从排水口渗出的锈迹
     for (const x of [7.5, 10.5, 13.5]) {
       const gr = g.createLinearGradient(0, -4.62, 0, -4.1);
       gr.addColorStop(0, 'rgba(120,62,34,0.35)'); gr.addColorStop(1, 'rgba(120,62,34,0)');
@@ -236,13 +236,13 @@ function drawCarDeck(g, r) {
   }
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.restore();
-  // wear: flecks + scuffs everywhere, heavier along the wheel tracks
+  // 磨损：各处斑点 + 刮痕，车轮轨迹处更重
   const px = (X, Z, s) => [r.x + r.w / 2 - S * X * s, r.y + r.h / 2 - S * Z * s];
   const strokes = [];
   for (const s of [1, -1]) for (const zc of [-2.9, 0, 2.9]) for (const o of [-0.8, 0.8]) strokes.push({ w: S * 0.22, a: 0.3, p: [px(6.6, zc + o, s), px(16, zc + o, s)] });
   wear(g, r, { flecks: 5200, fleck: [0.6, 2.6], scuffs: 140, scuff: [8, 30], strokes, seed: 7 });
 }
-function arrow(g, x, z, len, color) {                               // pointing +X, tail at x
+function arrow(g, x, z, len, color) {                               // 指向 +X，尾端在 x 处
   const sw = 0.32, hw = 0.78, hl = 0.62;
   g.fillStyle = color;
   g.beginPath();
@@ -267,11 +267,11 @@ function hazardBand(g, x0, z0, x1, z1) {
   g.restore();
 }
 
-// Kraken Lines roundel with a sail over the swell (the ferry's funnel mark / door plate), centred at the origin.
+// Kraken Lines 圆形徽标，浪涛上方有一面帆（渡轮烟囱标记 / 门牌），以原点为中心。
 function roundel(g, R) {
   g.fillStyle = K.teal; g.beginPath(); g.arc(0, 0, R, 0, Math.PI * 2); g.fill();
   g.strokeStyle = K.white; g.lineWidth = R * 0.11; g.beginPath(); g.arc(0, 0, R * 0.86, 0, Math.PI * 2); g.stroke();
-  // sail (mainsail + jib) above two waves
+  // 两道浪上方的帆（主帆 + 前帆）
   g.fillStyle = K.white;
   g.beginPath(); g.moveTo(-R * 0.06, -R * 0.62); g.lineTo(-R * 0.06, R * 0.12); g.lineTo(-R * 0.5, R * 0.12); g.closePath(); g.fill();
   g.beginPath(); g.moveTo(R * 0.04, -R * 0.52); g.quadraticCurveTo(R * 0.46, -R * 0.1, R * 0.42, R * 0.12); g.lineTo(R * 0.04, R * 0.12); g.closePath(); g.fill();
@@ -282,8 +282,8 @@ function roundel(g, R) {
     g.stroke();
   }
 }
-// The livery band shared by the cabin faces: navy skirt, a teal swell with a white crest line, a coral pinstripe.
-// Face metres: x along the face, y up from the deck (drawn with the transform set by the caller).
+// 船舱各面共用的涂装带：藏青色裙边、带白色浪峰的青色浪涌、珊瑚色细条纹。
+// 面的米制：x 沿面方向，y 从甲板向上（使用调用方设置的变换绘制）。
 function liveryBand(g, x0, x1, phase) {
   const crest = (x) => 0.74 + 0.07 * Math.sin((x + phase) * 1.1) + 0.03 * Math.sin((x + phase) * 2.7 + 1.3);
   g.fillStyle = K.navy; g.fillRect(x0, 0, x1 - x0, 0.62);
@@ -295,7 +295,7 @@ function liveryBand(g, x0, x1, phase) {
   g.beginPath(); for (let x = x0; x <= x1 + 0.001; x += 0.05) { const y = crest(x) + 0.05; if (x === x0) g.moveTo(x, y); else g.lineTo(x, y); } g.stroke();
   g.fillStyle = K.coral; g.fillRect(x0, 0.955, x1 - x0, 0.03);
 }
-function faceFrame(g, r) {                                          // face metres (x right, y up) → the rect
+function faceFrame(g, r) {                                          // 面的米制（x 向右，y 向上）→ 矩形
   const S = r.w / r.m[0];
   g.setTransform(S, 0, 0, -S, r.x, r.y + r.h);
 }
@@ -304,8 +304,8 @@ function drawCabinSide(g, r) {
   g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
   faceFrame(g, r);
   liveryBand(g, 0, r.m[0], 0);
-  // HALYARD wordmark in the navy skirt, flanked by the roundel
-  g.save(); g.scale(1, -1);                                          // text wants y down
+  // 藏青色裙边中的 HALYARD 字标，两侧是圆形徽标
+  g.save(); g.scale(1, -1);                                          // 文字需要 y 向下
   stencil(g, 'HALYARD', r.m[0] / 2, -0.31, 0.34, K.white, { family: '"Titan One"', weight: 400, spacing: 0.12 });
   g.restore();
   for (const x of [r.m[0] / 2 - 2.35, r.m[0] / 2 + 2.35]) { g.save(); g.translate(x, 0.34); g.scale(1, -1); roundel(g, 0.25); g.restore(); }
@@ -317,7 +317,7 @@ function drawCabinEnd(g, r) {
   g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
   faceFrame(g, r);
   liveryBand(g, 0, r.m[0], 3.7);
-  // big roundel + wordmark in the 3.8 m left of the sun-deck stair
+  // 日光甲板楼梯左侧 3.8 m 处的大圆形徽标 + 字标
   g.save(); g.translate(1.9, 1.62); g.scale(1, -1); roundel(g, 0.56); g.restore();
   g.save(); g.scale(1, -1);
   stencil(g, 'HALYARD', 1.9, -0.3, 0.3, K.white, { family: '"Titan One"', weight: 400, spacing: 0.1 });

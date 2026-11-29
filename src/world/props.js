@@ -1,17 +1,17 @@
-// INKWAVE prop kit: procedural set dressing for the harbor / skatepark / container-yard arenas.
+// TIDEMARK 道具套件：为港口 / 滑板公园 / 集装箱堆场场地提供程序化场景陈设。
 //
 //   const kit = new PropKit(scene, { castShadow: true, quality: 'high' });
 //   const { colliders } = kit.add('bench', { pos: [x, y, z], rotY, scale, color, variant, length, height, width, count, seed, team });
 //   kit.build();  kit.update(dt, time);  kit.setTeamColors(a, b);  kit.clear();  kit.dispose();
 //
-// Conventions: metres, Y up. `pos` is the prop's ground point (base centre, or the start point for runs such as railing,
-// fence, pipes and bunting, which extend along local +X). Wall-mounted props (mount: 'wall') treat local z = 0 as the wall
-// surface and project toward local +Z; rotY turns that normal (rotY = 0 → faces +Z, PI/2 → faces +X).
+// 约定：单位米，Y 轴向上。`pos` 是道具的落地点（底座中心，或栏杆、
+// 围栏、管道和彩旗等沿局部 +X 方向延伸的连续构件的起点）。壁挂道具（mount: 'wall'）以局部 z = 0 作为墙面，
+// 并向局部 +Z 方向伸出；rotY 旋转该法线（rotY = 0 → 朝向 +Z，PI/2 → 朝向 +X）。
 //
-// Rendering: every static part is baked into one merged mesh per material (vertex colours carry the palette, a shared
-// canvas atlas carries sign graphics), so ~150 props cost ~9 merged draws + 5 instanced draws (fans, turbine vents,
-// blinking lights, bunting flags, banners) plus their shadow passes. update() touches only instance matrices/colours
-// and one time uniform; it never allocates.
+// 渲染：每个静态部件按材质烘焙进一个合并网格（顶点色承载调色板，一张共享的
+// canvas 图集承载招牌图案），因此约 150 个道具仅需约 9 次合并绘制 + 5 次实例化绘制（风扇、涡轮通风口、
+// 闪烁灯、彩旗、横幅）加上它们的阴影通道。update() 只改动实例矩阵/颜色
+// 和一个时间 uniform；从不分配内存。
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { registerMarinaVessels } from './props-marina-vessels.js';
@@ -19,8 +19,8 @@ import { registerMarinaDock } from './props-marina-dock.js';
 
 const PI = Math.PI, TAU = PI * 2, HP = PI / 2;
 
-// ------------------------------------------------------------------------------------------------ palette
-// Neutral bases + muted accents. Saturation stays below the team inks so ink is always the loudest thing on screen.
+// ------------------------------------------------------------------------------------------------ 调色板
+// 中性底色 + 低饱和点缀。饱和度始终低于队伍墨水，使墨水永远是画面上最抢眼的东西。
 export const PALETTE = {
   white: '#ffffff', offwhite: '#f2eee6', cream: '#eee2c8', concrete: '#d2cdc3', concreteDark: '#b3ada2', warmgrey: '#a39c90',
   grey: '#7c776f', charcoal: '#474950', ink: '#2c2e35', railing: '#dde2e6',
@@ -49,11 +49,11 @@ function mulberry32(a) {
   return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 
-// ------------------------------------------------------------------------------------------------ geometry builder
+// ------------------------------------------------------------------------------------------------ 几何体构建器
 class GB {
   constructor() { this.p = []; this.n = []; this.uv = []; this.c = []; this.idx = []; }
   v(x, y, z, nx, ny, nz, u = 0, v = 0, c = 1) { this.p.push(x, y, z); this.n.push(nx, ny, nz); this.uv.push(u, v); this.c.push(c, c, c); return this.p.length / 3 - 1; }
-  // Triangles are auto-oriented so their winding agrees with the supplied vertex normals (all our shapes supply outward normals).
+  // 三角形会自动定向，使其绕序与传入的顶点法线一致（我们的所有形状都提供朝外法线）。
   tri(a, b, c) {
     const P = this.p, N = this.n;
     const ax = P[a * 3], ay = P[a * 3 + 1], az = P[a * 3 + 2];
@@ -76,7 +76,7 @@ class GB {
   }
 }
 
-// Box with 45° chamfered edges and interpolated normals (reads as rounded): 44 triangles.
+// 带 45° 倒角和插值法线的盒子（看起来是圆角）：44 个三角形。
 function chamferBox(w, h, d, r) {
   const H = [w / 2, h / 2, d / 2];
   r = Math.max(0.0005, Math.min(r, H[0] * 0.48, H[1] * 0.48, H[2] * 0.48));
@@ -108,7 +108,7 @@ function chamferBox(w, h, d, r) {
   return g.geo();
 }
 
-// Rounded box (true 2-segment radius on every edge, smooth corners): 108 triangles. Used for hero-size shapes.
+// 圆角盒（每条边都是真正的 2 段半径，平滑圆角）：108 个三角形。用于主角级尺寸的形状。
 function roundBox(w, h, d, r) {
   const H = [w / 2, h / 2, d / 2];
   r = Math.max(0.001, Math.min(r, H[0] * 0.48, H[1] * 0.48, H[2] * 0.48));
@@ -132,7 +132,7 @@ function roundBox(w, h, d, r) {
   return g.geo();
 }
 
-// Lathe around +Y. profile = [[r, y], ...] ordered bottom→out→up→in; `null` entries split strips (hard crease).
+// 绕 +Y 轴旋转成型。profile = [[r, y], ...]，按 底部→外→上→内 排序；`null` 项用于分段（硬折痕）。
 function latheGeo(profile, seg, closed = false) {
   const g = new GB();
   const strips = [[]];
@@ -164,7 +164,7 @@ function latheGeo(profile, seg, closed = false) {
   return g.geo();
 }
 
-// Tube along a polyline (parallel-transport frames). radius may be a function of t in [0,1].
+// 沿折线生成管状体（平行传输标架）。radius 可以是 t（范围 [0,1]）的函数。
 function tubeGeo(pts, radius, radial = 8, closed = false, up = null) {
   const n = pts.length, g = new GB();
   const P = pts.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
@@ -197,7 +197,7 @@ function tubeGeo(pts, radius, radial = 8, closed = false, up = null) {
   return g.geo();
 }
 
-// Extrude a closed (z, y) profile along X, with chamfered end caps (bevel b). Creases where the profile turns > 40°.
+// 将闭合的 (z, y) 轮廓沿 X 方向挤出，端盖带倒角（bevel b）。轮廓转角大于 40° 处产生折痕。
 function polyNormals(prof) {
   const n = prof.length;
   let A = 0;
@@ -246,7 +246,7 @@ function extrudeGeo(prof, L, b) {
   return g.geo();
 }
 
-// Lumpy smooth blob for foliage (vertex-colour gradient: shaded underside, sunlit top).
+// 用于植被的凹凸平滑团块（顶点色渐变：底部受阴、顶部受光）。
 function blobGeo(r, detail, seed, lump = 0.13, lo = 0.72, hi = 1.12) {
   let g = new THREE.IcosahedronGeometry(r, detail);
   g.deleteAttribute('normal'); g.deleteAttribute('uv');
@@ -271,7 +271,7 @@ function blobGeo(r, detail, seed, lump = 0.13, lo = 0.72, hi = 1.12) {
   return g;
 }
 
-// Smooth foliage puff: low-noise UV sphere with a baked top-light gradient (cauliflower clusters read as leafy, not rocky).
+// 平滑植被蓬松体：低噪声 UV 球，烘焙顶部光照渐变（花椰菜状簇看起来像叶子而非岩石）。
 function puffGeo(det, seed) {
   const [ws, hs] = [[7, 5], [10, 7], [12, 8]][det];
   let g = new THREE.SphereGeometry(1, ws, hs);
@@ -295,7 +295,7 @@ function puffGeo(det, seed) {
   return g;
 }
 
-// Geometry template cache (CPU-side templates only; they are merged, never rendered directly).
+// 几何体模板缓存（仅 CPU 侧模板；它们会被合并，从不直接渲染）。
 const TPL = new Map();
 const kf = (a) => (typeof a === 'number' ? a.toFixed(4) : String(a));
 function tpl(key, fn) { let g = TPL.get(key); if (!g) { g = fn(); TPL.set(key, g); } return g; }
@@ -311,14 +311,14 @@ const G = {
   blob: (r, det, seed) => tpl(['bl', r, det, seed].map(kf).join('|'), () => blobGeo(r, det, seed)),
   puff: (det, seed) => tpl(['pf', det, seed].map(kf).join('|'), () => puffGeo(det, seed)),
 };
-// Rounded-cylinder lathe profile, centred on y = 0.
+// 圆角圆柱的旋转轮廓，以 y = 0 为中心。
 const rcylProf = (r, h, b) => {
   const y0 = -h / 2, y1 = h / 2;
   return [[0, y0], [r - b, y0], [r, y0 + b], [r, y1 - b], [r - b, y1], [0, y1]];
 };
 const flangeProf = (R, h) => [[0, 0], [R, 0], [R, h * 0.5], [R * 0.82, h], [0, h]];
 
-// ------------------------------------------------------------------------------------------------ atlas (sign art)
+// ------------------------------------------------------------------------------------------------ 图集（招牌图案）
 const AW = 2048, AH = 2048;
 const REG = {
   sign0: [0, 0, 512, 256], sign1: [512, 0, 512, 256], sign2: [1024, 0, 512, 256], sign3: [1536, 0, 512, 256],
@@ -326,11 +326,11 @@ const REG = {
   head0: [1024, 256, 512, 128], head1: [1024, 384, 512, 128], stencil: [1536, 256, 512, 256],
   hazard: [1024, 512, 512, 128], tag: [1536, 512, 512, 256], grille: [1024, 640, 256, 256],
   badge: [1280, 640, 256, 96], white: [1536, 768, 64, 64], clear: [1600, 768, 64, 64], wbadge: [1280, 736, 256, 96],
-  // street-level print: wide poster, shop headers, cabinet header, hazard diamonds, ice-cream menu, torn remnants
+  // 街道级印刷品：宽幅海报、店铺招牌、配电箱标头、危险菱形标志、冰淇淋菜单、撕毁残片
   pw0: [0, 768, 512, 256], stall1: [512, 768, 384, 128], stall2: [512, 896, 384, 128], ice: [896, 768, 128, 128], mail: [896, 896, 128, 128],
   cab: [1664, 768, 384, 128], dia0: [1664, 896, 128, 128], dia1: [1792, 896, 128, 128], dia2: [1920, 896, 128, 128],
   menu: [1280, 832, 256, 192], torn: [1536, 832, 128, 192],
-  // posters (256×384)
+  // 海报（256×384）
   pst0: [0, 1024, 256, 384], pst1: [256, 1024, 256, 384], pst2: [512, 1024, 256, 384], pst3: [768, 1024, 256, 384],
   pst4: [1024, 1024, 256, 384], pst5: [1280, 1024, 256, 384], pst6: [1536, 1024, 256, 384], pst7: [1792, 1024, 256, 384],
   pst8: [0, 1408, 256, 384], pst9: [256, 1408, 256, 384], pst10: [512, 1408, 256, 384], pst11: [768, 1408, 256, 384],
@@ -339,7 +339,7 @@ const REG = {
   chalk2: [1024, 1664, 256, 128], news0: [1280, 1664, 128, 128], news1: [1408, 1664, 128, 128], qr: [1536, 1664, 128, 128],
   manhole: [0, 1792, 256, 256], gully: [256, 1792, 128, 128], gauge: [384, 1792, 64, 256], scuff: [256, 1920, 128, 128],
 };
-// stickers stk0..15 (64²), signs sg0..7 (128²), fingerpost blades bl0..7 (256×64), labels lb0..15 (128×32)
+// 贴纸 stk0..15（64²）、路牌 sg0..7（128²）、指路牌板 bl0..7（256×64）、标签 lb0..15（128×32）
 for (let i = 0; i < 16; i++) REG['stk' + i] = [448 + (i % 8) * 64, 1792 + Math.floor(i / 8) * 64, 64, 64];
 for (let i = 0; i < 8; i++) REG['sg' + i] = [960 + i * 128, 1792, 128, 128];
 for (let i = 0; i < 8; i++) REG['bl' + i] = [448 + (i % 4) * 256, 1920 + Math.floor(i / 4) * 64, 256, 64];
@@ -375,7 +375,7 @@ function region(x, name, fn) {
   x.save(); x.translate(rx, ry); x.beginPath(); x.rect(0, 0, w, h); x.clip(); fn(x, w, h); x.restore();
 }
 function squidPath(x, cx, cy, s) {
-  // original squidkid mascot silhouette: pointed mantle with side fins, round head, four stubby tentacles
+  // 原创鱿鱼崽吉祥物剪影：带侧鳍的尖头外套膜、圆头、四条短粗触手
   x.beginPath();
   x.moveTo(cx, cy - 1.0 * s);
   x.bezierCurveTo(cx + 0.35 * s, cy - 0.7 * s, cx + 0.45 * s, cy - 0.45 * s, cx + 0.75 * s, cy - 0.25 * s);
@@ -390,7 +390,7 @@ function squidPath(x, cx, cy, s) {
 }
 function drawAtlas(x) {
   x.clearRect(0, 0, AW, AH);
-  // --- sign0: KRAKEN LINES (shipping line)
+  // --- sign0: KRAKEN LINES（航运公司）
   region(x, 'sign0', (x, w, h) => {
     x.fillStyle = '#35405a'; x.fillRect(0, 0, w, h);
     x.fillStyle = '#3e4c6b'; for (let i = -4; i < 12; i++) { x.beginPath(); x.moveTo(i * 60, h); x.lineTo(i * 60 + 30, h); x.lineTo(i * 60 + 130, 0); x.lineTo(i * 60 + 100, 0); x.fill(); }
@@ -445,7 +445,7 @@ function drawAtlas(x) {
     txt(x, 'BREW', 348, 164, 64, FD, '#e5b94d', null, 0, 300);
     txt(x, 'COLD BREW · SODA · SHAKES', 348, 214, 17, FT, '#bfe3dc', null, 0, 300);
   });
-  // --- vending fronts (glowing product windows)
+  // --- 自动售货机正面（发光商品橱窗）
   const vend = (name, bg0, bg1, draw) => region(x, name, (x, w, h) => {
     const gr = x.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, bg0); gr.addColorStop(1, bg1); x.fillStyle = gr; x.fillRect(0, 0, w, h);
     for (let r = 0; r < 4; r++) {
@@ -474,13 +474,13 @@ function drawAtlas(x) {
     x.fillStyle = '#fff'; x.beginPath(); x.ellipse(cx, y + 50, 14, 11, 0, 0, TAU); x.fill();
     x.fillStyle = '#e5b94d'; x.beginPath(); x.ellipse(cx, y + 50, 8, 6, 0.4, 0, TAU); x.fill();
   });
-  // side art: white bubbles + wave, alpha
+  // 侧面图案：白色气泡 + 波浪，alpha 通道
   region(x, 'side', (x, w, h) => {
     x.fillStyle = '#fff';
     x.beginPath(); x.moveTo(0, h * 0.62); for (let i = 0; i <= 20; i++) x.lineTo((i / 20) * w, h * 0.62 + Math.sin(i * 0.9) * 22); x.lineTo(w, h * 0.7); for (let i = 20; i >= 0; i--) x.lineTo((i / 20) * w, h * 0.7 + Math.sin(i * 0.9 + 0.8) * 18); x.fill();
     for (const [bx, by, br] of [[70, 120, 34], [160, 200, 22], [110, 250, 14], [190, 90, 16], [60, 330, 18], [180, 400, 28], [90, 450, 12]]) { x.lineWidth = 8; x.strokeStyle = '#fff'; x.beginPath(); x.arc(bx, by, br, 0, TAU); x.stroke(); }
   });
-  // banner emblem: transparent (team colour shows), navy hems, white roundel with a cut-out squid
+  // 横幅徽记：透明（露出队伍颜色）、藏青色边、带镂空鱿鱼的白色圆环
   region(x, 'emblem', (x, w, h) => {
     x.clearRect(0, 0, w, h);
     x.fillStyle = '#2c2e35'; x.fillRect(0, 0, w, 34); x.fillRect(0, h - 44, w, 44);
@@ -494,10 +494,10 @@ function drawAtlas(x) {
     x.beginPath(); for (let i = 0; i <= 16; i++) { const px = 28 + (i / 16) * (w - 56); x.lineTo(px, 356 + Math.sin(i * 1.2) * 10); } x.stroke();
     txt(x, 'INK', w / 2, 404, 44, FD, '#fff', null, 0, 200);
   });
-  // vending headers (glow)
+  // 售货机标头（发光）
   region(x, 'head0', (x, w, h) => { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#2f7f78'); g.addColorStop(1, '#47aea3'); x.fillStyle = g; x.fillRect(0, 0, w, h); txt(x, 'FIZZ CURRENT', w / 2, h / 2 + 4, 64, FD, '#ffffff', null, 0, w - 60); for (const [bx, by, br] of [[26, 30, 9], [44, 80, 6], [486, 40, 8], [470, 92, 5]]) { x.strokeStyle = '#d9fff8'; x.lineWidth = 4; x.beginPath(); x.arc(bx, by, br, 0, TAU); x.stroke(); } });
   region(x, 'head1', (x, w, h) => { const g = x.createLinearGradient(0, 0, w, 0); g.addColorStop(0, '#c4614f'); g.addColorStop(1, '#e9836c'); x.fillStyle = g; x.fillRect(0, 0, w, h); txt(x, 'TIDE SNACKS', w / 2, h / 2 + 4, 64, FD, '#fff4dc', null, 0, w - 60); });
-  // container stencil (alpha)
+  // 集装箱喷字模板（alpha）
   region(x, 'stencil', (x, w, h) => {
     x.clearRect(0, 0, w, h);
     txt(x, 'KRAKEN LINES', w / 2, 62, 66, FD, '#fff', null, 0, w - 30);
@@ -506,9 +506,9 @@ function drawAtlas(x) {
     txt(x, 'MAX GROSS 30,480 KG', 30, 196, 26, FT, '#fff', null, 0, w - 60, 'left');
     txt(x, 'TARE 2,200 KG', 30, 230, 26, FT, '#fff', null, 0, w - 60, 'left');
   });
-  // hazard stripes (opaque, tinted by vertex colour)
+  // 危险条纹（不透明，由顶点色着色）
   region(x, 'hazard', (x, w, h) => { x.fillStyle = '#fff'; x.fillRect(0, 0, w, h); x.fillStyle = '#34363c'; for (let i = -3; i < 12; i++) { x.beginPath(); x.moveTo(i * 64, h); x.lineTo(i * 64 + 32, h); x.lineTo(i * 64 + 32 + h, 0); x.lineTo(i * 64 + h, 0); x.fill(); } });
-  // graffiti tag (alpha)
+  // 涂鸦签名（alpha）
   region(x, 'tag', (x, w, h) => {
     x.clearRect(0, 0, w, h);
     x.save(); x.translate(w / 2, h / 2); x.rotate(-0.1);
@@ -517,7 +517,7 @@ function drawAtlas(x) {
     x.restore();
     x.fillStyle = '#fff'; for (const [sx, sy] of [[60, 40], [460, 210], [470, 50]]) { x.beginPath(); for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, r = i % 2 ? 7 : 18; x.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r); } x.fill(); }
   });
-  // round fan grille (alpha)
+  // 圆形风扇格栅（alpha）
   region(x, 'grille', (x, w, h) => {
     x.clearRect(0, 0, w, h); x.strokeStyle = '#fff'; x.lineWidth = 7;
     for (let r = 24; r < 124; r += 19) { x.beginPath(); x.arc(w / 2, h / 2, r, 0, TAU); x.stroke(); }
@@ -531,9 +531,9 @@ function drawAtlas(x) {
   drawStreetPrint(x);
 }
 
-// ------------------------------------------------------------------------------------------------ atlas: street print
-// Posters, flyers, stickers, street signs, shop headers and small labels. All art is original, muted print colours
-// (sun-faded inks on paper), deterministic (seeded) so the atlas is identical on every client.
+// ------------------------------------------------------------------------------------------------ 图集：街道印刷品
+// 海报、传单、贴纸、路牌、店铺招牌和小标签。所有图案均为原创，使用低饱和印刷色
+// （纸上被晒褪的墨色），确定性生成（带种子），因此每个客户端的图集完全一致。
 const INK = { navy: '#2f3a57', cream: '#f4ecd8', paper: '#f6f2e8', coral: '#df7c66', coraldk: '#c25f4c', teal: '#3f9f97', tealdk: '#2c7a74',
   mustard: '#e2b64c', lav: '#a397dc', pink: '#e79ab8', sky: '#7fbcd9', mint: '#98cfb0', ink: '#2c2e35', kraft: '#d2b287', grey: '#8b8f98', red: '#d0584a' };
 function paperBG(x, w, h, base, seed, fiber = 0.06, folds = true) {
@@ -586,7 +586,7 @@ function wavesBand(x, y, w, amp, len, fill, phase = 0, h = 400) {
   x.lineTo(w, y + h); x.lineTo(0, y + h); x.closePath(); x.fillStyle = fill; x.fill();
 }
 function tornEdges(x, w, h, seed, depth = 6) {
-  // bite irregular chunks out of the paper border (alpha)
+  // 在纸张边缘啃出不规则缺口（alpha）
   const rnd = mulberry32(seed);
   x.save(); x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000';
   for (const side of [0, 1, 2, 3]) {
@@ -623,8 +623,8 @@ function miniSquid(x, cx, cy, s, body, eye = '#fff', pupil = INK.navy) {
 }
 function drawStreetPrint(x) {
   const I = INK;
-  // ---------------------------------------------------------------- posters
-  region(x, 'pst0', (x, w, h) => { // TURF WAR FINALS
+  // ---------------------------------------------------------------- 海报
+  region(x, 'pst0', (x, w, h) => { // 涂地总决赛
     paperBG(x, w, h, '#f3ead6', 11);
     x.fillStyle = '#e8dcc0'; for (let i = -6; i < 16; i++) { x.beginPath(); x.moveTo(i * 30, h); x.lineTo(i * 30 + 14, h); x.lineTo(i * 30 + 214, 0); x.lineTo(i * 30 + 200, 0); x.fill(); }
     x.fillStyle = I.coral; splatShape(x, 78, 168, 78, 3, 2);
@@ -642,7 +642,7 @@ function drawStreetPrint(x) {
     x.fillStyle = I.navy; x.fillRect(0, h - 18, w, 18); txt(x, 'LIVE ON SQUID RADIO 88.2 FM', w / 2, h - 9, 10, FT, I.cream, null, 0, w - 20);
     vignette(x, w, h);
   });
-  region(x, 'pst1', (x, w, h) => { // LOW TIDE RIOT gig
+  region(x, 'pst1', (x, w, h) => { // LOW TIDE RIOT 乐队演出
     paperBG(x, w, h, I.navy, 21, 0.09);
     x.fillStyle = '#394670'; for (let i = 0; i < 9; i++) { x.beginPath(); x.arc(128, 150, 40 + i * 16, 0, TAU); x.lineWidth = 3; x.strokeStyle = '#3a4872'; x.stroke(); }
     x.fillStyle = I.pink; x.beginPath(); x.arc(128, 146, 92, 0, TAU); x.fill();
@@ -658,7 +658,7 @@ function drawStreetPrint(x) {
     txt(x, 'LIVE @ THE SHACK · FRI 9PM', w / 2, 350, 13, FT, I.pink, null, 0, w - 24);
     txt(x, '+ THE BARNACLES · FREE', w / 2, 368, 11, FT, '#c9cfe0', null, 0, w - 24);
   });
-  region(x, 'pst2', (x, w, h) => { // LOST SQUID with tear-off tabs
+  region(x, 'pst2', (x, w, h) => { // LOST SQUID 带可撕标签
     paperBG(x, w, h, '#f7f5ef', 31, 0.05);
     txt(x, 'LOST', w / 2, 44, 58, FD, I.red, null, 0, w - 30);
     txt(x, 'SQUID', w / 2, 92, 36, FD, I.navy, null, 0, w - 30);
@@ -670,7 +670,7 @@ function drawStreetPrint(x) {
     txt(x, 'HAVE YOU SEEN BLOOP?', w / 2, 256, 15, FT, I.navy, null, 0, w - 24);
     txt(x, 'small · teal · loves fries', w / 2, 276, 12, (p) => FT(p, 600), I.grey, null, 0, w - 30);
     txt(x, 'REWARD!', w / 2, 300, 22, FD, I.red, null, 0, w - 30);
-    // tear-off tabs
+    // 可撕标签
     const tw = 256 / 7;
     for (let i = 0; i < 7; i++) {
       x.save(); x.translate(i * tw + tw / 2, 348); x.rotate(-HP);
@@ -694,7 +694,7 @@ function drawStreetPrint(x) {
     txt(x, 'TIDEWATER PLAZA', w / 2, 344, 14, FT, I.mustard, null, 0, w - 30);
     paperBG(x, 0, 0, 'rgba(0,0,0,0)', 1); vignette(x, w, h, 0.2);
   });
-  region(x, 'pst4', (x, w, h) => { // SURF SCHOOL
+  region(x, 'pst4', (x, w, h) => { // 冲浪学校
     paperBG(x, w, h, I.teal, 41, 0.07);
     x.fillStyle = '#48aaa1'; for (let i = -6; i < 14; i++) { x.beginPath(); x.moveTo(i * 40, h); x.lineTo(i * 40 + 18, h); x.lineTo(i * 40 + 218, 0); x.lineTo(i * 40 + 200, 0); x.fill(); }
     x.save(); x.translate(150, 214); x.rotate(-0.62);
@@ -709,7 +709,7 @@ function drawStreetPrint(x) {
     txt(x, 'LESSONS DAILY · 7AM · PIER 1', w / 2, 358, 11, FT, I.mint, null, 0, w - 24);
     vignette(x, w, h, 0.18);
   });
-  region(x, 'pst5', (x, w, h) => { // SEA SALT FRIES 2 FOR 1
+  region(x, 'pst5', (x, w, h) => { // 海盐薯条 买一送一
     paperBG(x, w, h, '#e8c25c', 51, 0.07);
     x.save(); x.translate(128, 210); x.fillStyle = '#efd07e'; for (let i = 0; i < 18; i++) { x.rotate(TAU / 18); x.beginPath(); x.moveTo(0, 0); x.lineTo(300, -26); x.lineTo(300, 26); x.fill(); } x.restore();
     const fries = [[-40, -60, -0.25], [-22, -76, -0.12], [-4, -84, 0.02], [14, -78, 0.12], [30, -66, 0.22], [-30, -50, -0.4], [40, -52, 0.35], [6, -70, -0.05]];
@@ -726,7 +726,7 @@ function drawStreetPrint(x) {
     x.fillStyle = I.navy; x.fillRect(0, h - 38, w, 38);
     txt(x, 'TIDE SNACKS · KIOSK', w / 2, h - 19, 14, FT, I.mustard, null, 0, w - 24);
   });
-  region(x, 'pst6', (x, w, h) => { // SKATE JAM
+  region(x, 'pst6', (x, w, h) => { // 滑板聚会
     paperBG(x, w, h, '#b3a8e3', 61, 0.06);
     for (let r = 0; r < 2; r++) for (let c = 0; c < 16; c++) { x.fillStyle = (r + c) % 2 ? I.navy : I.cream; x.fillRect(c * 16, h - 64 + r * 16, 16, 16); }
     x.save(); x.translate(128, 196); x.rotate(-0.3);
@@ -755,7 +755,7 @@ function drawStreetPrint(x) {
     txt(x, 'ALL DAY · ALL SPLAT', w / 2, 340, 11, FT, I.cream, null, 0, w - 24);
     vignette(x, w, h);
   });
-  region(x, 'pst8', (x, w, h) => { // KRAKEN LINES cruises
+  region(x, 'pst8', (x, w, h) => { // KRAKEN LINES 邮轮
     const g = x.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#2f3a57'); g.addColorStop(1, '#3d5a7a'); x.fillStyle = g; x.fillRect(0, 0, w, h);
     const rnd = mulberry32(81); x.fillStyle = 'rgba(244,236,216,0.7)'; for (let i = 0; i < 40; i++) x.fillRect(rnd() * w, rnd() * 150, 2, 2);
     x.fillStyle = I.cream; x.beginPath(); x.arc(196, 70, 22, 0, TAU); x.fill();
@@ -770,7 +770,7 @@ function drawStreetPrint(x) {
     txt(x, 'DAILY FERRIES · PIER 1', w / 2, 336, 13, FT, I.cream, null, 0, w - 24);
     txt(x, 'kids ride free', w / 2, 358, 11, (p) => FT(p, 600), '#bcd6e8', null, 0, w - 24);
   });
-  region(x, 'pst9', (x, w, h) => { // municipal NO SWIMMING notice
+  region(x, 'pst9', (x, w, h) => { // 市政 NO SWIMMING 告示
     paperBG(x, w, h, '#fbfaf6', 91, 0.04, false);
     x.strokeStyle = I.red; x.lineWidth = 8; x.strokeRect(8, 8, w - 16, h - 16);
     x.fillStyle = I.red; x.fillRect(8, 8, w - 16, 58); txt(x, 'NOTICE', w / 2, 38, 34, FD, '#fff', null, 0, w - 40);
@@ -785,7 +785,7 @@ function drawStreetPrint(x) {
     lines(x, 30, 276, w - 60, 5, 12, '#b9bcc4', 92);
     txt(x, 'HARBOR AUTHORITY · BYLAW 14', w / 2, 352, 10, FT, I.grey, null, 0, w - 36);
   });
-  region(x, 'pst10', (x, w, h) => { // HARBOR MARKET SUNDAYS (kraft)
+  region(x, 'pst10', (x, w, h) => { // HARBOR MARKET 周日集市（牛皮纸）
     paperBG(x, w, h, I.kraft, 101, 0.1);
     txt(x, 'HARBOR', w / 2, 46, 44, FD, I.navy, null, 0, w - 24);
     txt(x, 'MARKET', w / 2, 96, 48, FD, I.coraldk, null, 0, w - 24);
@@ -798,7 +798,7 @@ function drawStreetPrint(x) {
     txt(x, '8AM – 2PM · PIER 2', w / 2, 324, 12, FT, '#6a5236', null, 0, w - 24);
     vignette(x, w, h, 0.22);
   });
-  region(x, 'pst11', (x, w, h) => { // BARNACLE BREW cold brew
+  region(x, 'pst11', (x, w, h) => { // BARNACLE BREW 冷萃咖啡
     paperBG(x, w, h, I.tealdk, 111, 0.08);
     wavesBand(x, 300, w, 8, 70, '#358c85', 0.5);
     x.save(); x.translate(128, 196);
@@ -814,7 +814,7 @@ function drawStreetPrint(x) {
     txt(x, 'BARNACLE BREW', w / 2, 330, 18, FD, I.mustard, null, 0, w - 24);
     txt(x, 'SLOW STEEPED · SEA SALT CARAMEL', w / 2, 356, 10, FT, '#cdebe6', null, 0, w - 24);
   });
-  region(x, 'pw0', (x, w, h) => { // wide: INK THE TOWN (season 3)
+  region(x, 'pw0', (x, w, h) => { // 宽幅：INK THE TOWN（第 3 季）
     paperBG(x, w, h, '#f3ead6', 121, 0.05);
     x.fillStyle = I.mustard; splatShape(x, 108, 124, 92, 5, 3);
     x.fillStyle = I.lav; splatShape(x, 420, 70, 50, 9, 1);
@@ -825,7 +825,7 @@ function drawStreetPrint(x) {
     x.fillStyle = I.teal; x.fillRect(0, h - 26, w, 26); txt(x, 'KELPLINE TERMINAL NOW OPEN', w / 2, h - 13, 12, FT, I.cream, null, 0, w - 40);
     vignette(x, w, h, 0.14);
   });
-  region(x, 'ferry', (x, w, h) => { // ferry timetable
+  region(x, 'ferry', (x, w, h) => { // 渡轮时刻表
     paperBG(x, w, h, '#fbfaf6', 131, 0.04, false);
     x.fillStyle = I.navy; x.fillRect(0, 0, w, 50);
     txt(x, 'FERRY TIMES', 20, 26, 28, FD, I.cream, null, 0, 240, 'left');
@@ -839,7 +839,7 @@ function drawStreetPrint(x) {
     });
     txt(x, 'tickets on board · harbor authority', w / 2, h - 12, 10, (p) => FT(p, 600), I.grey, null, 0, w - 30);
   });
-  region(x, 'torn', (x, w, h) => { // torn poster remnants (alpha)
+  region(x, 'torn', (x, w, h) => { // 撕毁的海报残片（alpha）
     x.clearRect(0, 0, w, h);
     const scraps = [[4, 6, 70, 80, I.coral, 'TUR'], [60, 30, 64, 70, I.teal, 'FEST'], [8, 96, 56, 90, I.cream, 'LOS'], [58, 110, 66, 76, I.mustard, '88']];
     scraps.forEach(([sx, sy, sw, sh, c, t], i) => {
@@ -849,7 +849,7 @@ function drawStreetPrint(x) {
       x.restore();
     });
   });
-  // ---------------------------------------------------------------- shop / cart headers, menus
+  // ---------------------------------------------------------------- 店铺 / 餐车招牌、菜单
   const header = (name, bg, fg, title, sub, icon) => region(x, name, (x, w, h) => {
     x.fillStyle = bg; x.fillRect(0, 0, w, h);
     x.fillStyle = 'rgba(255,255,255,0.12)'; x.fillRect(0, 0, w, h * 0.45);
@@ -863,7 +863,7 @@ function drawStreetPrint(x) {
   header('stall0', I.teal, I.cream, 'FRESH CATCH', 'CAUGHT THIS MORNING', (x, cx, cy) => { x.fillStyle = I.cream; x.beginPath(); x.ellipse(cx - 6, cy, 34, 16, 0, 0, TAU); x.fill(); x.beginPath(); x.moveTo(cx + 24, cy); x.lineTo(cx + 44, cy - 16); x.lineTo(cx + 44, cy + 16); x.fill(); x.fillStyle = I.teal; x.beginPath(); x.arc(cx - 24, cy - 3, 4, 0, TAU); x.fill(); });
   header('stall1', '#8cc49a', I.navy, 'HARBOR GREENS', 'FRUIT · VEG · HERBS', (x, cx, cy) => { x.fillStyle = I.mustard; x.beginPath(); x.ellipse(cx - 12, cy + 4, 20, 16, 0.4, 0, TAU); x.fill(); x.fillStyle = I.coral; x.beginPath(); x.arc(cx + 16, cy + 8, 16, 0, TAU); x.fill(); x.fillStyle = '#4f9a57'; x.beginPath(); x.ellipse(cx + 18, cy - 12, 8, 4, -0.6, 0, TAU); x.fill(); });
   header('stall2', I.lav, I.cream, 'SPLAT MERCH', 'TEES · CAPS · STICKERS', (x, cx, cy) => { x.fillStyle = I.cream; x.beginPath(); x.moveTo(cx - 30, cy - 26); x.lineTo(cx - 12, cy - 30); x.quadraticCurveTo(cx, cy - 22, cx + 12, cy - 30); x.lineTo(cx + 30, cy - 26); x.lineTo(cx + 38, cy - 10); x.lineTo(cx + 24, cy - 6); x.lineTo(cx + 24, cy + 30); x.lineTo(cx - 24, cy + 30); x.lineTo(cx - 24, cy - 6); x.lineTo(cx - 38, cy - 10); x.closePath(); x.fill(); x.fillStyle = I.coral; splatShape(x, cx, cy + 6, 10, 4, 0); });
-  region(x, 'chalk', (x, w, h) => { // chalk menu board
+  region(x, 'chalk', (x, w, h) => { // 粉笔菜单板
     x.fillStyle = '#34403d'; x.fillRect(0, 0, w, h);
     const rnd = mulberry32(151); for (let i = 0; i < 90; i++) { x.fillStyle = `rgba(255,255,255,${0.02 + rnd() * 0.05})`; x.beginPath(); x.ellipse(rnd() * w, rnd() * h, 6 + rnd() * 30, 2 + rnd() * 6, rnd() * PI, 0, TAU); x.fill(); }
     const chalkTxt = (s, cx, cy, px, col, al = 'center', font = FD) => { txt(x, s, cx, cy, px, font, col, null, 0, w - 30, al); };
@@ -883,7 +883,7 @@ function drawStreetPrint(x) {
     items.forEach(([a, b], i) => { txt(x, a, 16, 26 + i * 36, 18, FT, '#f3efe4', null, 0, 120, 'left'); txt(x, b, w - 16, 26 + i * 36, 18, FT, '#f5d98a', null, 0, 110, 'right'); });
     x.strokeStyle = 'rgba(243,239,228,0.6)'; x.lineWidth = 3; x.strokeRect(5, 5, w - 10, h - 10);
   });
-  region(x, 'menu', (x, w, h) => { // ice-cream menu board
+  region(x, 'menu', (x, w, h) => { // 冰淇淋菜单板
     paperBG(x, w, h, '#fbf3e4', 161, 0.04, false);
     x.fillStyle = I.pink; x.fillRect(0, 0, w, 38); txt(x, 'MENU', w / 2, 20, 26, FD, '#fff', null, 0, w - 20);
     const pops = [[I.pink, 'BERRY'], [I.mint, 'MINT'], [I.mustard, 'MANGO'], [I.lav, 'UBE']];
@@ -907,7 +907,7 @@ function drawStreetPrint(x) {
   diamond('dia0', I.red, '#fff', 'FLAMMABLE', '2', (x, cx, cy) => { x.fillStyle = '#fff'; x.beginPath(); x.moveTo(cx, cy - 18); x.quadraticCurveTo(cx + 16, cy, cx + 8, cy + 12); x.quadraticCurveTo(cx, cy + 16, cx - 8, cy + 12); x.quadraticCurveTo(cx - 14, cy, cx, cy - 18); x.fill(); });
   diamond('dia1', '#4e9a64', '#fff', 'COMPRESSED', '2', (x, cx, cy) => { x.fillStyle = '#fff'; x.beginPath(); x.roundRect(cx - 7, cy - 16, 14, 32, 6); x.fill(); x.fillRect(cx - 3, cy - 21, 6, 6); });
   diamond('dia2', I.mustard, I.ink, 'OXIDIZER', '5.1', (x, cx, cy) => { x.strokeStyle = I.ink; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy + 6, 8, 0, TAU); x.stroke(); x.fillStyle = I.ink; x.beginPath(); x.moveTo(cx, cy - 18); x.quadraticCurveTo(cx + 10, cy - 4, cx, cy + 2); x.quadraticCurveTo(cx - 10, cy - 4, cx, cy - 18); x.fill(); });
-  // newspapers + scooter QR
+  // 报纸 + 滑板车二维码
   const paperFront = (name, mast, head, col, seed) => region(x, name, (x, w, h) => {
     paperBG(x, w, h, '#f1efe8', seed, 0.04, false);
     txt(x, mast, w / 2, 14, 15, FD, I.ink, null, 0, w - 8);
@@ -927,7 +927,7 @@ function drawStreetPrint(x) {
     for (const [qx, qy] of [[28, 38], [76, 38], [28, 86]]) { x.fillStyle = I.ink; x.fillRect(qx, qy, 24, 24); x.fillStyle = '#fff'; x.fillRect(qx + 4, qy + 4, 16, 16); x.fillStyle = I.ink; x.fillRect(qx + 8, qy + 8, 8, 8); }
     txt(x, 'KELPWHEEL', w / 2, h - 12, 11, FT, I.tealdk, null, 0, w - 10);
   });
-  // ---------------------------------------------------------------- floor castings, gauge, scuffs
+  // ---------------------------------------------------------------- 地面投影、仪表、擦痕
   region(x, 'manhole', (x, w, h) => {
     x.clearRect(0, 0, w, h);
     const c = w / 2;
@@ -940,7 +940,7 @@ function drawStreetPrint(x) {
     x.fillStyle = '#b4b4b4'; x.beginPath(); x.arc(c, c, 40, 0, TAU); x.fill();
     miniSquid(x, c, c + 2, 30, '#e2e2e2', '#8a8a8a', '#e2e2e2');
     x.font = FT(15); x.fillStyle = '#e8e8e8'; x.textAlign = 'center'; x.textBaseline = 'middle';
-    const s = 'INKWAVE HARBOR · SEWER · INKWAVE HARBOR · SEWER · ';
+    const s = 'TIDEMARK HARBOR · SEWER · TIDEMARK HARBOR · SEWER · ';
     for (let i = 0; i < s.length; i++) { const a = (i / s.length) * TAU - HP; x.save(); x.translate(c + Math.cos(a) * 95, c + Math.sin(a) * 95); x.rotate(a + HP); x.fillText(s[i], 0, 0); x.restore(); }
   });
   region(x, 'gully', (x, w, h) => { x.clearRect(0, 0, w, h); x.fillStyle = '#fff'; x.fillRect(0, 0, w, 10); x.fillRect(0, h - 10, w, 10); x.fillRect(0, 0, 10, h); x.fillRect(w - 10, 0, 10, h); for (let i = 1; i < 8; i++) x.fillRect(i * 16 - 3, 0, 6, h); x.fillRect(0, h / 2 - 4, w, 8); });
@@ -950,11 +950,11 @@ function drawStreetPrint(x) {
     for (let i = 1; i <= 4; i++) { txt(x, (i * 0.5).toFixed(1), 46, 8 + i * 60, 13, FT, I.ink, null, 0, 30); }
     x.strokeStyle = I.ink; x.lineWidth = 3; x.strokeRect(1, 1, w - 2, h - 2);
   });
-  region(x, 'scuff', (x, w, h) => { // dark rubber scuffs (alpha) for skate surfaces
+  region(x, 'scuff', (x, w, h) => { // 用于滑板面的深色橡胶擦痕（alpha）
     x.clearRect(0, 0, w, h); const rnd = mulberry32(201);
     for (let i = 0; i < 14; i++) { x.strokeStyle = `rgba(40,40,46,${0.5 + rnd() * 0.4})`; x.lineWidth = 2 + rnd() * 5; x.lineCap = 'round'; x.beginPath(); const y = rnd() * h, x0 = rnd() * 30; x.moveTo(x0, y); x.quadraticCurveTo(w / 2, y + (rnd() - 0.5) * 30, x0 + 60 + rnd() * 60, y + (rnd() - 0.5) * 20); x.stroke(); }
   });
-  // ---------------------------------------------------------------- stickers (alpha)
+  // ---------------------------------------------------------------- 贴纸（alpha）
   const stk = (i, fn) => region(x, 'stk' + i, (x, w, h) => { x.clearRect(0, 0, w, h); x.save(); x.translate(w / 2, h / 2); fn(x); x.restore(); });
   const disc = (x, r, c) => { x.fillStyle = c; x.beginPath(); x.arc(0, 0, r, 0, TAU); x.fill(); };
   stk(0, (x) => { disc(x, 29, '#fff'); disc(x, 25, I.teal); miniSquid(x, 0, 2, 18, I.cream); });
@@ -973,7 +973,7 @@ function drawStreetPrint(x) {
   stk(13, (x) => { x.fillStyle = '#fff'; x.beginPath(); x.moveTo(-28, 16); x.lineTo(-28, -12); x.lineTo(-14, 2); x.lineTo(0, -20); x.lineTo(14, 2); x.lineTo(28, -12); x.lineTo(28, 16); x.fill(); x.fillStyle = I.mustard; x.beginPath(); x.moveTo(-24, 12); x.lineTo(-24, -4); x.lineTo(-13, 7); x.lineTo(0, -13); x.lineTo(13, 7); x.lineTo(24, -4); x.lineTo(24, 12); x.fill(); });
   stk(14, (x) => { disc(x, 29, I.ink); txt(x, 'LTR', 0, 1, 20, FD, I.pink, null, 0, 48); });
   stk(15, (x) => { x.fillStyle = '#fff'; x.beginPath(); x.moveTo(-26, -10); x.lineTo(6, -10); x.lineTo(6, -24); x.lineTo(30, 0); x.lineTo(6, 24); x.lineTo(6, 10); x.lineTo(-26, 10); x.fill(); x.fillStyle = I.coraldk; x.beginPath(); x.moveTo(-22, -6); x.lineTo(10, -6); x.lineTo(10, -16); x.lineTo(24, 0); x.lineTo(10, 16); x.lineTo(10, 6); x.lineTo(-22, 6); x.fill(); });
-  // ---------------------------------------------------------------- street signs (128²)
+  // ---------------------------------------------------------------- 路牌（128²）
   region(x, 'sg0', (x, w, h) => { const sl = roundSign(x, w, h, I.red, '#fff', true); x.fillStyle = I.navy; x.beginPath(); x.ellipse(w / 2 - 6, h / 2 + 2, 26, 12, -0.25, 0, TAU); x.fill(); x.beginPath(); x.arc(w / 2 + 22, h / 2 - 10, 9, 0, TAU); x.fill(); x.strokeStyle = I.sky; x.lineWidth = 4; x.beginPath(); for (let t = -32; t <= 32; t += 4) x.lineTo(w / 2 + t, h / 2 + 26 + Math.sin(t * 0.3) * 3); x.stroke(); sl(); });
   region(x, 'sg1', (x, w, h) => { triSign(x, w, h, '#f1c95c', I.ink); x.fillStyle = I.ink; x.beginPath(); x.arc(58, 60, 7, 0, TAU); x.fill(); x.lineWidth = 6; x.lineCap = 'round'; x.strokeStyle = I.ink; x.beginPath(); x.moveTo(60, 68); x.lineTo(72, 84); x.lineTo(86, 80); x.moveTo(72, 84); x.lineTo(62, 96); x.moveTo(60, 72); x.lineTo(46, 76); x.stroke(); x.fillStyle = I.teal; x.beginPath(); x.ellipse(64, 102, 22, 5, 0, 0, TAU); x.fill(); });
   region(x, 'sg2', (x, w, h) => { triSign(x, w, h, '#f1c95c', I.ink); x.fillStyle = I.ink; x.beginPath(); x.moveTo(70, 42); x.lineTo(52, 78); x.lineTo(64, 78); x.lineTo(56, 104); x.lineTo(78, 68); x.lineTo(66, 68); x.lineTo(76, 42); x.closePath(); x.fill(); });
@@ -982,7 +982,7 @@ function drawStreetPrint(x) {
   region(x, 'sg5', (x, w, h) => { roundSign(x, w, h, I.red, I.red, false); x.fillStyle = '#fff'; x.fillRect(22, h / 2 - 12, w - 44, 24); });
   region(x, 'sg6', (x, w, h) => { x.clearRect(0, 0, w, h); x.save(); x.translate(w / 2, h / 2); x.rotate(PI / 4); x.fillStyle = I.ink; x.fillRect(-44, -44, 88, 88); x.fillStyle = '#f1c95c'; x.fillRect(-39, -39, 78, 78); x.restore(); x.fillStyle = I.teal; splatShape(x, w / 2, h / 2 - 8, 16, 21, 2); txt(x, 'WET INK', w / 2, h / 2 + 30, 12, FT, I.ink, null, 0, 70); });
   region(x, 'sg7', (x, w, h) => { triSign(x, w, h, '#fff', I.red); x.fillStyle = I.ink; x.beginPath(); x.moveTo(64, 38); x.lineTo(56, 50); x.lineTo(72, 50); x.fill(); x.beginPath(); x.moveTo(64, 100); x.lineTo(56, 88); x.lineTo(72, 88); x.fill(); txt(x, '2.0 m', 64, 70, 20, FT, I.ink, null, 0, 70); });
-  // fingerpost blades (alpha pointed ends)
+  // 指路牌板（alpha 箭头端）
   const blade = (i, text, right, bg, fg) => region(x, 'bl' + i, (x, w, h) => {
     x.clearRect(0, 0, w, h); x.fillStyle = bg; x.beginPath();
     if (right) { x.moveTo(4, 4); x.lineTo(w - 34, 4); x.lineTo(w - 4, h / 2); x.lineTo(w - 34, h - 4); x.lineTo(4, h - 4); }
@@ -992,7 +992,7 @@ function drawStreetPrint(x) {
   });
   blade(0, 'PIER 3', false, I.cream, I.navy); blade(1, 'FERRY', true, I.cream, I.navy); blade(2, 'SKATE PARK', true, I.teal, I.cream); blade(3, 'BEACH', false, I.mustard, I.navy);
   blade(4, 'MARKET', true, I.coral, I.cream); blade(5, 'TERMINAL B', false, I.navy, I.cream); blade(6, 'LIGHTHOUSE', true, I.cream, I.navy); blade(7, 'KELP ISLE', false, I.teal, I.cream);
-  // small labels (128×32)
+  // 小标签（128×32）
   const lbl = (i, text, bg, fg, stripes) => region(x, 'lb' + i, (x, w, h) => {
     x.fillStyle = bg; x.fillRect(0, 0, w, h);
     if (stripes) { x.fillStyle = fg; for (let k = -2; k < 20; k++) { x.beginPath(); x.moveTo(k * 12, h); x.lineTo(k * 12 + 6, h); x.lineTo(k * 12 + 6 + h, 0); x.lineTo(k * 12 + h, 0); x.fill(); } x.fillStyle = bg; x.fillRect(12, 4, w - 24, h - 8); }
@@ -1013,7 +1013,7 @@ function canvasTex(w, h, draw, repeat = false) {
   return t;
 }
 
-// ------------------------------------------------------------------------------------------------ cloth (flags / banners)
+// ------------------------------------------------------------------------------------------------ 布料（旗帜 / 横幅）
 const CLOTH_VERT_PARS = `uniform float uTime;\nattribute float flex;\nattribute vec3 wave;\n`;
 const CLOTH_FN = `
   vec3 ipos = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
@@ -1081,7 +1081,7 @@ function bannerGeo(w, h) {
   return g;
 }
 
-// ------------------------------------------------------------------------------------------------ merge
+// ------------------------------------------------------------------------------------------------ 合并
 const _v = new THREE.Vector3(), _nm = new THREE.Matrix3();
 function mergeParts(parts) {
   let nv = 0, ni = 0;
@@ -1131,7 +1131,7 @@ function mergeParts(parts) {
 }
 const triCountOf = (g) => (g.index ? g.index.count : g.attributes.position.count) / 3;
 
-// ------------------------------------------------------------------------------------------------ builder context
+// ------------------------------------------------------------------------------------------------ 构建器上下文
 const _e = new THREE.Euler(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3();
 function compose(x, y, z, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   return new THREE.Matrix4().compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz));
@@ -1179,7 +1179,7 @@ class Builder {
   banner(x, y, z, o = {}) { this.k._banners.push({ m: this._m(x, y, z, o), team: o.team ?? null, color: col(o.color ?? 'lavender').clone(), tint: 0 }); this.tris += 80; }
 }
 
-// ------------------------------------------------------------------------------------------------ neon path helpers
+// ------------------------------------------------------------------------------------------------ 霓虹路径辅助函数
 function circlePts(cx, cy, r, n) { const a = []; for (let i = 0; i < n; i++) { const t = (i / n) * TAU; a.push([cx + Math.cos(t) * r, cy + Math.sin(t) * r]); } return a; }
 function smoothPts(pts, closed, n) {
   const c = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p[0], p[1], 0)), closed, 'centripetal');
@@ -1199,7 +1199,7 @@ function roundPoly(pts, r, k = 3) {
   return out;
 }
 
-// ------------------------------------------------------------------------------------------------ prop definitions
+// ------------------------------------------------------------------------------------------------ 道具定义
 const D = {};
 const P3 = (x, y, z) => [x, y, z];
 
@@ -1335,7 +1335,7 @@ D.trashbin = {
 };
 
 function bushCluster(B, n, R, y, spread, det, seedBase, c = 'leaf') {
-  // dome of smooth puffs: one core, a ring, and a crown puff
+  // 平滑蓬松球组成的穹顶：一个核心、一圈环、一个冠顶球
   const put = (px, py, pz, r, k, lift = 0) => B.add('foliage', G.puff(det, (seedBase + k) % 6), mixc(c, 'leaflight', lift * 0.45 + B.r(0, 0.08)), px, py, pz, { s: r, sy: r * 0.9, ry: B.r(0, TAU) });
   put(0, y + R * 0.55, 0, R * 0.66, 0, 0.3);
   const ring = Math.max(2, n - 2);
@@ -1423,7 +1423,7 @@ D.tree = {
       const top = pts[N];
       B.sph('wood', 'wooddark', 0.16, top[0], top[1] + 0.02, 0, { ws: 9, hs: 6 });
       for (let i = 0; i < 3; i++) { const a = (i / 3) * TAU + 0.5; B.sph('wood', 'wooddark', 0.1, top[0] + Math.cos(a) * 0.14, top[1] - 0.12, Math.sin(a) * 0.14, { ws: 8, hs: 6 }); }
-      // fronds
+      // 棕榈叶
       const g = new GB(), nf = 9, segs = 12;
       for (let f = 0; f < nf; f++) {
         const az = (f / nf) * TAU + B.r(-0.2, 0.2), len = B.r(1.7, 2.1), lift = f % 2 ? 0.55 : 0.35;
@@ -1588,7 +1588,7 @@ D.pipes = {
       for (const yy of [yTop - 0.03, yBot + 0.03]) B.box('metal', 'darksteel', 0.05, 0.05, z - 0.1 + 0.03, x, yy, (z - 0.1) / 2, { r: 0.012 });
       for (let i = 0; i < n; i++) B.cyl('metal', 'galv', radii[i] + 0.012, 0.045, x, H - i * sp, z, { rz: HP, seg: 10 });
     }
-    // valve wheel on the top pipe
+    // 顶部管道上的阀门手轮
     const vx = Math.min(bx1 - 0.5, bx0 + 0.7), vy = H;
     B.cyl('gloss', 'coral', radii[0] * 1.5, 0.18, vx, vy, z, { rz: HP, seg: 12, bevel: 0.02 });
     B.cyl('metal', 'galv', 0.018, 0.16, vx, vy + 0.12, z, { seg: 8 });
@@ -1709,7 +1709,7 @@ D.awning = {
     const g = new GB();
     for (let j = 0; j < ns; j++) {
       const x0 = -W / 2 + j * sw, x1 = x0 + sw, k = j % 2 ? 1.0 : 1.0;
-      const cc = j % 2 ? 1 : 0; // colour index packed via separate parts below
+      const cc = j % 2 ? 1 : 0; // 颜色索引通过下面的独立部件打包
       for (const side of [1, -1]) {
         const ids = [];
         for (let i = 0; i <= npf; i++) {
@@ -1719,7 +1719,7 @@ D.awning = {
           ids.push([g.v(x0, prof[i][1] + ny * off, prof[i][0] + nz * off, 0, ny, nz, cc, 0, k), g.v(x1, prof[i][1] + ny * off, prof[i][0] + nz * off, 0, ny, nz, cc, 0, k)]);
         }
         for (let i = 0; i < npf; i++) g.quad(ids[i][0], ids[i][1], ids[i + 1][1], ids[i + 1][0]);
-        // valance with scallop
+        // 带扇贝边的帷幔
         const zf = Dd + (side > 0 ? 0.002 : -0.004), yv = -drop, vh = 0.15, xm = (x0 + x1) / 2;
         const n0 = g.v(x0, yv, zf, 0, 0, side, cc), n1 = g.v(x1, yv, zf, 0, 0, side, cc), n2 = g.v(x1, yv - vh, zf, 0, 0, side, cc), n3 = g.v(x0, yv - vh, zf, 0, 0, side, cc);
         g.quad(n0, n1, n2, n3);
@@ -1728,7 +1728,7 @@ D.awning = {
         for (let q = 0; q < 6; q++) g.tri(cen, arc[q], arc[q + 1]);
       }
     }
-    // split stripes into two colour parts: rebuild colours from the packed uv.x flag
+    // 将条纹拆成两个颜色部件：根据打包在 uv.x 中的标记重建颜色
     const geo = g.geo(), U = geo.attributes.uv, C = geo.attributes.color, ca = col(c), cb = col('offwhite');
     for (let i = 0; i < U.count; i++) { const cc = U.getX(i) > 0.5 ? cb : ca; C.setXYZ(i, cc.r, cc.g, cc.b); U.setXY(i, 0, 0); }
     B.add('paint', geo, 'white', 0, 0, 0, {});
@@ -2115,10 +2115,10 @@ D.lifering = {
   },
 };
 
-// ================================================================================================ street-level kit
-// Posters, signage, bikes & scooters, skate gear, market stalls, food carts, picnic furniture, string lights, cables,
-// utility cabinets, hydrants, news boxes, gas cages, dishes, rope / traps / nets, hose reels, pallet jacks, sandbags,
-// A-frame boards, ferry boards, potted plants. All merged into the existing material buckets (no new draw calls).
+// ================================================================================================ 街道级套件
+// 海报、招牌、自行车与滑板车、滑板装备、市集摊位、餐车、野餐家具、串灯、线缆、
+// 配电箱、消防栓、报箱、气瓶笼、碟形天线、绳索 / 陷阱 / 渔网、水管卷盘、托盘搬运车、沙袋、
+// A 字广告板、渡轮看板、盆栽。全部合并进现有材质桶（不新增绘制调用）。
 const rod = (B, mat, c, a, b, r, radial = 6) => B.tube(mat, c, [a, b], r, { radial });
 function arcPts(cx, cy, cz, R, a0, a1, n, plane = 'xy') {
   const out = [];
@@ -2130,7 +2130,7 @@ function arcPts(cx, cy, cz, R, a0, a1, n, plane = 'xy') {
 }
 const pick = (B, arr) => arr[Math.floor(B.r(0, arr.length - 0.0001))];
 
-// ---- striped fabric: parasol (cone + scalloped valance) and pitched stall canopy, vertex-coloured stripes, two-sided
+// ---- 条纹布料：遮阳伞（锥体 + 扇贝边帷幔）和人字摊位顶棚，顶点色条纹，双面
 function parasolGeo(R, h, n, cA, cB) {
   const g = new GB(), rows = [[0, h], [R * 0.5, h * 0.64], [R, 0]], sub = 3;
   const ca = col(cA), cb = col(cB), pk = [];
@@ -2144,7 +2144,7 @@ function parasolGeo(R, h, n, cA, cB) {
         const row = [];
         for (let k = 0; k <= sub; k++) {
           const a = ((i + k / sub) / n) * TAU, rr = rows[r][0], yy = rows[r][1];
-          // gentle sag between ribs
+          // 骨架之间轻微下垂
           const sag = Math.sin((k / sub) * PI) * 0.04 * (r / 2);
           const ny = R / Math.hypot(R, h), nr = h / Math.hypot(R, h);
           row.push(put(Math.cos(a) * rr, yy - sag + off, Math.sin(a) * rr, Math.cos(a) * nr, ny, Math.sin(a) * nr, c, side));
@@ -2152,7 +2152,7 @@ function parasolGeo(R, h, n, cA, cB) {
         ids.push(row);
       }
       for (let r = 0; r < rows.length - 1; r++) for (let k = 0; k < sub; k++) g.quad(ids[r][k], ids[r][k + 1], ids[r + 1][k + 1], ids[r + 1][k]);
-      // scalloped valance
+      // 扇贝边帷幔
       const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU, am = (a0 + a1) / 2, vh = 0.11;
       const q = [];
       for (const a of [a0, a1]) for (const y of [0, -vh]) q.push(put(Math.cos(a) * R * 1.001, y + off, Math.sin(a) * R * 1.001, Math.cos(a), 0, Math.sin(a), c, side));
@@ -2173,7 +2173,7 @@ function parasol(B, x, z, y0, H, R, cA = 'coral', cB = 'offwhite', n = 8) {
   for (let i = 0; i < n; i++) { const a = (i / n) * TAU; B.tube('metal', 'galv', [P3(x, y0 + H - 0.62, z), P3(x + Math.cos(a) * R * 0.5, y0 + H - 0.14, z + Math.sin(a) * R * 0.5)], 0.007, { radial: 3 }); }
   B.cyl('metal', 'darksteel', 0.035, 0.08, x, y0 + H - 0.62, z, { seg: 8 });
 }
-// pitched canopy over a W×D footprint (ridge along X), stripes along X, scalloped valance front + back
+// 覆盖 W×D 底面的人字顶棚（屋脊沿 X），条纹沿 X，前后带扇贝边帷幔
 function canopyGeo(W, D, rise, cA, cB) {
   const g = new GB(), ns = Math.max(4, Math.round(W / 0.26)), sw = W / ns, ca = col(cA), cb = col(cB), pk = [];
   const put = (x, y, z, nx, ny, nz, c) => { const i = g.v(x, y, z, nx, ny, nz); pk.push(c); return i; };
@@ -2186,7 +2186,7 @@ function canopyGeo(W, D, rise, cA, cB) {
         const a = put(x0, rise + off, 0, 0, ny, nz, c), b = put(x1, rise + off, 0, 0, ny, nz, c);
         const d = put(x1, off, zs * D / 2, 0, ny, nz, c), e = put(x0, off, zs * D / 2, 0, ny, nz, c);
         g.quad(a, b, d, e);
-        // valance flap with scallop
+        // 带扇贝边的帷幔垂片
         const vh = 0.13, zf = zs * (D / 2 + 0.002 * side);
         const q0 = put(x0, off, zf, 0, 0, zs * side, c), q1 = put(x1, off, zf, 0, 0, zs * side, c);
         const q2 = put(x1, -vh + off, zf, 0, 0, zs * side, c), q3 = put(x0, -vh + off, zf, 0, 0, zs * side, c);
@@ -2202,7 +2202,7 @@ function canopyGeo(W, D, rise, cA, cB) {
   return geo;
 }
 
-// ---- a flat print on a wall (z = 0): backing sheet, the print, tape or staples
+// ---- 墙上的平面印刷品（z = 0）：背板、图案、胶带或订书钉
 function paperSheet(B, name, w, h, x, y, z, rz = 0, tape = 'corners') {
   B.push(x, y, z, 0, 0, rz);
   B.box('paint', 'offwhite', w + 0.016, h + 0.016, 0.004, 0, 0, 0.002, { r: 0.0015 });
@@ -2274,7 +2274,7 @@ D.streetsign = {
   },
 };
 
-// fingerpost blade: arrow-shaped board + print; back shows a partner print pointing the same way (or plain paint)
+// 指路牌板：箭头形板 + 图案；背面显示指向相同的配套图案（或纯色漆）
 const BLADE = [
   { right: false, bg: '#f4ecd8', back: 1 }, { right: true, bg: '#f4ecd8', back: 0 }, { right: true, bg: '#3f9f97', back: 7 }, { right: false, bg: '#e2b64c', back: -1 },
   { right: true, bg: '#df7c66', back: -1 }, { right: false, bg: '#2f3a57', back: -1 }, { right: true, bg: '#f4ecd8', back: 0 }, { right: false, bg: '#3f9f97', back: 2 },
@@ -2306,7 +2306,7 @@ D.fingerpost = {
   },
 };
 
-// ---- bikes & scooters
+// ---- 自行车与滑板车
 function wheel(B, x, y, z, R, c, spokes = 14) {
   B.tor('rubber', 'rubber', R - 0.018, 0.022, x, y, z, { rs: 6, ts: 22 });
   B.tor('metal', c ?? 'galv', R - 0.042, 0.009, x, y, z, { rs: 4, ts: 22 });
@@ -2324,21 +2324,21 @@ function bike(B, frame, basket = false) {
   fr(bb, st, 0.02); fr(st, ht, 0.017); fr(bb, hb, 0.022); fr(hb, ht, 0.024);
   for (const s of [-1, 1]) { fr(P3(bb[0], bb[1], s * 0.03), P3(rw[0], rw[1], s * 0.05), 0.011); fr(P3(st[0] + 0.03, st[1] - 0.08, s * 0.02), P3(rw[0], rw[1], s * 0.05), 0.01); }
   for (const s of [-1, 1]) fr(P3(hb[0], hb[1], s * 0.03), P3(fw[0], fw[1], s * 0.05), 0.012);
-  // seat post, saddle, stem, bars
+  // 座管、车座、把立、车把
   rod(B, 'metal', 'galv', st, P3(st[0] - 0.04, st[1] + 0.12, 0), 0.012);
   B.box('gloss', 'charcoal', 0.26, 0.055, 0.15, st[0] - 0.06, st[1] + 0.15, 0, { round: true, r: 0.025 });
   rod(B, 'metal', 'galv', ht, P3(ht[0] - 0.03, ht[1] + 0.12, 0), 0.013);
   const hy = ht[1] + 0.12;
   B.tube('metal', 'galv', [P3(ht[0] - 0.03, hy, -0.27), P3(ht[0] + 0.02, hy, -0.12), P3(ht[0] + 0.02, hy, 0.12), P3(ht[0] - 0.03, hy, 0.27)], 0.011, { radial: 6 });
   for (const s of [-1, 1]) { B.cyl('rubber', 'rubber', 0.017, 0.11, ht[0] - 0.035, hy, s * 0.24, { rx: HP, seg: 8 }); B.tube('metal', 'darksteel', [P3(ht[0] + 0.01, hy, s * 0.18), P3(ht[0] + 0.07, hy - 0.02, s * 0.2)], 0.005, { radial: 3 }); }
-  // drivetrain
+  // 传动系统
   B.tor('metal', 'darksteel', 0.1, 0.008, bb[0], bb[1], 0.055, { rs: 3, ts: 18 });
   B.cyl('metal', 'galv', 0.03, 0.02, bb[0], bb[1], 0.055, { rx: HP, seg: 10 });
   B.tor('metal', 'darksteel', 0.04, 0.006, rw[0], rw[1], 0.055, { rs: 3, ts: 12 });
   rod(B, 'metal', 'darksteel', P3(bb[0], bb[1] + 0.1, 0.055), P3(rw[0], rw[1] + 0.04, 0.055), 0.004, 3);
   rod(B, 'metal', 'darksteel', P3(bb[0], bb[1] - 0.1, 0.055), P3(rw[0], rw[1] - 0.04, 0.055), 0.004, 3);
   for (const s of [-1, 1]) { const px = bb[0] + s * 0.13, py = bb[1] - s * 0.05; rod(B, 'metal', 'galv', P3(bb[0], bb[1], s * 0.07), P3(px, py, s * 0.08), 0.009, 5); B.box('rubber', 'rubber', 0.1, 0.025, 0.08, px, py, s * 0.12, { r: 0.008 }); }
-  // mudguards + chain guard + kickstand + lamp
+  // 挡泥板 + 链罩 + 脚撑 + 车灯
   B.tube('gloss', frame, arcPts(rw[0], rw[1], 0, R + 0.03, 0.2, PI - 0.4, 9), 0.02, { radial: 6 });
   B.tube('gloss', frame, arcPts(fw[0], fw[1], 0, R + 0.03, 0.5, PI - 0.1, 9), 0.02, { radial: 6 });
   rod(B, 'metal', 'darksteel', P3(bb[0] - 0.08, bb[1] - 0.01, -0.05), P3(bb[0] - 0.22, 0.01, -0.17), 0.01, 4);
@@ -2432,7 +2432,7 @@ D.scooter = {
   },
 };
 
-// ---- skate
+// ---- 滑板
 function skateboard(B, deck, wheelC) {
   B.box('gloss', deck, 0.56, 0.016, 0.2, 0, 0.11, 0, { round: true, r: 0.007 });
   for (const s of [-1, 1]) B.box('gloss', deck, 0.14, 0.016, 0.2, s * 0.335, 0.125, 0, { round: true, r: 0.007, rz: s * 0.28 });
@@ -2467,7 +2467,7 @@ D.skaterail = {
   },
 };
 
-// ---- market stall + food carts + picnic + deck chairs
+// ---- 市集摊位 + 餐车 + 野餐 + 躺椅
 const STALL = [{ head: 'stall0', a: 'teal', b: 'offwhite', goods: 'fish' }, { head: 'stall1', a: 'mint', b: 'offwhite', goods: 'fruit' }, { head: 'stall2', a: 'lavender', b: 'offwhite', goods: 'merch' }];
 D.stall = {
   desc: 'Harbor market stall (front faces +Z): striped pitched canopy with scalloped valance on four posts, header sign, timber counter with goods (0 fish on ice, 1 fruit & veg crates, 2 tees + caps), chalk price boards, hanging lanterns, crates behind.',
@@ -2484,12 +2484,12 @@ D.stall = {
     B.box('paint', 'offwhite', 1.5, 0.42, 0.05, 0, Hp + 0.62, Dd / 2 + 0.2, { round: true, r: 0.02 });
     B.decal(S.head, 1.44, 0.48, 0, Hp + 0.62, Dd / 2 + 0.229);
     for (const s of [-1, 1]) B.box('metal', 'darksteel', 0.03, 0.5, 0.03, s * 0.6, Hp + 0.3, Dd / 2 + 0.18, { r: 0.006 });
-    // counter
+    // 柜台
     B.box('wood', shade('wood', 0.95), W - 0.1, Hc - 0.05, 0.62, 0, (Hc - 0.05) / 2, 0.24, { round: true, r: 0.03 });
     B.box('wood', 'woodlight', W - 0.02, 0.05, 0.72, 0, Hc - 0.025, 0.24, { r: 0.015 });
     for (let i = 0; i < 6; i++) B.box('wood', shade('wooddark', B.r(0.95, 1.05)), (W - 0.2) / 6 - 0.02, Hc - 0.18, 0.02, -W / 2 + 0.1 + ((i + 0.5) / 6) * (W - 0.2), (Hc - 0.05) / 2, 0.555, { r: 0.006 });
     B.box('paint', S.a, W - 0.06, 0.1, 0.03, 0, Hc - 0.12, 0.565, { r: 0.008 });
-    // goods
+    // 商品
     if (S.goods === 'fish') {
       B.box('paint', 'offwhite', W - 0.3, 0.06, 0.52, 0, Hc + 0.03, 0.24, { round: true, r: 0.02 });
       for (let i = 0; i < 12; i++) { const x = -W / 2 + 0.3 + (i % 6) * ((W - 0.6) / 5), z = 0.1 + Math.floor(i / 6) * 0.26; B.sph('gloss', i % 3 ? mixc('sky', 'galv', 0.5) : 'coral', 0.07, x, Hc + 0.08, z, { ws: 10, hs: 6, sx: 2.3, sy: 0.55, ry: B.r(-0.4, 0.4) }); B.box('gloss', i % 3 ? mixc('sky', 'galv', 0.5) : 'coral', 0.06, 0.04, 0.005, x - 0.17, Hc + 0.08, z, { ry: B.r(-0.3, 0.3) }); }
@@ -2504,7 +2504,7 @@ D.stall = {
       for (let i = 0; i < 5; i++) { const x = -W / 2 + 0.35 + i * ((W - 0.7) / 4); B.box('paint', pick(B, ['coral', 'teal', 'mustard', 'lavender', 'offwhite']), 0.36, 0.05, 0.3, x, Hc + 0.025, 0.24, { round: true, r: 0.02 }); }
       for (let i = 0; i < 3; i++) { const x = -0.6 + i * 0.6; B.sph('gloss', pick(B, ['navy', 'coral', 'teal']), 0.1, x, Hp - 0.25, -0.05, { ws: 10, hs: 6, half: true }); B.box('gloss', 'navy', 0.12, 0.012, 0.08, x, Hp - 0.25, 0.06, { r: 0.004 }); B.tube('paint', 'charcoal', [P3(x, Hp - 0.15, -0.05), P3(x, Hp, -0.05)], 0.003, { radial: 3 }); }
     }
-    // price boards + lanterns + back crates
+    // 价格牌 + 灯笼 + 后部板条箱
     for (const s of [-1, 1]) { B.box('wood', 'wooddark', 0.34, 0.2, 0.02, s * (W / 2 - 0.3), Hc + 0.14, 0.58, { r: 0.006, rx: -0.2 }); B.decal('chalk2', 0.3, 0.16, s * (W / 2 - 0.3), Hc + 0.14, 0.592, { rx: -0.2 }); }
     for (const x of [-W / 2 + 0.3, W / 2 - 0.3]) { B.tube('paint', 'charcoal', [P3(x, Hp, Dd / 2 - 0.05), P3(x, Hp - 0.3, Dd / 2 - 0.05)], 0.004, { radial: 3 }); B.sph('glow', 'cream', 0.07, x, Hp - 0.38, Dd / 2 - 0.05, { ws: 10, hs: 8, glow: 2.4 }); B.cyl('metal', 'darksteel', 0.04, 0.04, x, Hp - 0.3, Dd / 2 - 0.05, { seg: 8 }); }
     woodCrate(B, -W / 2 + 0.4, 0, -0.35, B.r(-0.1, 0.1), 0.5);
@@ -2664,7 +2664,7 @@ D.surfrack = {
   },
 };
 
-// ---- string lights, cables, utilities
+// ---- 串灯、线缆、公用设施
 D.stringlights = {
   desc: 'Festoon string lights: a sagging cable with warm glowing bulbs (blooming) between two points along +X, optional painted poles at the ends.',
   params: { length: 'm (6)', height: 'm anchor (3.4)', sag: 'm (L·0.07)', posts: 'bool (false)', solid: 'bool: posts collide (false)', count: 'bulbs (≈ L/0.45)' }, variants: 1, mount: 'ground',
@@ -2684,7 +2684,7 @@ D.stringlights = {
       B.cyl('rubber', 'charcoal', 0.012, 0.05, x, y - 0.03, 0, { seg: 6 });
       B.sph('glow', k % 5 === 2 ? '#ffd9a8' : '#fff0c9', 0.034, x, y - 0.085, 0, { ws: 8, hs: 6, glow: 2.8, sy: 1.25 });
     }
-    // thin poles: no colliders (like the decor lamp posts) so they never snag movement on parapets / deck edges
+    // 细杆：不带碰撞体（与装饰灯柱一样），因此不会在矮墙 / 甲板边缘卡住移动
     if (o.posts) { if (o.solid) { B.col(-0.12, 0, -0.12, 0.12, Hh, 0.12); B.col(L - 0.12, 0, -0.12, L + 0.12, end, 0.12); } B.blob(0.45, 0.45, 0, 0); B.blob(0.45, 0.45, L, 0); }
   },
 };
@@ -2850,7 +2850,7 @@ D.dish = {
   },
 };
 
-// ---- harbor clutter
+// ---- 港口杂物
 D.ropecoil = {
   desc: 'Coiled mooring rope (stacked turns with a loose tail). variant 1 = two coils, one on a pallet-sized mat.',
   params: { color: 'rope (cream)' }, variants: 2, mount: 'ground',
@@ -3023,7 +3023,7 @@ D.pot = {
   },
 };
 
-// ------------------------------------------------------------------------------------------------ spinner templates
+// ------------------------------------------------------------------------------------------------ 旋转件模板
 function fanTemplate() {
   const parts = [];
   parts.push({ g: G.cyl(0.045, 0.045, 0.05, 12, false), m: compose(0, 0, 0, HP), c: col('charcoal'), ao: null });
@@ -3057,23 +3057,23 @@ function turbineTemplate() {
   return mergeParts(parts);
 }
 
-// ------------------------------------------------------------------------------------------------ the kit
+// ------------------------------------------------------------------------------------------------ 套件本体
 const CASTS = { paint: true, gloss: true, metal: true, wood: true, rubber: true, foliage: true, fence: true, glow: false, blob: false };
 const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _c1 = new THREE.Color(), _white = new THREE.Color(1, 1, 1);
 
-// Spinner templates registered by packs: kind → () => BufferGeometry (instanced with the metal material, spun about
-// local Y by B.spin(kind, …)). Built lazily once per kit, disposed with it.
+// 由各扩展包注册的旋转件模板：kind → () => BufferGeometry（用金属材质实例化，绕
+// 局部 Y 轴由 B.spin(kind, …) 旋转）。每个套件惰性构建一次，随套件一起释放。
 const SPIN_TEMPLATES = new Map();
 
-// ------------------------------------------------------------------------------------------------ stage prop packs
-// Stage-specific prop types live in their own files (one owner each). A pack only uses the builder API it is handed
-// (B.box / cyl / lathe / tube / sph / tor / blob / decal / col / push / pop / r …) plus these helpers — it never
-// imports this file, so there are no import cycles.
+// ------------------------------------------------------------------------------------------------ 地图道具扩展包
+// 地图专属道具类型放在各自文件中（每类只有一个归属）。扩展包只使用传入的构建器 API
+// （B.box / cyl / lathe / tube / sph / tor / blob / decal / col / push / pop / r …）以及这些辅助函数 —— 它从不
+// 导入本文件，因此不会产生循环导入。
 const PACK_HELPERS = {
   THREE, PALETTE, ACCENTS, PI, TAU, HP, P3, col, shade, mixc, mulberry32, chamferBox, roundBox, latheGeo, tubeGeo, extrudeGeo,
   polyNormals, offsetPoly, blobGeo, puffGeo, rcylProf, flangeProf, circlePts, smoothPts, roundPoly, arcPts, woodCrate, drum,
   pallet, rod, wheel, TIRE, LIFERING,
-  // route a part to a merged bucket that never casts shadows (sub-deck piles, small fittings, glass, lettering …)
+  // 将部件路由到不投阴影的合并桶（甲板下堆放物、小配件、玻璃、文字 …）
   noShadow: (m) => m + '~ns',
   spinTemplate: (kind, make) => { SPIN_TEMPLATES.set(kind, make); },
 };
@@ -3175,7 +3175,7 @@ export class PropKit {
     if (this._headless) return this;
     for (const [bucket, parts] of this._buckets) {
       if (!parts.length) continue;
-      const [key, flag] = bucket.split('~');   // 'gloss~ns' = gloss material, no shadow casting
+      const [key, flag] = bucket.split('~');   // 'gloss~ns' = 光泽材质，不投阴影
       const mesh = new THREE.Mesh(mergeParts(parts), this.mat[key]);
       mesh.name = 'props:' + bucket;
       mesh.castShadow = this.castShadow && CASTS[key] && flag !== 'ns';
@@ -3184,7 +3184,7 @@ export class PropKit {
       mesh.matrixAutoUpdate = false;
       this.group.add(mesh); this._meshes.push(mesh);
     }
-    // spinners
+    // 旋转件
     const kinds = {};
     for (const r of this._spin) (kinds[r.kind] ||= []).push(r);
     for (const kind in kinds) {
@@ -3225,8 +3225,8 @@ export class PropKit {
     }
   }
 
-  // Time of day: lit windows, signs, festoon globes and screens glow at full strength at dusk and read as "on but
-  // daylit" (half strength) by day. k = the environment's night factor (0 day/golden … 1 dusk).
+  // 昼夜变化：亮着的窗户、招牌、串灯球和屏幕在黄昏全强度发光，白天看起来"开着但
+  // 仍像日间"状态（半强度）。k = 环境的夜间系数（0 白天/黄金时刻 … 1 黄昏）。
   setNight(k = 0) { if (this.mat?.glow) this.mat.glow.color.setScalar(0.5 + 0.5 * Math.min(1, Math.max(0, k))); }
 
   setTeamColors(a, b) {
@@ -3289,7 +3289,7 @@ export class PropKit {
     this.group.removeFromParent();
   }
 
-  // Triangle count of one default instance of `type` (for budgets / docs).
+  // `type` 的一个默认实例的三角形数量（用于预算 / 文档）。
   static triangles(type, opts = {}) {
     const k = new PropKit(null, { quality: opts.quality || 'high', headless: true });
     k.add(type, opts);

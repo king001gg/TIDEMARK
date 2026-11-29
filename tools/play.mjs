@@ -1,4 +1,4 @@
-// Scripted play-through for audits.
+// 用于审计的脚本化试玩。
 // usage: node tools/play.mjs <url> <script.json|inline-json> [--w 1600 --h 900]
 // script: [{"wait":ms},{"down":"KeyW"},{"up":"KeyW"},{"press":"Space"},{"mouse":"down"|"up"},{"move":[dx,dy]},
 //          {"shot":"/path.png"},{"eval":"js"},{"log":"label"}]

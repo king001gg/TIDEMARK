@@ -1,5 +1,5 @@
-// INKWAVE UI — tiny DOM / colour / motion helpers shared by menus.js and hud.js.
-// Pure DOM; no three.js dependency.
+// TIDEMARK UI — 由 menus.js 和 hud.js 共享的小型 DOM / 颜色 / 动效辅助函数。
+// 纯 DOM；不依赖 three.js。
 
 // ---------------------------------------------------------------- DOM
 export function h(tag, props = null, ...kids) {
@@ -30,7 +30,7 @@ function appendKids(el, kids) {
     else el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
   }
 }
-/** Parse an HTML/SVG string into its first element. */
+/** 将 HTML/SVG 字符串解析为其第一个元素。 */
 export function frag(markup) {
   const t = document.createElement('template');
   t.innerHTML = String(markup).trim();
@@ -38,14 +38,14 @@ export function frag(markup) {
 }
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-/** Restart a CSS animation on an element by toggling a class across a reflow. */
+/** 通过在一次重排中切换 class 来重启元素上的 CSS 动画。 */
 export function restartAnim(el, cls) {
   el.classList.remove(cls);
   void el.offsetWidth; // eslint-disable-line no-void
   el.classList.add(cls);
 }
 
-// ---------------------------------------------------------------- maths
+// ---------------------------------------------------------------- 数学
 export const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const easeOutCubic = (t) => 1 - Math.pow(1 - t, 3);
@@ -62,7 +62,7 @@ export function rng(seed = 1) {
   };
 }
 
-/** Critically-under-damped spring (gives the bouncy overshoot used by the focus cursor etc.). */
+/** 临界欠阻尼弹簧（提供焦点光标等使用的弹性过冲）。 */
 export class Spring {
   constructor(value = 0, stiffness = 260, damping = 20) {
     this.x = value; this.v = 0; this.target = value; this.k = stiffness; this.c = damping;
@@ -80,8 +80,8 @@ export class Spring {
   get settled() { return Math.abs(this.target - this.x) < 0.02 && Math.abs(this.v) < 0.02; }
 }
 
-// ---------------------------------------------------------------- colour
-/** Accepts '#rrggbb', '#rgb', 0xRRGGBB, THREE.Color-like ({r,g,b} 0..1 or getHexString()). */
+// ---------------------------------------------------------------- 颜色
+/** 接受 '#rrggbb'、'#rgb'、0xRRGGBB、类 THREE.Color（{r,g,b} 0..1 或 getHexString()）。 */
 export function toHex(c, fallback = '#ff8a14') {
   if (c == null) return fallback;
   if (typeof c === 'string') {
@@ -107,17 +107,17 @@ export function mix(a, b, t) {
   const A = hexToRgb(a), B = hexToRgb(b);
   return rgbToHex(lerp(A[0], B[0], t), lerp(A[1], B[1], t), lerp(A[2], B[2], t));
 }
-/** t < 0 darkens toward ink-black, t > 0 lightens toward white. */
+/** t < 0 时向墨黑变暗，t > 0 时向白色变亮。 */
 export const shade = (hex, t) => (t < 0 ? mix(hex, '#120e1c', -t) : mix(hex, '#ffffff', t));
 export function luminance(hex) {
   const [r, g, b] = hexToRgb(hex).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
-/** Text colour to put on top of a fill (black on light inks, white on dark ones). */
+/** 放在填充之上的文字颜色（浅色墨水用黑色，深色墨水用白色）。 */
 export const inkOn = (hex) => (luminance(hex) > 0.36 ? '#15121c' : '#ffffff');
 export function rgba(hex, a) { const [r, g, b] = hexToRgb(hex); return `rgba(${r},${g},${b},${a})`; }
 
-/** Writes --name, --name-rgb, --name-dark, --name-deep, --name-light, --name-ink onto an element. */
+/** 将 --name、--name-rgb、--name-dark、--name-deep、--name-light、--name-ink 写入元素。 */
 export function colorVars(el, name, color) {
   const hex = toHex(color);
   const s = el.style;
@@ -130,9 +130,9 @@ export function colorVars(el, name, color) {
   return hex;
 }
 
-// ---------------------------------------------------------------- shapes
+// ---------------------------------------------------------------- 形状
 const f1 = (v) => Math.round(v * 10) / 10;
-/** Smooth closed curve through points (Catmull-Rom → cubic Bézier) as an SVG path string. */
+/** 通过各点的平滑闭合曲线（Catmull-Rom → 三次贝塞尔），以 SVG 路径字符串返回。 */
 export function closedCurve(pts, tension = 1) {
   const n = pts.length;
   let d = `M${f1(pts[0][0])} ${f1(pts[0][1])}`;
@@ -144,7 +144,7 @@ export function closedCurve(pts, tension = 1) {
   }
   return d + 'Z';
 }
-/** Organic wobbly blob. */
+/** 有机的不规则圆团。 */
 export function blobPath(cx, cy, r, { points = 9, wobble = 0.16, seed = 1, sx = 1, sy = 1 } = {}) {
   const R = rng(seed);
   const pts = [];
@@ -155,7 +155,7 @@ export function blobPath(cx, cy, r, { points = 9, wobble = 0.16, seed = 1, sx = 
   }
   return closedCurve(pts);
 }
-/** Ink splat: lumpy core with rounded, bulb-tipped arms + satellite droplets. Returns { core, drops:[{x,y,r}] }. */
+/** 墨水飞溅：凹凸的核心，带圆弧球茎状末端的手臂 + 卫星液滴。返回 { core, drops:[{x,y,r}] }。 */
 export function splatShape(cx, cy, r, { arms = 9, seed = 7, armLen = 0.42, drops = 6 } = {}) {
   const R = rng(seed);
   const TAU = Math.PI * 2, step = TAU / arms;
@@ -165,16 +165,16 @@ export function splatShape(cx, cy, r, { arms = 9, seed = 7, armLen = 0.42, drops
   const rot = R() * TAU;
   for (let i = 0; i < arms; i++) {
     const a0 = rot + i * step + (R() - 0.5) * step * 0.25;
-    pts.push(P(a0, r * (0.8 + R() * 0.1)));                       // valley
+    pts.push(P(a0, r * (0.8 + R() * 0.1)));                       // 谷部
     const big = R() < 0.62;
     const L = big ? r * (1 + armLen * (0.55 + R() * 0.75)) : r * (0.98 + R() * 0.1);
     const am = a0 + step * (0.45 + (R() - 0.5) * 0.2);
     armDirs.push([am, L]);
     if (big) {
       const neck = step * (0.12 + R() * 0.05), bulb = step * (0.2 + R() * 0.08);
-      pts.push(P(am - neck, r * 0.98 + (L - r) * 0.35));           // neck
-      pts.push(P(am - bulb * 0.9, L * 0.96));                       // bulb side
-      pts.push(P(am, L * 1.02));                                    // tip
+      pts.push(P(am - neck, r * 0.98 + (L - r) * 0.35));           // 颈部
+      pts.push(P(am - bulb * 0.9, L * 0.96));                       // 球茎侧
+      pts.push(P(am, L * 1.02));                                    // 尖端
       pts.push(P(am + bulb * 0.9, L * 0.96));
       pts.push(P(am + neck, r * 0.98 + (L - r) * 0.35));
     } else {
@@ -190,7 +190,7 @@ export function splatShape(cx, cy, r, { arms = 9, seed = 7, armLen = 0.42, drops
   }
   return { core: closedCurve(pts, 1), drops: ds };
 }
-/** SVG markup for a splat filled with `cls` (css class) or explicit fill. */
+/** 用 `cls`（CSS 类）或显式 fill 填充的墨斑的 SVG 标记。 */
 export function splatSVG({ seed = 7, cls = 'iw-fa', fill = null, viewBox = 200, r = 58, arms = 9, drops = 7, extra = '' } = {}) {
   const c = viewBox / 2;
   const s = splatShape(c, c, r, { seed, arms, drops });
@@ -199,21 +199,21 @@ export function splatSVG({ seed = 7, cls = 'iw-fa', fill = null, viewBox = 200, 
     .map((d) => `<circle ${fa} cx="${d.x}" cy="${d.y}" r="${d.r}"/>`).join('')}</svg>`;
 }
 
-// ---------------------------------------------------------------- text
+// ---------------------------------------------------------------- 文本
 export function fmtTime(s) {
   const t = Math.max(0, Math.ceil(s - 1e-6));
   const m = Math.floor(t / 60), ss = t % 60;
   return `${m}:${ss < 10 ? '0' : ''}${ss}`;
 }
 export const fmtInt = (n) => Math.round(n).toLocaleString('en-US');
-/** Normalises a percentage that may be supplied as 0..1 or 0..100. */
+/** 归一化以 0..1 或 0..100 形式传入的百分比。 */
 export function pct(a, b) {
   const both = [a, b].map((v) => +v || 0);
   if (both[0] <= 1.0001 && both[1] <= 1.0001) return both.map((v) => v * 100);
   return both;
 }
 
-// ---------------------------------------------------------------- misc
+// ---------------------------------------------------------------- 杂项
 export const now = () => performance.now() / 1000;
 export function safeCall(fn, ...args) { try { return fn?.(...args); } catch (e) { console.error('[ui]', e); return undefined; } }
 export const prefersReducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;

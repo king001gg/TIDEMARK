@@ -1,6 +1,6 @@
-// INKWAVE props lab: every prop type in a showroom, a composed "street scene" plaza corner, and a variants sheet,
-// rendered with a mock of the game renderer (NeutralToneMapping, PCF sun shadows, RoomEnvironment PMREM, bloom 2.4).
-// Scripted use: lab.preset('showroom'|'street'|'variants'), lab.cam(name), lab.stats(), lab.tris().
+// TIDEMARK 道具实验室：在展厅中展示所有道具类型、一个组合的“街景”广场角落，以及变体一览图，
+// 使用模拟游戏渲染器渲染（NeutralToneMapping、PCF 太阳阴影、RoomEnvironment PMREM、泛光 2.4）。
+// 脚本用法：lab.preset('showroom'|'street'|'variants'), lab.cam(name), lab.stats(), lab.tris()。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -13,7 +13,7 @@ import { PropKit, PROP_TYPES } from '../src/world/props.js';
 
 const params = new URLSearchParams(location.search);
 
-// ------------------------------------------------------------------ renderer (mirrors the game)
+// ------------------------------------------------------------------ 渲染器（与游戏一致）
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setSize(innerWidth, innerHeight);
@@ -55,7 +55,7 @@ scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight('#e2f2ff', '#b8ab96', 0.7);
 scene.add(hemi);
 
-// light concrete floor with 2 m tiles
+// 浅色混凝土地面，2 m 砖块
 const floorTex = (() => {
   const cv = document.createElement('canvas'); cv.width = cv.height = 256;
   const x = cv.getContext('2d');
@@ -69,7 +69,7 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshSt
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
 scene.add(floor);
 
-// ------------------------------------------------------------------ helpers
+// ------------------------------------------------------------------ 辅助函数
 const world = new THREE.Group(); scene.add(world);
 const blkMats = new Map();
 function blk(x0, y0, z0, x1, y1, z1, color = '#ece8f2') {
@@ -90,7 +90,7 @@ let kit = new PropKit(scene, { castShadow: true, quality: params.get('q') || 'hi
 const colliders = [];
 function put(type, o) { const r = kit.add(type, o); colliders.push(...r.colliders); return r; }
 
-// scale reference squidkids (the real game character when it loads)
+// 比例参考鱿鱼崽（加载后使用真实游戏角色）
 let Character = null; const kids = [];
 const S = { time: 0, speed: 0, localMove: { x: 0, z: 0 }, grounded: true, vy: 0, aimPitch: 0, firing: false, charge: 0, rolling: false, form: 'kid', wallNormal: new THREE.Vector3(0, 0, -1), ink: 0.8, lowInk: false, special: 0, invuln: false };
 const charReady = import('../src/game/character.js').then((m) => { Character = m.Character; }).catch((e) => console.warn('character unavailable', e.message));
@@ -110,11 +110,11 @@ function kid(x, z, yaw, team = 0, y = 0) {
   charReady.then(make);
 }
 
-// ------------------------------------------------------------------ presets
+// ------------------------------------------------------------------ 预设
 const SLOT = { dx: 6.2, dz: 6.8, cols: 6 };
 const slotPos = {};
 const WALL_TYPES = new Set(['acunit', 'pipes', 'ladder', 'neon', 'awning', 'container_door', 'poster', 'stickers', 'hosereel']);
-// back row = wall-mounted pieces on backing walls, then tallest to smallest toward the camera, so nothing hides behind anything from the overview camera
+// 后排 = 背墙上的壁挂件，其后朝相机方向由高到低排列，确保从总览相机看没有任何物体互相遮挡
 const SHOW_ORDER = ['pipes', 'ladder', 'acunit', 'neon', 'awning', 'container_door', 'lightpole', 'tree', 'banner', 'bunting', 'sign', 'fence',
   'vending', 'speaker', 'skateramp', 'railing', 'bench', 'planter', 'trashbin', 'barrier', 'crates', 'pallet', 'tires', 'barrel',
   'bollard', 'cone', 'bush', 'buoy', 'lifering', 'vent'];
@@ -175,16 +175,16 @@ function variants() {
   });
 }
 
-// A plaza corner of a harbor arena: two building walls, a raised stage platform, a container yard corner, plaza furniture.
+// 港口场地的广场角落：两面建筑墙、一个抬高的舞台平台、一个集装箱堆场角落、广场家具。
 function street() {
   const WALL = '#ece7f3', WALL2 = '#f3e9da', PLAT = '#b7ade3';
-  blk(-11, 0, -7, 11, 5, -6, WALL);          // wall A (face z = -6)
-  blk(-11, 0, -7, -10, 5, 7, WALL2);         // wall B (face x = -10)
-  blk(3, 0, -6, 11, 1.2, 0, PLAT);           // stage platform
-  blk(3.4, 0, 0, 5.2, 0.6, 1.1, '#cfc8ee');  // step
-  blk(6, 0, 1.2, 8.44, 2.59, 7.26, '#d77c67'); // shipping container (door end faces +Z at z = 7.26)
-  blk(-4.9, 0, -6.02, -3.5, 2.3, -5.9, '#8e86b8'); // shop door under the neon
-  // wall A dressing
+  blk(-11, 0, -7, 11, 5, -6, WALL);          // 墙 A（面 z = -6）
+  blk(-11, 0, -7, -10, 5, 7, WALL2);         // 墙 B（面 x = -10）
+  blk(3, 0, -6, 11, 1.2, 0, PLAT);           // 舞台平台
+  blk(3.4, 0, 0, 5.2, 0.6, 1.1, '#cfc8ee');  // 台阶
+  blk(6, 0, 1.2, 8.44, 2.59, 7.26, '#d77c67'); // 集装箱（门端朝 +Z，位于 z = 7.26）
+  blk(-4.9, 0, -6.02, -3.5, 2.3, -5.9, '#8e86b8'); // 霓虹灯下的店门
+  // 墙 A 装饰
   put('vending', { pos: [-7.8, 0, -5.55], variant: 0 });
   put('vending', { pos: [-6.6, 0, -5.55], variant: 1 });
   put('awning', { pos: [-7.2, 2.75, -6], width: 2.8, color: 'teal' });
@@ -201,12 +201,12 @@ function street() {
   put('vent', { pos: [-3.5, 5, -6.5], variant: 1 });
   put('vent', { pos: [-1.8, 5, -6.5], variant: 0 });
   put('vent', { pos: [8.5, 5, -6.5], variant: 3 });
-  // wall B dressing (faces +X)
+  // 墙 B 装饰（朝 +X）
   put('pipes', { pos: [-10, 0, 5.5], rotY: Math.PI / 2, length: 6.5, count: 3 });
   put('sign', { pos: [-10, 3.0, -3.3], rotY: Math.PI / 2, variant: 2, wall: true, width: 3.2, height: 1.5 });
   put('trashbin', { pos: [-9.4, 0, -4.8], variant: 1, rotY: Math.PI / 2 });
   put('planter', { pos: [-9.4, 0, -2.2], rotY: Math.PI / 2, variant: 1, length: 1.6 });
-  // stage platform (y = 1.2)
+  // 舞台平台（y = 1.2）
   put('railing', { pos: [3.1, 1.2, -0.1], length: 7.8 });
   put('railing', { pos: [3.1, 1.2, -5.9], rotY: -Math.PI / 2, length: 4.4 });
   put('speaker', { pos: [9.6, 1.2, -1.5], rotY: -0.5 });
@@ -216,7 +216,7 @@ function street() {
   put('banner', { pos: [9.9, 1.2, -0.6], team: 1, rotY: Math.PI });
   put('lightpole', { pos: [10.2, 1.2, -5.2], height: 7 });
   put('crates', { pos: [6.8, 1.2, -4.9], variant: 1 });
-  // plaza floor
+  // 广场地面
   put('tree', { pos: [0.4, 0, -1.8] });
   put('bench', { pos: [0.4, 0, 0.1], variant: 1, rotY: Math.PI, length: 1.8 });
   put('tree', { pos: [-8.6, 0, 1.2], variant: 1 });
@@ -233,7 +233,7 @@ function street() {
   put('cone', { pos: [0.3, 0, 4.1] });
   put('cone', { pos: [0.9, 0, 4.6] });
   put('sign', { pos: [1.6, 0, 1.9], variant: 0, rotY: -0.35, width: 2.6, height: 1.3 });
-  // container yard corner
+  // 集装箱堆场角落
   put('container_door', { pos: [7.22, 0, 7.26] });
   put('crates', { pos: [4.6, 0, 5.9], variant: 0, rotY: 0.25 });
   put('crates', { pos: [4.7, 0, 3.7], variant: 2, rotY: -0.3 });
@@ -251,12 +251,12 @@ function street() {
   kid(6.0, -2.6, -0.6, 1, 1.2);
 }
 
-// A harbor market street built from the street-level kit (posters, stalls, carts, bikes, signage, string lights…)
+// 由街景套件搭建的港口市场街（海报、摊位、推车、自行车、标牌、串灯……）
 function market() {
   const WALL = '#efe6d6', WALL2 = '#e3ecef';
-  blk(-12, 0, -7, 12, 4.2, -6, WALL);            // shop wall (face z = -6)
-  blk(12, 0, -7, 13, 4.2, 8, WALL2);             // side wall (face x = 12)
-  blk(-12, -1.2, 8.5, 13, 0, 9.3, '#bfc6cb');     // quay edge strip
+  blk(-12, 0, -7, 12, 4.2, -6, WALL);            // 商店墙（面 z = -6）
+  blk(12, 0, -7, 13, 4.2, 8, WALL2);             // 侧墙（面 x = 12）
+  blk(-12, -1.2, 8.5, 13, 0, 9.3, '#bfc6cb');     // 码头边缘条带
   put('poster', { pos: [-9.5, 1.55, -6], count: 5, variant: 0 });
   put('poster', { pos: [-3.2, 1.7, -6], variant: 12 });
   put('stickers', { pos: [-5.6, 1.1, -6], count: 12, width: 1.4, height: 0.9 });
@@ -273,7 +273,7 @@ function market() {
   put('ferryboard', { pos: [12, 1.9, 5.8], rotY: -Math.PI / 2, wall: true });
   put('pot', { pos: [12, 2.6, -2.6], rotY: -Math.PI / 2, variant: 2 });
   put('pot', { pos: [10.9, 0, -3.8], variant: 1 });
-  // market row
+  // 市场排
   put('stall', { pos: [-7.8, 0, -3.4], variant: 0 });
   put('stall', { pos: [-4.6, 0, -3.4], variant: 1 });
   put('stall', { pos: [-1.4, 0, -3.4], variant: 2 });
@@ -289,7 +289,7 @@ function market() {
   put('fingerpost', { pos: [0.2, 0, 0.8], variant: 1, count: 4 });
   put('streetsign', { pos: [-10.8, 0, 4.2], variant: 6 });
   put('streetsign', { pos: [-9.6, 0, 7.8], variant: 0 });
-  // bikes, skate, surf
+  // 自行车、滑板、冲浪板
   put('bikerack', { pos: [-11, 0, 5.8], count: 4, bikes: 3 });
   put('bike', { pos: [-6.4, 0, 7.4], rotY: 0.3, variant: 1 });
   put('scooter', { pos: [-4.8, 0, 7.6], variant: 1, rotY: -0.3 });
@@ -299,7 +299,7 @@ function market() {
   put('skaterail', { pos: [0.2, 0, 5.2], rotY: -0.1 });
   put('surfrack', { pos: [4.2, 0, 7.4], rotY: Math.PI, count: 4 });
   put('surfrack', { pos: [11.6, 0, 6.8], rotY: -Math.PI / 2, variant: 1 });
-  // quay clutter
+  // 码头杂物
   put('ropecoil', { pos: [6.8, 0, 7.8], variant: 1 });
   put('crabtrap', { pos: [8.8, 0, 7.4], variant: 1, rotY: 0.2 });
   put('net', { pos: [-1.4, 0, 8.3] });
@@ -330,7 +330,7 @@ function preset(name) {
   return kit.stats();
 }
 
-// ------------------------------------------------------------------ cameras
+// ------------------------------------------------------------------ 相机
 const CAMS = {
   showroom: { p: [0, 15.5, 30], t: [0, 0.2, -2], fov: 55 },
   showroom_eye: { p: [0, 1.7, 21], t: [0, 1.3, 4], fov: 62 },
@@ -351,7 +351,7 @@ const CAMS = {
   market_side: { p: [6.2, 1.8, 1.6], t: [12, 1.6, 2.4], fov: 60 },
 };
 function cam(name) {
-  // camera names imply their preset, so lab.cam('street') works from any state
+  // 相机名即其预设，因此 lab.cam('street') 可在任何状态下使用
   const need = !name ? null : name.startsWith('street') ? 'street' : name.startsWith('market') ? 'market' : name.startsWith('var') ? 'variants' : (name.startsWith('showroom') || name.startsWith('prop:')) ? 'showroom' : null;
   if (need && need !== current) { preset(need); }
   let c = CAMS[name];
@@ -374,7 +374,7 @@ function cam(name) {
   return name;
 }
 
-// ------------------------------------------------------------------ stats
+// ------------------------------------------------------------------ 统计
 function measure(hideProps) {
   const rt = new THREE.WebGLRenderTarget(64, 64);
   kit.group.visible = !hideProps;
@@ -404,7 +404,7 @@ addEventListener('resize', () => {
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); labelRenderer.setSize(innerWidth, innerHeight);
 });
 
-// ------------------------------------------------------------------ loop
+// ------------------------------------------------------------------ 主循环
 const clock = new THREE.Timer();
 let T = 0;
 function render(dt) {

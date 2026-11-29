@@ -1,11 +1,11 @@
-// INKWAVE model lab — turntable / close-up review harness for the squidkid, squid form and weapons
-//. Builds its OWN rig straight from character-geo / character-mats /
-// character-weapons (bind pose + a small IK for weapon holds), so it keeps working while character.js is being
-// rewritten; "live" mode additionally drives the real Character class when it imports cleanly.
+// TIDEMARK 模型实验室 —— 用于鱿鱼崽、鱿鱼形态和武器的转台 / 特写审查工具
+//. 直接从 character-geo / character-mats /
+// character-weapons 构建自己的骨骼（绑定姿势 + 用于持械的小型 IK），因此当 character.js 正在
+// 重写时仍能继续工作；“live”模式在导入顺利时还会驱动真实的 Character 类。
 //
 // Headless use:  node tools/shot.mjs "http://localhost:8490/tools/model-lab.html?ui=0" out.png --w 1600 --h 900
 //                   --eval "mlab.go({subject:'kid', view:'front'})"
-//   mlab.sheet({ subject, views:[...], cols }) renders several cameras/turntable angles into one image.
+//   mlab.sheet({ subject, views:[...], cols }) 将多个相机/转台角度渲染到一张图像中。
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import * as GEO from '../src/game/character-geo.js';
@@ -20,10 +20,10 @@ try { CharMod = await import('../src/game/character.js'); } catch (e) { console.
 const params = new URLSearchParams(location.search);
 if (params.get('ui') === '0') document.body.classList.add('hide');
 
-// style tables: the appearance catalog (src/game/character-style.js)
+// 样式表：外观目录（src/game/character-style.js）
 const { SKIN_TONES, OUTFITS, IRIS } = CAT;
 
-// ------------------------------------------------------------------------------------------------ renderer
+// ------------------------------------------------------------------------------------------------ 渲染器
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
 renderer.setSize(innerWidth, innerHeight);
@@ -58,7 +58,7 @@ function skyMaterial() {
   scene.environment = pmrem.fromScene(envScene, 0.02).texture;
   scene.environmentIntensity = 0.66;
 }
-// studio backdrop: soft vertical gradient sphere
+// 影棚背景：柔和的垂直渐变球体
 const backdrop = new THREE.Mesh(new THREE.SphereGeometry(60, 32, 16), new THREE.ShaderMaterial({
   side: THREE.BackSide, depthWrite: false,
   uniforms: { a: { value: new THREE.Color('#3b4252') }, b: { value: new THREE.Color('#1c1f27') } },
@@ -77,7 +77,7 @@ const floor = new THREE.Mesh(new THREE.CircleGeometry(2.2, 96), new THREE.MeshSt
 floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 const ring = new THREE.Mesh(new THREE.RingGeometry(2.2, 2.26, 96), new THREE.MeshBasicMaterial({ color: '#ff8a14' })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.001; scene.add(ring);
 
-// ------------------------------------------------------------------------------------------------ rig
+// ------------------------------------------------------------------------------------------------ 骨骼
 const IDENT = new THREE.Matrix4();
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion();
 
@@ -90,7 +90,7 @@ function kidXform(bone, stop, pos, quat) {
 
 class Rig {
   constructor(o = {}) {
-    // resolved exactly like the Character constructor (+ the requested hook: whole style → geo getters / uniforms)
+    // 与 Character 构造函数完全一致地解析（+ 所需钩子：整个样式 → geo getter / uniform）
     const st = this.style = CAT.resolveStyle({ hair: 0, skin: 0, outfit: 0, eyes: 0, ...(o.style || {}) });
     this.color = new THREE.Color(o.color || '#ff8a14');
     this.root = new THREE.Group(); this.kid = new THREE.Group(); this.root.add(this.kid);
@@ -104,7 +104,7 @@ class Rig {
     };
     this.mats.fill.color.copy(this.color); this.mats.fill.emissive.copy(this.color).multiplyScalar(0.12);
     this.mats.glow.emissive.copy(this.color); this.mats.glow.color.copy(this.color).multiplyScalar(0.3);
-    // bones
+    // 骨骼
     const rest = this.rest = GEO.getRestPositions(st);
     const bones = [], by = {};
     for (const n of GEO.BONE_NAMES) { const b = new THREE.Bone(); b.name = n; by[n] = b; bones.push(b); }
@@ -114,7 +114,7 @@ class Rig {
     const sh = GEO.getKidShared(); const hair = GEO.getHairStyle(st);
     const mk = (geo, mat, shadow = true) => { const m = new THREE.SkinnedMesh(geo, mat); m.bind(this.skeleton, IDENT); m.castShadow = shadow; m.receiveShadow = true; m.frustumCulled = false; this.kid.add(m); return m; };
     this.meshes = { skin: mk(sh.skin, this.mats.skin), cloth: mk(GEO.getClothGeo ? GEO.getClothGeo(st) : sh.cloth, this.mats.cloth), hair: mk(hair.geo, this.mats.hair), eyes: mk(sh.eyes, this.mats.eye, false) };
-    // tank
+    // 墨水罐
     const T = sh.tank;
     const g = new THREE.Group(); g.position.copy(T.offset); g.rotation.x = T.tilt; (by.tank || by.chest).add(g);
     if (by.tank) g.position.copy(T.center || T.offset.clone().add(rest.chest)).sub(rest.tank);
@@ -143,7 +143,7 @@ class Rig {
     this.weapon = { kind, def: d, pivot, off, muzzle };
   }
   resetPose() { for (const n in this.bones) { this.bones[n].quaternion.identity(); this.bones[n].scale.set(1, 1, 1); } for (const n in this.bones) { const p = GEO.BONE_PARENT[n]; this.bones[n].position.copy(this.rest[n]).sub(p ? this.rest[p] : new THREE.Vector3()); } }
-  /** Two-bone IK in kid space (same maths as character.js). */
+  /** 角色空间中的双骨骼 IK（与 character.js 相同的数学）。 */
   solve(up, lo, end, target, pole, endQuat, h0) {
     const B = this.bones; const U = B[up], L = B[lo], E = B[end];
     const Pp = new THREE.Vector3(), Qp = new THREE.Quaternion();
@@ -166,7 +166,7 @@ class Rig {
     L.quaternion.copy(Qu.clone().invert().multiply(Qb));
     if (endQuat) E.quaternion.copy(Qu.multiply(L.quaternion).invert().multiply(endQuat));
   }
-  /** Hold the weapon: grip anchor (kid space pos + YXZ euler) → right hand IK; optional left hand on the foregrip. */
+  /** 持械：握把锚点（角色空间位置 + YXZ 欧拉角）→ 右手 IK；可选左手放在前握把上。 */
   hold(p, r, twoHand = true, poleR = [-0.75, -0.6, -0.3], poleL = [0.75, -0.6, -0.3]) {
     const d = this.weapon.def;
     const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(r[0], r[1], r[2], 'YXZ'));
@@ -198,7 +198,7 @@ const POSES = {
   carry(r) { r.resetPose(); r.set('uArmL', 0.1, 0, 0.12); r.set('fArmL', -0.35); r.hold([-0.19, 0.745, 0.13], [0.5, 0.08, -0.12], false); },
 };
 
-// ------------------------------------------------------------------------------------------------ subjects
+// ------------------------------------------------------------------------------------------------ 主体
 const L = { subject: 'kid', style: { hair: 0, skin: 0, outfit: 0, eyes: 0 }, weapon: 'shooter', pal: 0, side: 'a', pose: 'hold', view: 'front', mode: 'lit', ink: 0.72, yaw: 0, hurt: 0, glow: 0, dance: 'lobby_pose' };
 const stage = new THREE.Group(); scene.add(stage);
 let items = []; // { obj, rig?, live?, update? }
@@ -246,7 +246,7 @@ function makeWeapon(o) {
   inner.add(body, ink);
   if (d.glow) { const gm = MATS.makeGlowMaterial(); gm.emissive.copy(col); gm.color.copy(col).multiplyScalar(0.3); gm.emissiveIntensity = o.charge ? 0.15 + 2.6 * o.charge : 0.3; inner.add(new THREE.Mesh(d.glow, gm)); }
   if (d.drum) { const dr = new THREE.Group(); dr.position.copy(d.drumAt); dr.add(new THREE.Mesh(d.drum, MATS.getInkMaterial(col)), new THREE.Mesh(d.drumCaps, MATS.getPlasticMaterial())); inner.add(dr); }
-  // centre the weapon on its bounding box, stand it up at display height
+  // 按包围盒将武器居中，在展示高度竖直摆放
   const box = new THREE.Box3().setFromObject(inner); const c = box.getCenter(new THREE.Vector3());
   inner.position.sub(c); g.position.y = 0.55;
   const dot = new THREE.Mesh(new THREE.SphereGeometry(0.006, 10, 8), new THREE.MeshBasicMaterial({ color: '#ff0044', depthTest: false })); dot.renderOrder = 9; dot.position.copy(d.muzzle); dot.visible = !!o.muzzle; inner.add(dot);
@@ -282,7 +282,7 @@ function build() {
       const r = makeKid({ ...L, ...d, style: { ...d.style }, color: teamColor(d.side), weapon: L.weapon === 'none' ? 'none' : d.weapon });
       r.root.position.x = (i - (n - 1) / 2) * 0.72; stage.add(r.root); items.push({ obj: r.root, rig: r });
     });
-  } else if (s === 'styles') { // the four hair styles side by side, same outfit/skin
+  } else if (s === 'styles') { // 四种发型并排展示，同一服装/肤色
     for (let i = 0; i < 4; i++) {
       const r = makeKid({ ...L, style: { ...L.style, hair: i }, color });
       r.root.position.x = (i - 1.5) * 0.62; stage.add(r.root); items.push({ obj: r.root, rig: r });
@@ -296,14 +296,14 @@ function build() {
   applyMode();
 }
 
-// ------------------------------------------------------------------------------------------------ views
-// camera presets: position relative to the target; 'yaw' spins the stage (turntable)
+// ------------------------------------------------------------------------------------------------ 视图
+// 相机预设：相对目标的位置；'yaw' 旋转展示台（转台）
 const VIEWS = {
   front: { t: [0, 0.74, 0], d: [0.95, 0.32, 2.35], fov: 30 },
   front0: { t: [0, 0.74, 0], d: [0, 0.2, 2.6], fov: 30 },
   side: { t: [0, 0.74, 0], d: [2.6, 0.15, 0], fov: 30 },
   back: { t: [0, 0.8, 0], d: [-0.7, 0.45, -2.45], fov: 30 },
-  game: { t: [0, 1.2, 1.4], d: [0.3, 0.55, -4.7], fov: 52 }, // gameplay: ~4.5 m behind the kid, game vertical fov
+  game: { t: [0, 1.2, 1.4], d: [0.3, 0.55, -4.7], fov: 52 }, // 游戏视角：角色身后约 4.5 m，游戏垂直 fov
   face: { t: [0, 1.2, 0.02], d: [0.18, 0.02, 0.72], fov: 30 },
   face0: { t: [0, 1.2, 0.02], d: [0, 0.0, 0.74], fov: 30 },
   profile: { t: [0, 1.2, 0.0], d: [0.76, 0.0, 0.02], fov: 30 },
@@ -340,7 +340,7 @@ function placeCamera(cam, v, aspect) {
   return V;
 }
 
-// ------------------------------------------------------------------------------------------------ render modes
+// ------------------------------------------------------------------------------------------------ 渲染模式
 const clay = new THREE.MeshStandardMaterial({ color: '#c9ccd2', roughness: 0.55 });
 const normalsMat = new THREE.MeshNormalMaterial();
 const origMats = new Map();
@@ -357,7 +357,7 @@ function applyMode() {
   });
 }
 
-// ------------------------------------------------------------------------------------------------ render
+// ------------------------------------------------------------------------------------------------ 渲染
 const labels = document.getElementById('labels');
 function info() {
   const out = { meshes: 0, tris: 0, per: {} };
@@ -379,7 +379,7 @@ function renderOne(view) {
   renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight);
   renderer.render(scene, camera);
 }
-/** Render several views into one image. views: [{view, yaw, label}] (yaw in radians, spins the stage). */
+/** 将多个视图渲染到一张图像。views: [{view, yaw, label}]（yaw 以弧度计，旋转展示台）。 */
 function renderSheet(views, cols) {
   cols = cols || Math.ceil(Math.sqrt(views.length));
   const rows = Math.ceil(views.length / cols);
@@ -461,7 +461,7 @@ window.mlab = {
     return info();
   },
   info,
-  /** multi({cells:[{...go opts, view, label}], cols}) — builds each cell's subject separately and renders it into its tile. */
+  /** multi({cells:[{...go opts, view, label}], cols}) —— 分别构建每个单元格的主体并渲染到其图块中。 */
   multi(o = {}) {
     L.frozen = true;
     const cells = o.cells || []; const cols = o.cols || Math.ceil(Math.sqrt(cells.length)); const rows = Math.ceil(cells.length / cols);

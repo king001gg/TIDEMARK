@@ -1,6 +1,6 @@
-// INKWAVE UI lab — mounts Menus + HUD with a mock api and an animated mock HudFrame.
-// URL params: ?screen=main|...|hud  &clean=1 (hide panel)  &pal=0..4  &cb=1 (colorblind)  &pad=1  &slow=0.25
-// Console / --eval: window.lab.go('setup'), lab.hud(), lab.set({time:8, ink:.2}), lab.judge(), lab.results({win:false}) ...
+// TIDEMARK UI 实验室 —— 使用模拟 api 和带动画的模拟 HudFrame 挂载 Menus + HUD。
+// URL 参数：?screen=main|...|hud  &clean=1（隐藏面板）  &pal=0..4  &cb=1（色盲）  &pad=1  &slow=0.25
+// 控制台 / --eval：window.lab.go('setup'), lab.hud(), lab.set({time:8, ink:.2}), lab.judge(), lab.results({win:false}) ...
 import { Menus } from '../src/ui/menus.js';
 import { HUD } from '../src/ui/hud.js';
 import { WEAPON_ICONS, SQUID } from '../src/ui/ui-icons.js';
@@ -29,7 +29,7 @@ function log(...a) {
   logEl.textContent = (line + '\n' + logEl.textContent).slice(0, 3000);
 }
 
-// ------------------------------------------------------------------ tiny synth so the lab has UI sounds (toggle in panel)
+// ------------------------------------------------------------------ 微型合成器，让实验室有 UI 音效（可在面板中开关）
 let actx = null, soundOn = Q.get('sound') === '1';
 function blip(name) {
   if (!soundOn) return;
@@ -57,7 +57,7 @@ function blip(name) {
   (map[name] || (() => tone(500, 400, 0.05, 'sine', 0.03)))();
 }
 
-// ------------------------------------------------------------------ mock api
+// ------------------------------------------------------------------ 模拟 api
 let menus, hud;
 const api = {
   getSettings: () => ({ ...S.settings }),
@@ -78,7 +78,7 @@ const api = {
   version: VERSION,
 };
 
-// ------------------------------------------------------------------ fake scene
+// ------------------------------------------------------------------ 模拟场景
 function applyPalette() {
   const p = pal();
   document.body.style.setProperty('--lab-a', p.a);
@@ -111,7 +111,7 @@ function drawHero() {
   document.querySelectorAll('.dancer').forEach((d, i) => { d.style.color = p.a; d.innerHTML = SQUID + '<div class="shadow"></div>'; });
 }
 
-// ------------------------------------------------------------------ mock minimap canvas (the engine draws the real one)
+// ------------------------------------------------------------------ 模拟小地图画布（真正的小地图由引擎绘制）
 const mapCanvas = document.createElement('canvas');
 mapCanvas.width = 320; mapCanvas.height = 240;
 function drawMinimap(reset) {
@@ -133,7 +133,7 @@ function drawMinimap(reset) {
   drawMinimap.add = addMapSplat;
 }
 
-// ------------------------------------------------------------------ mock HUD frame
+// ------------------------------------------------------------------ 模拟 HUD 帧
 let hudOn = false, paused = false, tHud = 0;
 const mock = { time: 180, ink: 1, subCost: SUB.bomb.inkCost / PLAYER.inkMax, special: 0, hp: 1, weapon: S.loadout.weapon, charge: 0, spread: 4, onTarget: null, expanded: false, prompt: 'Hold [SHIFT] to swim', fps: 60 };
 const fixed = new Set();
@@ -176,7 +176,7 @@ function buildFrame(dt) {
     { x: W * 0.62 + Math.cos(t * 0.8) * 30, y: H * 0.42, name: names[2], color: p.a, onScreen: true, angle: 0, dist: 26 },
     { x: W - 40, y: H * 0.62, name: names[3], color: p.a, onScreen: false, angle: 0.25, dist: 30 },
   ];
-  // beacons follow the mock map dots of the three allies + a fixed base pad
+  // 信标跟随三名队友的模拟地图圆点 + 一个固定基地台
   labBeacons = [1, 2, 3].map((i) => ({ x: mapPlayers[i].x, y: mapPlayers[i].y, name: names[i], weapon: labActors[i].weaponId, ok: players[i].alive, respawn: Math.ceil(players[i].respawn || 0) }))
     .concat([{ x: 0.32, y: 0.92, name: 'Base', ok: true, home: true }]);
   hud.lab.beacons = labBeacons;
@@ -197,7 +197,7 @@ function buildFrame(dt) {
   };
 }
 
-// ------------------------------------------------------------------ fake actors (drive the HUD's event-driven systems)
+// ------------------------------------------------------------------ 模拟角色（驱动 HUD 的事件驱动系统）
 const LAB_W = ['shooter', 'roller', 'charger', 'blaster', 'blaster', 'charger', 'shooter', 'roller'];
 const labActors = Array.from({ length: 8 }, (_, i) => ({
   name: i ? BOT_NAMES[i - 1] : S.profile.name, team: i < 4 ? 0 : 1, weaponId: LAB_W[i], isLocal: i === 0, alive: true, respawnTimer: 0, invuln: 0,
@@ -206,7 +206,7 @@ const labActors = Array.from({ length: 8 }, (_, i) => ({
 }));
 let labBeacons = null;
 
-// ------------------------------------------------------------------ main loop
+// ------------------------------------------------------------------ 主循环
 let last = performance.now();
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -216,7 +216,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
-// ------------------------------------------------------------------ keyboard + gamepad (engine-like routing)
+// ------------------------------------------------------------------ 键盘 + 手柄（类似引擎的路由）
 addEventListener('keydown', (e) => {
   if (e.key === '`') { panel.classList.toggle('hidden'); return; }
   if (menus.current) { menus.handleKey(e); return; }
@@ -247,7 +247,7 @@ function pollPad(dt) {
   }
 }
 
-// ------------------------------------------------------------------ results fixtures
+// ------------------------------------------------------------------ 结算测试数据
 function resultsData({ win = true, levelUp = true, close = false } = {}) {
   const p = pal();
   const names = [S.profile.name, ...BOT_NAMES.slice(0, 7)];
@@ -261,7 +261,7 @@ function resultsData({ win = true, levelUp = true, close = false } = {}) {
   };
 }
 
-// ------------------------------------------------------------------ lab API
+// ------------------------------------------------------------------ 实验室 API
 let slowTimer = 0;
 const lab = window.lab = {
   get menus() { return menus; }, get hudObj() { return hud; }, mock, S,
@@ -294,7 +294,7 @@ const lab = window.lab = {
     for (let i = 0; i < n; i++) setTimeout(() => hud.feed(ev[i % ev.length]), i * 140);
   },
   damage: (a = 0.6) => hud.damage(a, pal().b),
-  /** event-driven HUD systems (fake bus events; the HUD runs in lab mode) */
+  /** 事件驱动的 HUD 系统（伪造总线事件；HUD 以实验室模式运行） */
   turf(n = 18, times = 1) { for (let i = 0; i < times; i++) setTimeout(() => emit('turf', { actor: labActors[0], area: n }), i * 90); },
   hitEv(dmg = 36, killed = false, v = 4) { emit('hit', { attacker: labActors[0], victim: labActors[v], damage: dmg, killed }); hud.hitMarker(killed ? 'kill' : 'hit'); },
   splat(v = 4, attacker = 0) { labActors[v].alive = false; emit('splatted', { victim: labActors[v], attacker: labActors[attacker] }); if (attacker === 0) hud.hitMarker('kill'); },
@@ -322,19 +322,19 @@ const lab = window.lab = {
   nav: (d) => menus.nav(d),
   input: (m) => menus.setInputMode(m),
   palette(i) { palIdx = i % TEAM_PALETTES.length; applyPalette(); drawHero(); if (menus.current) menus.show(menus.current, { force: true }); },
-  /** Slow every running CSS/WAAPI animation (0.25 = quarter speed). */
+  /** 减慢所有正在运行的 CSS/WAAPI 动画（0.25 = 四分之一速度）。 */
   slow(rate = 0.25) { clearInterval(slowTimer); hud.timeScale = rate; if (rate === 1) { document.getAnimations().forEach((a) => (a.playbackRate = 1)); return; } slowTimer = setInterval(() => document.getAnimations().forEach((a) => { if (a.playbackRate !== rate) a.playbackRate = rate; }), 30); },
-  /** Freeze every animation where it is (for mid-animation screenshots). */
+  /** 将所有动画冻结在当前位置（用于动画中途截图）。 */
   freeze() { clearInterval(slowTimer); hud.paused = true; paused = true; document.getAnimations().forEach((a) => a.pause()); root.classList.add('iw-lab-freeze'); },
   unfreeze() { hud.paused = false; paused = false; root.classList.remove('iw-lab-freeze'); document.getAnimations().forEach((a) => a.play()); },
-  /** Poll until cond() is true (or timeout), then freeze — deterministic mid-animation captures under load. */
+  /** 轮询直到 cond() 为真（或超时），然后冻结——在负载下获得确定性的动画中途截图。 */
   freezeWhen(cond, timeout = 20000) { return new Promise((r) => { const t0 = performance.now(); const iv = setInterval(() => { if (cond() || performance.now() - t0 > timeout) { clearInterval(iv); lab.freeze(); r(cond()); } }, 16); }); },
   wait: (ms) => new Promise((r) => setTimeout(r, ms)),
   sound(on = true) { soundOn = on; },
   clean(on = true) { panel.classList.toggle('hidden', on); },
 };
 
-// ------------------------------------------------------------------ panel
+// ------------------------------------------------------------------ 面板
 function buildPanel() {
   const sec = (title, items) => {
     const h = document.createElement('h4'); h.textContent = title; panel.appendChild(h);
@@ -343,9 +343,9 @@ function buildPanel() {
     panel.appendChild(d);
   };
   const t = document.createElement('div');
-  t.innerHTML = '<b>INKWAVE UI LAB</b> <span style="opacity:.6">(` to hide)</span>';
+  t.innerHTML = '<b>TIDEMARK UI LAB</b> <span style="opacity:.6">(` to hide)</span>';
   panel.appendChild(t);
-  sec('Screens', ['loading', 'title', 'main', 'setup', 'loadout', 'locker', 'settings', 'howto', 'credits', 'pause'].map((s) => [s, () => lab.go(s)]).concat([['results', () => lab.results()], ['results (lose)', () => lab.results({ win: false, levelUp: false })], ['none', () => lab.go(null)]]));
+  sec('Screens', ['loading', 'title', 'main', 'setup', 'loadout', 'locker', 'settings', 'howto', 'pause'].map((s) => [s, () => lab.go(s)]).concat([['results', () => lab.results()], ['results (lose)', () => lab.results({ win: false, levelUp: false })], ['none', () => lab.go(null)]]));
   sec('Loading', [['0%', () => lab.loading(0, 'Mixing the ink…')], ['40%', () => lab.loading(0.4, 'Building the plaza…')], ['100%', () => lab.loading(1, 'Ready!')]]);
   sec('HUD', [
     ['match', () => lab.hud(true, { intro: true })], ['ready', () => lab.banner('ready')], ['go', () => lab.banner('go')], ['1 min', () => lab.banner('one_minute')],
@@ -365,7 +365,7 @@ function buildPanel() {
   panel.appendChild(logEl);
 }
 
-// ------------------------------------------------------------------ boot
+// ------------------------------------------------------------------ 启动
 menus = new Menus(root, api);
 hud = new HUD(root, { playSound: (n) => blip(n) });
 hud.lab = { local: labActors[0], actors: labActors, beacons: null, onJump: (i) => log('super jump →', i < 3 ? labActors[i + 1].name : 'base') };

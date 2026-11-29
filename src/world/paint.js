@@ -1,29 +1,29 @@
-// Ink paint system.
-//  * GPU: every paintable face owns a rectangle in one big atlas render target. Splats are drawn as quads straight into
-//    the atlas in face space (texture-space painting), so ink wraps across floors/walls/corners exactly like a spherical
-//    splash would.
-//  * CPU: a parallel coarse grid (0.25 m cells) per face answers gameplay queries — "is this spot my ink?" — and
-//    tracks turf coverage for scoring. Both sides evaluate the same body edge (blobWobble / wob, or the roller band)
-//    so they agree; everything drawn beyond that edge (rays, satellite droplets, fine spatter, wall drips, cosmetic
-//    specks from landing droplets) is finer than the gameplay grid and never claims turf.
+// 墨水涂装系统。
+//  * GPU：每个可涂装面在一张大型图集渲染目标中拥有一个矩形区域。墨斑以四边形直接绘制到
+//    图集的面空间中（纹理空间绘制），因此墨水跨越地板/墙壁/转角时的包覆效果与球形
+//    溅射完全一致。
+//  * CPU：每个面有一张并行的粗略网格（0.25 米单元格），用于回答玩法查询 — “这块地是我的墨水吗？”— 并
+//    跟踪涂地覆盖率用于计分。两侧评估同一条主体边缘（blobWobble / wob，或滚筒带）
+//    因此彼此一致；超出该边缘绘制的一切（射线、卫星液滴、细密飞溅、墙面滴流、
+//    落地液滴产生的装饰性斑点）都比玩法网格更细，且从不计入涂地。
 //
-// Atlas encoding (RGBA8, premultiplied by coverage — the level shader divides by A, see src/world/inkShading.js):
-//   R = team share (0 = team 0, 1 = team 1), "over" composited: the newest splat wins at a team border
-//   G = wetness: every splat lands at 1, a subtract pass dries it to 0 over ≈ 6 s (fresh ink is glossier + prouder)
-//   B = per-splat tone
-//   A = coverage as a smooth ≈ 3-texel profile, MAX blended (union of splats; redrawing a spreading splat every frame
-//       is idempotent). The level shader reads A through a cubic B-spline for a thick, rounded ink height field.
+// 图集编码（RGBA8，按覆盖率预乘 — 关卡着色器除以 A，见 src/world/inkShading.js）：
+//   R = 队伍占比（0 = 队伍 0，1 = 队伍 1），以 “over” 方式合成：队伍交界处最新的墨斑胜出
+//   G = 湿度：每个墨斑落地时为 1，减法遍在约 6 秒内将其干燥到 0（新墨水更有光泽、更凸起）
+//   B = 每个墨斑的色调
+//   A = 覆盖率，呈平滑的约 3 纹素宽的剖面，按 MAX 混合（墨斑的并集；每帧重绘正在扩散的墨斑
+//       是幂等的）。关卡着色器通过三次 B 样条读取 A，得到厚实圆润的墨水高度场。
 //
-// How a splat lands (all timings scale with its size): the body floods out from ≈ 40 % with a strong ease-out, rays
-// shoot out ahead of it, satellite droplets thrown off the crown land a beat later (the farthest last), fine spatter
-// lands after that, and on walls the lower edge sags into drips that keep running for 1.5–3 s. Each splat also sends
-// a ripple across the ink surface (paint.ripple — also used by footsteps / dives / landings via fxHooks).
+// 墨斑落地的过程（所有时间都随其尺寸缩放）：主体从约 40% 处以强缓出向外漫溢，射线
+//    抢在其前方射出，从冠部甩出的卫星液滴稍后落地（最远的最后落地），细密飞溅
+//    再之后落地，而在墙面上，下边缘会下垂成持续流动 1.5–3 秒的滴流。每个墨斑还会
+// 在墨水表面激起一圈涟漪（paint.ripple — 也通过 fxHooks 供脚步 / 下潜 / 落地使用）。
 //
-// API: splat(center, radius, team, { seed, stretch: Vector3, stretchAmt, kind, instant, cosmetic }) → m² claimed
-//      speck(center, radius, team, seed)  — cosmetic micro-splat (landing droplets), GPU only
+// API：splat(center, radius, team, { seed, stretch: Vector3, stretchAmt, kind, instant, cosmetic }) → 占据的 m²
+//      speck(center, radius, team, seed)  — 装饰性微小墨斑（落地液滴），仅 GPU
 //      ripple(pos, amp, wavelength, speed, life) · setView(camPos) · flush(dt) · sample/sampleWorld/coverage/regionStats
-// kind: 'shot' 'line' 'blast' 'bomb' 'trail' 'drop' 'roll' 'speck' (inferred from radius/stretch when omitted;
-//       'roll' needs `stretch` = the roll direction and paints a straight-edged band segment instead of a blob)
+// kind：'shot' 'line' 'blast' 'bomb' 'trail' 'drop' 'roll' 'speck'（省略时根据 radius/stretch 推断；
+//       'roll' 需要 `stretch` = 滚筒滚动方向，并绘制直边带状段而不是团块）
 import * as THREE from 'three';
 
 const MAX_QUADS = 6000;
@@ -32,19 +32,19 @@ const _rel = new THREE.Vector3();
 
 const K = { shot: 0, line: 1, blast: 2, bomb: 3, trail: 4, drop: 5, roll: 6, speck: 7 };
 const K_SHOT = 0, K_LINE = 1, K_BLAST = 2, K_BOMB = 3, K_TRAIL = 4, K_DROP = 5, K_ROLL = 6, K_SPECK = 7;
-// quad half-extent in footprint radii (satellites / spatter reach) and the extra reach below wall splats (drips)
+// 四边形半宽（以足迹半径计，即卫星液滴 / 飞溅的触及范围）以及墙面墨斑下方额外的触及范围（滴流）
 const REACH = [2.45, 2.1, 2.7, 2.75, 2.3, 1.9, 1.25, 1.35];
 const DRIP_REACH = 3.9;
 
-// Main-blob outline: organic lobes + two narrow "fingers" thrown out by the impact. The GPU splat shader evaluates the
-// identical function (wob), so the gameplay grid and the rendered ink agree on the edge.
+// 主体轮廓：有机的瓣状 + 撞击甩出的两根窄 “手指”。GPU 墨斑着色器评估
+// 同一个函数（wob），因此玩法网格与渲染出的墨水在边缘上保持一致。
 export function blobWobble(ang, seed) {
   return 1 + 0.12 * Math.sin(3 * ang + seed * 6.2831) + 0.08 * Math.sin(5 * ang + seed * 17.0) +
     0.05 * Math.sin(7 * ang + seed * 41.0) + 0.03 * Math.sin(11 * ang + seed * 73.0) + 0.018 * Math.sin(17 * ang + seed * 29.0) +
     0.17 * Math.pow(Math.max(Math.cos(ang - seed * 37.7), 0), 28) + 0.12 * Math.pow(Math.max(Math.cos(ang - seed * 53.3 - 2.1), 0), 36);
 }
-const WOB_MAX = 1.5;   // upper bound of blobWobble (reach of the CPU cell loop)
-// roller band segment (face space, along = roll direction): half length / half width / corner rounding, × radius
+const WOB_MAX = 1.5;   // blobWobble 的上界（CPU 单元格循环的触及范围）
+// 滚筒带段（面空间，along = 滚筒滚动方向）：半长 / 半宽 / 圆角，均 × radius
 const BAND_L = 0.55, BAND_W = 0.62, BAND_R = 0.1;
 
 const PAINT_VS = /* glsl */`
@@ -64,10 +64,10 @@ void main() {
 
 const PAINT_FS = /* glsl */`
 precision highp float;
-varying vec3 vLocal;     // metres from the splat centre in face space; z = centre's distance from the face plane
-varying vec4 vSplat;     // final radius, team, seed, flags (isWall + 2 × kind)
-varying vec3 vStretch;   // travel direction in face space, smear amount (0 = none)
-varying vec4 vGrow;      // x: age / spread time (runs on past 1) · y: drip progress 0..1 · z: 1 = drips only
+varying vec3 vLocal;     // 面空间中距泼溅中心的距离（米）；z = 中心到面平面的距离
+varying vec4 vSplat;     // 最终半径、队伍、种子、标志位（isWall + 2 × kind）
+varying vec3 vStretch;   // 面空间中的运动方向，涂抹量（0 = 无）
+varying vec4 vGrow;      // x：年龄 / 扩散时间（可超过 1）· y：滴落进度 0..1 · z：1 = 仅滴落
 float hsh(float n) { return fract(sin(n) * 43758.5453123); }
 float wob(float a, float s) {
   return 1.0 + 0.12 * sin(3.0 * a + s * 6.2831) + 0.08 * sin(5.0 * a + s * 17.0) + 0.05 * sin(7.0 * a + s * 41.0)
@@ -75,21 +75,21 @@ float wob(float a, float s) {
     + 0.17 * pow(max(cos(a - s * 37.7), 0.0), 28.0) + 0.12 * pow(max(cos(a - s * 53.3 - 2.1), 0.0), 36.0);
 }
 float smin(float a, float b, float k) { float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0); return mix(b, a, h) - k * h * (1.0 - h); }
-// thin tapered ray from a (radius ra) to b (radius rb)
+// 从 a（半径 ra）到 b（半径 rb）的细锥形射线
 float sdRay(vec2 p, vec2 a, vec2 b, float ra, float rb) {
   vec2 pa = p - a, ba = b - a;
   float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-8), 0.0, 1.0);
   return length(pa - ba * h) - mix(ra, rb, h);
 }
-// per kind: rays, satellite droplets, spatter dots, drips
+// 按类型：射线、卫星液滴、飞溅点、流挂
 vec4 kindShape(float k) {
-  if (k < 0.5) return vec4(5.0, 7.0, 8.0, 3.0);     // shot
-  if (k < 1.5) return vec4(3.0, 4.0, 5.0, 2.0);     // charger line
-  if (k < 2.5) return vec4(7.0, 9.0, 10.0, 4.0);    // blast
-  if (k < 3.5) return vec4(10.0, 12.0, 14.0, 5.0);  // bomb / slam / splat-out
-  if (k < 4.5) return vec4(3.0, 4.0, 4.0, 2.0);     // trail drip
-  if (k < 5.5) return vec4(2.0, 2.0, 0.0, 1.0);     // droplet paint
-  return vec4(0.0);                                  // roller band, speck
+  if (k < 0.5) return vec4(5.0, 7.0, 8.0, 3.0);     // 射击
+  if (k < 1.5) return vec4(3.0, 4.0, 5.0, 2.0);     // 蓄力线
+  if (k < 2.5) return vec4(7.0, 9.0, 10.0, 4.0);    // 爆破
+  if (k < 3.5) return vec4(10.0, 12.0, 14.0, 5.0);  // 炸弹 / 重砸 / 溅出
+  if (k < 4.5) return vec4(3.0, 4.0, 4.0, 2.0);     // 轨迹滴落
+  if (k < 5.5) return vec4(2.0, 2.0, 0.0, 1.0);     // 液滴涂料
+  return vec4(0.0);                                  // 滚筒带、斑点
 }
 void main() {
   float R = vSplat.x, team = vSplat.y, seed = vSplat.z;
@@ -98,13 +98,13 @@ void main() {
   float dn = vLocal.z;
   float r2 = R * R - dn * dn;
   if (r2 <= 0.0) discard;
-  float r = sqrt(r2);                                    // footprint radius on this face
-  float fall = clamp(r / max(R, 1e-3), 0.0, 1.0);        // 1 on the face the blob hit, smaller on faces it grazes
+  float r = sqrt(r2);                                    // 在该面上的覆盖半径
+  float fall = clamp(r / max(R, 1e-3), 0.0, 1.0);        // 墨团击中的面为 1，擦掠的面更小
   vec2 p0 = vLocal.xy;
-  float tx = max(max(abs(dFdx(p0.x)), abs(dFdy(p0.x))), max(abs(dFdx(p0.y)), abs(dFdy(p0.y))));   // metres per texel
+  float tx = max(max(abs(dFdx(p0.x)), abs(dFdy(p0.x))), max(abs(dFdx(p0.y)), abs(dFdy(p0.y))));   // 每纹素对应的米数
   vec2 dir = vStretch.xy; float sa = vStretch.z;
   vec2 p = p0;
-  if (sa > 0.0) {                                        // shots: smeared forward along the travel direction
+  if (sa > 0.0) {                                        // 射击：沿运动方向向前涂抹
     float a = dot(p, dir); vec2 perp = p - a * dir;
     float s = a > 0.0 ? 1.0 + sa : 1.0 + 0.25 * sa;
     p = perp + dir * (a / s);
@@ -113,11 +113,11 @@ void main() {
   vec4 ks = kindShape(kind);
   float sd = 1e3;
   if (vGrow.z < 0.5) {
-    // ---- body: floods out from ~40 % with a strong ease-out; its final edge is the CPU gameplay edge
+    // ---- 主体：从约 40% 处以强烈的 ease-out 铺开；其最终边缘即 CPU 玩法判定边缘
     float tb = 1.0 - pow(1.0 - clamp(tn, 0.0, 1.0), 4.0);
     float grow = mix(0.4, 1.0, tb);
     if (kind > 5.5 && kind < 6.5) {
-      // roller band: a straight-edged segment across the drum, edges gently wavy
+      // 滚筒带：横跨滚筒的直边段，边缘轻微起伏
       vec2 bx = vec2(-dir.y, dir.x);
       vec2 q = vec2(dot(p0, dir), dot(p0, bx));
       float wv = r * (0.03 * sin(q.x / r * 9.0 + seed * 30.0) + 0.018 * sin(q.x / r * 23.0 + seed * 11.0));
@@ -131,8 +131,8 @@ void main() {
     float dirAng = sa > 0.0 ? atan(dir.y, dir.x) : 0.0;
     float spread = mix(6.2831, 2.5, clamp(sa * 1.2, 0.0, 1.0));
     bool big = kind > 1.5 && kind < 3.5;
-    // ---- rays: short tapered streaks shot out ahead of the body (the splat's "star"), mostly stubby with the odd
-    // long one, each ending in a bead where the ink collected as it flew
+    // ---- 射线：从主体前方射出的短锥形条纹（墨斑的“星芒”），多为短粗，偶有
+    // 长条，每条末端都有一个墨珠，是墨水飞行时聚集而成
     float tsp = 1.0 - pow(1.0 - clamp(tn * 1.4, 0.0, 1.0), 3.0);
     for (int k = 0; k < 10; k++) {
       float fk = float(k);
@@ -148,8 +148,8 @@ void main() {
       float ray = min(sdRay(p, u * edge * 0.72, tip, wB, tipR), length(p - tip) - tipR * (1.6 + 1.4 * h2));
       sd = smin(sd, ray, r * 0.06);
     }
-    // ---- satellite droplets flung off the crown: they land a beat after the body (the farthest last), streaked
-    // along their flight line; on walls gravity drags the spray down a little
+    // ---- 从冠部甩出的卫星液滴：在主体之后一拍落地（最远的最后），沿其
+    // 飞行轨迹拉成条纹；在墙面上重力会把喷溅略微向下拖
     for (int k = 0; k < 12; k++) {
       float fk = float(k);
       if (fk >= ks.y) break;
@@ -167,7 +167,7 @@ void main() {
       q -= u * dot(q, u) * (1.0 - 1.0 / el);
       sd = smin(sd, length(q) - rad, rad * 0.8);
     }
-    // ---- fine spatter: tiny dots sprayed farther out, landing last
+    // ---- 细飞溅：喷到更外围的微小红点，最后落地
     for (int k = 0; k < 14; k++) {
       float fk = float(k);
       if (fk >= ks.z) break;
@@ -180,8 +180,8 @@ void main() {
       sd = min(sd, length(p - u * r * (1.3 + 1.2 * h2)) - rad);
     }
   }
-  // ---- drips on walls: the lower edge sags into streams that keep running; each thins as its bulbous head carries
-  // the ink down, meandering a little
+  // ---- 墙面流挂：下边缘下垂成持续流淌的墨流；每条都随其球状头部携带
+  // 墨水下行而逐渐变细，并微微蜿蜒
   if (isWall > 0.5 && fall > 0.3 && ks.w > 0.0) {
     float dT = vGrow.y;
     float nD = min(6.0, ks.w + floor(R * 1.2));
@@ -208,7 +208,7 @@ void main() {
   float fw = max(fwidth(sd), 1e-5);
   float a = 1.0 - smoothstep(-1.5 * fw, 1.5 * fw, sd);
   if (a <= 0.002) discard;
-  gl_FragColor = vec4(team, 1.0, hsh(seed * 1.73), a);   // premultiplied by the blend: team share, wet, tone
+  gl_FragColor = vec4(team, 1.0, hsh(seed * 1.73), a);   // 已按混合预乘：队伍占比、湿度、色调
 }`;
 
 export class PaintSystem {
@@ -217,16 +217,16 @@ export class PaintSystem {
     this.level = level;
     this.size = atlasSize;
     this.cell = cell;
-    this.pad = 8;            // ≥ 2^maxInkLod texels so mip levels never bleed between faces
+    this.pad = 8;            // ≥ 2^maxInkLod 纹素，使 mip 层级不会在各面之间渗色
     this._layout(maxDensity);
     this._initGrid();
     this._q = [];
-    this.growing = [];            // splats still spreading / dripping on screen (the gameplay grid is already updated)
-    this.version = 0;          // bumps whenever the CPU grid changes (minimap polling)
+    this.growing = [];            // 屏幕上仍在扩散 / 滴流的墨斑（玩法网格已更新）
+    this.version = 0;          // CPU 网格变化时自增（小地图轮询）
     this.clock = 0;
     this.frame = 0;
-    this.viewPos = null;       // camera position (setView) — ripples far from it are skipped / evicted first
-    // ripple table read by the level shader (inkShading.js): xyz + birth (paint clock) · amp, wavelength, speed, life
+    this.viewPos = null;       // 相机位置（setView）— 远离它的涟漪会被跳过 / 优先淘汰
+    // 关卡着色器读取的涟漪表（inkShading.js）：xyz + 诞生时间（涂装时钟）· amp、wavelength、speed、life
     this.rip = new Float32Array(RIP_N * 4);
     this.ripP = new Float32Array(RIP_N * 4);
     this._ripS = new Float32Array(RIP_N);
@@ -234,7 +234,7 @@ export class PaintSystem {
     this._initGPU();
   }
 
-  // ------------------------------------------------------------ atlas layout (shelf packing)
+  // ------------------------------------------------------------ 图集布局（货架式打包）
   _layout(maxDensity) {
     const faces = this.level.faces.filter((f) => f.paintable);
     this.paintFaces = faces;
@@ -249,7 +249,7 @@ export class PaintSystem {
   _tryPack(faces, ppm, S) {
     const pad = this.pad;
     const rects = faces.map((f) => ({ f, w: Math.ceil(f.su * ppm) + pad * 2, h: Math.ceil(f.sv * ppm) + pad * 2 }));
-    // rotate nothing; sort by height
+    // 不做旋转；按高度排序
     rects.sort((a, b) => b.h - a.h);
     let x = 0, y = 0, rowH = 0;
     for (const r of rects) {
@@ -264,7 +264,7 @@ export class PaintSystem {
     return true;
   }
 
-  // ------------------------------------------------------------ CPU grid
+  // ------------------------------------------------------------ CPU 网格
   _initGrid() {
     let total = 0;
     const lvl = this.level;
@@ -276,11 +276,11 @@ export class PaintSystem {
       f.grid = total;
       total += f.nu * f.nv;
     }
-    this.grid = new Uint8Array(total);      // 0 none, 1 team0, 2 team1
-    this.dead = new Uint8Array(total);      // cells buried inside other geometry
+    this.grid = new Uint8Array(total);      // 0 无，1 队伍0，2 队伍1
+    this.dead = new Uint8Array(total);      // 被其他几何体掩埋的单元格
     this.turfTotal = 0;
     this.turfArea = 0;
-    this.counts = [0, 0];                   // live turf cells per team
+    this.counts = [0, 0];                   // 每队存活的涂地单元格数
     for (const f of this.paintFaces) {
       for (let j = 0; j < f.nv; j++) for (let i = 0; i < f.nu; i++) {
         p.copy(f.origin).addScaledVector(f.u, (i + 0.5) * f.cu).addScaledVector(f.v, (j + 0.5) * f.cv).addScaledVector(f.n, 0.06);
@@ -322,7 +322,7 @@ export class PaintSystem {
     this.mat = new THREE.ShaderMaterial({
       vertexShader: PAINT_VS, fragmentShader: PAINT_FS,
       transparent: true, depthTest: false, depthWrite: false,
-      // RGB: newest splat wins ("over"); A: max → union coverage that stays idempotent while a splat spreads
+      // RGB：最新墨斑胜出（“over”）；A：max → 并集覆盖率，在墨斑扩散期间保持幂等
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendEquationAlpha: THREE.MaxEquation,
       blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
       blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor,
@@ -332,8 +332,8 @@ export class PaintSystem {
     this.mesh.frustumCulled = false;
     this.scene = new THREE.Scene();
     this.scene.add(this.mesh);
-    // drying: subtract a few 1/255 steps of wetness (G) from the used part of the atlas, drawn in the same pass as the
-    // splats so the mip chain is rebuilt once per frame
+    // 干燥：从图集已使用部分减去几个 1/255 的湿度（G）步进，与墨斑在同一遍中绘制，
+    // 使 mip 链每帧只重建一次
     const yTop = Math.min(1, ((this.usedHeight + 2) / S) * 2 - 1);
     const dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, yTop, 0, -1, yTop, 0]), 3));
@@ -374,7 +374,7 @@ export class PaintSystem {
     this.version++;
   }
 
-  // Camera position for ripple priorities (fxHooks calls it every frame; the vector is kept by reference).
+  // 用于涟漪优先级的相机位置（fxHooks 每帧调用；该向量按引用保存）。
   setView(pos) { this.viewPos = pos; }
 
   _kind(opts, radius, st, sAmt) {
@@ -386,16 +386,16 @@ export class PaintSystem {
     return K_TRAIL;
   }
 
-  // ------------------------------------------------------------ splat
-  // center: Vector3, radius (m), team 0|1, opts: { stretch: Vector3 dir, stretchAmt, seed, kind, instant, cosmetic }
-  // Returns the area (m²) newly claimed by `team` (for turf points / special gauge).
+  // ------------------------------------------------------------ 墨斑
+  // center：Vector3，radius（米），team 0|1，opts：{ stretch: Vector3 dir, stretchAmt, seed, kind, instant, cosmetic }
+  // 返回 `team` 新占据的面积（m²）（用于涂地点数 / 特殊武器槽）。
   splat(center, radius, team, opts = {}) {
     const seed = opts.seed ?? Math.random();
     const cosmetic = !!opts.cosmetic;
     const st = opts.stretch;
     let sAmt = st ? (opts.stretchAmt ?? 1) : 0;
     const kind = cosmetic && opts.kind === undefined ? K_SPECK : this._kind(opts, radius, st, sAmt);
-    if (kind === K_ROLL) sAmt = 0;      // the direction orients the band; no smear
+    if (kind === K_ROLL) sAmt = 0;      // 该方向用于确定带的方向；不拖抹
     const reachK = REACH[kind];
     const reach = radius * Math.max(3.2, reachK + 1.4 * sAmt + 0.3);
     const ids = this.level.queryBlocks(center.x - reach, center.z - reach, center.x + reach, center.z + reach, this._qb || (this._qb = []));
@@ -404,7 +404,7 @@ export class PaintSystem {
     let wall = false;
     for (const bid of ids) {
       const b = this.level.blocks[bid];
-      // quick reject by AABB distance
+      // 通过 AABB 距离快速剔除
       if (center.x < b.aabbMin.x - reach || center.x > b.aabbMax.x + reach ||
           center.y < b.aabbMin.y - reach || center.y > b.aabbMax.y + reach ||
           center.z < b.aabbMin.z - reach || center.z > b.aabbMax.z + reach) continue;
@@ -420,7 +420,7 @@ export class PaintSystem {
         const rr = Math.sqrt(Math.max(0, radius * radius - dn * dn));
         const ext = rr * (reachK + 1.4 * sAmt);
         if (lu < -ext || lu > f.su + ext || lv < -ext - (f.wall ? rr * DRIP_REACH : 0) || lv > f.sv + ext) continue;
-        // stretch / band direction projected into face space
+        // stretch / 带方向投影到面空间
         let sdu = 0, sdv = 0, sa = 0;
         if (st) {
           sdu = st.dot(f.u); sdv = st.dot(f.v);
@@ -433,8 +433,8 @@ export class PaintSystem {
       }
     }
     if (entries.length) {
-      // an older splat of the other team still spreading underneath this one finishes instantly, so the newer ink
-      // always ends up on top (matching the gameplay grid)
+      // 此墨斑下方仍在扩散的敌方旧墨斑会立即完成，使较新的墨水
+      // 始终位于上层（与玩法网格一致）
       if (!cosmetic) {
         for (let i = this.growing.length - 1; i >= 0; i--) {
           const g = this.growing[i];
@@ -447,7 +447,7 @@ export class PaintSystem {
       const drips = wall && kind !== K_SPECK && kind !== K_ROLL ? 1 : 0;
       const g = {
         entries, R: radius, team, seed, kind, age: 0,
-        // the body floods out in ≈ 0.1–0.3 s (bigger = heavier), droplets land up to ~1.3× that later; drips run on
+        // 主体在约 0.1–0.3 秒内漫溢（越大越慢），液滴最晚在其约 1.3 倍时间后落地；滴流继续
         dur: kind === K_SPECK ? 0.05 : 0.085 + Math.min(0.22, radius * 0.075),
         dripDur: drips ? 1.1 + Math.min(2.2, radius * 1.5) : 0,
         cx: center.x, cy: center.y, cz: center.z,
@@ -455,20 +455,20 @@ export class PaintSystem {
       if (opts.instant) this._emitGrowth(g, 3, 1, false);
       else this.growing.push(g);
       if (!cosmetic && radius >= 0.15 && !this._rippledNear(center, radius)) {
-        // a ripple runs out across the wet ink from the impact (one per cluster: a roller stroke or a burst of trail
-        // drips does not turn the ink into rain)
+        // 一圈涟漪从撞击点向外掠过湿润的墨水（每个簇一次：一次滚筒笔触或一串
+        // 滴流不会让墨水变成下雨）
         this.ripple(center, 0.0038 + 0.0036 * Math.min(radius, 3), 0.1 + 0.05 * Math.min(radius, 3), 0.85 + 0.35 * Math.min(radius, 3), 0.55 + 0.2 * Math.min(radius, 3));
       }
     }
     return claimed;
   }
 
-  // Cosmetic micro-splat where a flying droplet lands: GPU only (finer than the gameplay grid, never claims turf).
+  // 飞行液滴落地处的装饰性微小墨斑：仅 GPU（比玩法网格更细，从不计入涂地）。
   speck(center, radius, team, seed = Math.random()) {
     return this.splat(center, Math.min(radius, 0.12), team, { seed, kind: 'speck', cosmetic: true });
   }
 
-  // A ripple of at least this size already started nearby within the last ~0.16 s?
+  // 最近约 0.16 秒内附近是否已启动过至少此尺寸的涟漪？
   _rippledNear(pos, radius) {
     const R = this.rip, P = this.ripP, reach = 0.55 + radius * 0.6;
     for (let i = 0; i < RIP_N; i++) {
@@ -480,8 +480,8 @@ export class PaintSystem {
     return false;
   }
 
-  // A ripple across the ink surface at pos (only visible where there is ink). amp in metres (≈ 0.003–0.015),
-  // wavelength in metres, speed m/s, life s. Keeps the RIP_N most important live ripples (size × nearness × life left).
+  // 在 pos 处掠过墨水表面的涟漪（仅在有墨水处可见）。amp 单位为米（约 0.003–0.015），
+  // wavelength 单位为米，speed 单位为 m/s，life 单位为秒。保留最重要的 RIP_N 个存活涟漪（尺寸 × 近距 × 剩余寿命）。
   ripple(pos, amp = 0.006, wavelength = 0.14, speed = 1.2, life = 0.7) {
     let d2 = 0;
     const vp = this.viewPos;
@@ -506,9 +506,9 @@ export class PaintSystem {
     this._ripS[best] = score;
   }
 
-  // Draw one growth step of a splat. tn = age / spread time (the body spreads over [0,1], droplets + spatter land up to
-  // ≈ 1.7), dT = drip progress 0..1, dripOnly = the body is done: redraw only the running drips on walls. The atlas
-  // alpha is max-blended and the colour "over" blended with the same shape, so redrawing every frame is idempotent.
+  // 绘制墨斑的一个生长步骤。tn = 年龄 / 扩散时间（主体在 [0,1] 内扩散，液滴 + 飞溅最晚
+  // 约在 1.7 落地），dT = 滴流进度 0..1，dripOnly = 主体已完成：仅重绘墙上仍在流动的滴流。图集的
+  // alpha 按 max 混合，颜色以相同形状按 “over” 混合，因此每帧重绘是幂等的。
   _emitGrowth(g, tn, dT, dripOnly) {
     const E = g.entries, R = g.R, kind = g.kind;
     const reachK = REACH[kind];
@@ -592,7 +592,7 @@ export class PaintSystem {
     }
   }
 
-  // Advance spreading / dripping splats, dry the ink a little, and draw everything into the atlas. Call once per frame.
+  // 推进扩散 / 滴流中的墨斑，让墨水略微干燥，并把所有内容绘制到图集。每帧调用一次。
   flush(dt = 1 / 60) {
     this.clock += dt;
     this.frame++;
@@ -601,7 +601,7 @@ export class PaintSystem {
       g.age += dt;
       const tn = g.age / g.dur;
       const td = g.dripDur ? Math.min(1, g.age / g.dripDur) : 1;
-      const dT = 1 - Math.pow(1 - td, 2.2);            // viscous: runs fast, then creeps to a stop
+      const dT = 1 - Math.pow(1 - td, 2.2);            // 黏滞：先快速流动，然后缓缓停止
       const bodyDone = tn >= 1.75;
       if (bodyDone && td >= 1) {
         this._emitGrowth(g, 3, 1, !!g.dripDur);
@@ -610,7 +610,7 @@ export class PaintSystem {
       }
       this._emitGrowth(g, Math.min(tn, 3), dT, bodyDone);
     }
-    // drying: 1/255 of wetness every 1/40 s (≈ 6.4 s from landing to dry), applied in steps of ≥ 2
+    // 干燥：每 1/40 秒减少 1/255 的湿度（约 6.4 秒从落地到干燥），以 ≥ 2 的步进应用
     this._dryAcc += dt;
     const n = Math.floor(this._dryAcc * 40);
     if (n >= 2) {
@@ -646,8 +646,8 @@ export class PaintSystem {
     this.dryMesh.visible = false;
   }
 
-  // ------------------------------------------------------------ queries
-  // Team at face-local (u,v): 0 none, 1 = team0, 2 = team1
+  // ------------------------------------------------------------ 查询
+  // 面局部坐标 (u,v) 处的队伍：0 无，1 = 队伍0，2 = 队伍1
   sample(faceId, u, v) {
     if (faceId < 0) return 0;
     const f = this.level.faces[faceId];
@@ -657,7 +657,7 @@ export class PaintSystem {
     return this.grid[f.grid + j * f.nu + i];
   }
 
-  // Team at a world point lying on face faceId.
+  // 位于面 faceId 上的世界坐标点处的队伍。
   sampleWorld(faceId, p) {
     if (faceId < 0) return 0;
     const f = this.level.faces[faceId];
@@ -665,12 +665,12 @@ export class PaintSystem {
     return this.sample(faceId, _rel.dot(f.u), _rel.dot(f.v));
   }
 
-  // Turf coverage fractions [team0, team1] of all live turf cells.
+  // 所有存活涂地单元格的涂地覆盖比例 [team0, team1]。
   coverage() {
     return [this.counts[0] / this.turfTotal, this.counts[1] / this.turfTotal];
   }
 
-  // Fractions of turf cells within radius of (x, z) near height y: { own, enemy, empty } relative to `team`.
+  // 在 (x, z) 附近高度 y 的半径范围内，涂地单元格的比例：相对于 `team` 的 { own, enemy, empty }。
   regionStats(x, y, z, radius, team, out = { own: 0, enemy: 0, empty: 0, n: 0 }) {
     out.own = out.enemy = out.empty = out.n = 0;
     const ids = this.level.queryBlocks(x - radius, z - radius, x + radius, z + radius, this._qr || (this._qr = []));

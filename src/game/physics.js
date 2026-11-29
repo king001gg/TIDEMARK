@@ -1,15 +1,15 @@
-// Collision queries against the level's oriented boxes: raycasts, capsule resolution, point/segment helpers,
-// plus the character-controller queries (flat-footprint ground probe, lifted body capsule, camera probe).
+// 针对关卡有向盒的碰撞查询：射线检测、胶囊体求解、点/线段辅助函数，
+// 以及角色控制器查询（平面足迹地面探测、抬升的身体胶囊、相机探测）。
 import * as THREE from 'three';
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _q = new THREE.Vector3();
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3(), _ab = new THREE.Vector3();
 const _n = new THREE.Vector3(), _go = new THREE.Vector3();
 const DOWNV = new THREE.Vector3(0, -1, 0);
-// footprint ring (unit directions) for the ground probe: 8 samples so a ledge edge is caught at any heading
+// 地面探测的足迹环（单位方向）：8 个采样点，使任何朝向下都能捕捉到台沿边缘
 const RING = Array.from({ length: 8 }, (_, i) => [Math.cos((i / 8) * Math.PI * 2), Math.sin((i / 8) * Math.PI * 2)]);
-export const WALKABLE = 0.68;   // min ground normal.y a character can stand on (≈47°)
-// camera probe rays: [side, up, weight] in units of the probe radius (centre is the hard line of sight)
+export const WALKABLE = 0.68;   // 角色能站立的最小地面法线 y（≈47°）
+// 相机探测射线：[侧向, 向上, 权重]，以探测半径为单位（中心即硬视线）
 const CAM_RAYS = [[0, 0, 1]];
 for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2; CAM_RAYS.push([Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.75]); }
 for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + 0.39; CAM_RAYS.push([Math.cos(a), Math.sin(a), 0.4]); }
@@ -18,7 +18,7 @@ export class Hit {
   constructor() { this.hit = false; this.dist = 0; this.point = new THREE.Vector3(); this.normal = new THREE.Vector3(); this.block = -1; this.face = -1; this.u = 0; this.v = 0; }
 }
 
-// Result of Physics.groundProbe (feet support under a character).
+// Physics.groundProbe 的结果（角色脚下的支撑）。
 export class GroundHit {
   constructor() { this.hit = false; this.y = 0; this.normal = new THREE.Vector3(0, 1, 0); this.block = -1; this.face = -1; this.u = 0; this.v = 0; this.center = false; this.grate = false; }
 }
@@ -29,8 +29,8 @@ export class Physics {
     this._ids = [];
   }
 
-  // Ray vs all blocks. dir must be normalized. Ignores blocks containing the origin.
-  // opts.skipGrates: ink, shots, droplets and the camera pass straight through grates
+  // 射线与所有块求交。dir 必须归一化。忽略包含原点的块。
+  // opts.skipGrates：墨水、射击、液滴和相机可直接穿过格栅
   raycast(origin, dir, maxDist, out = new Hit(), skipGrates = false) {
     out.hit = false; out.dist = maxDist; out.block = -1; out.face = -1;
     const ex = origin.x + dir.x * maxDist, ez = origin.z + dir.z * maxDist;
@@ -40,7 +40,7 @@ export class Physics {
     for (let i = 0; i < ids.length; i++) {
       const b = blocks[ids[i]];
       if (!b.solid || (skipGrates && b.grate)) continue;
-      // AABB precheck along the segment (cheap)
+      // 沿线段做 AABB 预检（开销小）
       _o.copy(origin).sub(b.center);
       let tmin = -Infinity, tmax = Infinity, kmin = -1, smin = 0, miss = false;
       for (let k = 0; k < 3; k++) {
@@ -78,7 +78,7 @@ export class Physics {
     return this.raycast(a, dir, len, out, skipGrates);
   }
 
-  // Line of sight between two points (true = clear).
+  // 两点间的视线（true = 畅通）。
   los(a, b) {
     _ab.copy(b).sub(a);
     const len = _ab.length();
@@ -99,8 +99,8 @@ export class Physics {
     return out;
   }
 
-  // Resolve a vertical capsule (feet at pos) against the level. Mutates pos. Fills contact info in `c`.
-  // squid = true: grates don't collide (squids slip through the mesh)
+  // 在关卡中求解垂直胶囊体（脚在 pos）。修改 pos。在 `c` 中填充接触信息。
+  // squid = true：格栅不参与碰撞（鱿鱼可穿过网格）
   collideCapsule(pos, radius, height, c, iterations = 3, squid = false) {
     c.ground = false; c.wall = false; c.ceiling = false;
     c.groundNormal.set(0, 1, 0); c.wallNormal.set(0, 0, 0); c.groundBlock = -1; c.wallBlock = -1;
@@ -133,7 +133,7 @@ export class Physics {
           _n.multiplyScalar(1 / dist);
           pen = radius - dist;
         } else {
-          // segment point inside the box: push out along the axis of least penetration
+          // 线段上的点在盒内：沿穿透最小的轴推出
           _o.copy(_s).sub(b.center);
           let bestPen = Infinity;
           for (let k = 0; k < 3; k++) {
@@ -144,7 +144,7 @@ export class Physics {
           }
           pen = bestPen + radius;
         }
-        // prefer resolving as ground when standing on top edges (avoid being shoved sideways off ledges)
+        // 站在顶边时优先按地面求解（避免被侧向推下台沿）
         pos.addScaledVector(_n, pen + 1e-4);
         moved = true;
         if (_n.y > 0.6) { c.ground = true; c.groundNormal.copy(_n); c.groundBlock = b.id; }
@@ -156,24 +156,24 @@ export class Physics {
     return c;
   }
 
-  // Flat-footprint ground probe — the character's feet. Vertical rays at the centre and on a ring of radius `foot`
-  // cast from `up` above the feet (y) to `down` below them. The centre surface wins when it is walkable and in range,
-  // so slopes are exact (no hovering, no sphere-on-plane bounce); ring samples take over when the centre is over a
-  // gap (feet stay planted on a ledge until the whole footprint is off) or when one of them sits on a clear step
-  // (> stepMin above the centre: curbs/lips are stepped onto as soon as the foot reaches them).
+  // 平面足迹地面探测 —— 角色的脚。在中心以及半径 `foot` 的环上投射垂直射线
+  // 从脚上方 `up`（y）投射到脚下方 `down`。中心表面可步行且在范围内时以中心为准，
+  // 因此斜坡是精确的（无悬空、无球-平面弹跳）；当中心位于
+  // 空隙上方（在整个足迹离开前脚都固定在台沿上）或其中一个采样点落在清晰的台阶上
+  // （高于中心 > stepMin：脚一够到路缘/边沿就迈上去）时，由环采样接管。
   groundProbe(x, y, z, up, down, foot, out, skipGrates = false, stepMin = 0.12) {
     out.hit = false; out.center = false;
     const h = this._gh || (this._gh = new Hit());
     const len = up + down;
     let cy = -Infinity, have = false;
-    // centre
+    // 中心
     _go.set(x, y + up, z);
     this.raycast(_go, DOWNV, len, h, skipGrates);
     if (h.hit && h.normal.y >= WALKABLE) {
       have = true; cy = h.point.y;
       this._fillGround(out, h, true);
     }
-    // ring: best clear step above the centre, or (centre missing) the highest walkable sample
+    // 环：中心上方最佳清晰台阶，或（中心缺失时）最高的可步行采样
     let by = have ? cy + stepMin : -Infinity, bi = -1;
     const hr = this._gh2 || (this._gh2 = new Hit());
     for (let i = 0; i < RING.length; i++) {
@@ -191,9 +191,9 @@ export class Physics {
     out.center = center; out.grate = h.block >= 0 && !!this.level.blocks[h.block].grate;
   }
 
-  // Resolve the character BODY: a vertical capsule whose bottom is lifted `lift` above the feet (everything below the
-  // lift is the feet's job — step-ups, curbs). `horizontal` (grounded) turns push-outs into horizontal pushes so walls
-  // never shove a grounded character up or down (no fighting with the ground snap). Mutates pos, fills contacts `c`.
+  // 求解角色身体：一个垂直胶囊体，其底部抬升 `lift` 高于脚（其下的一切
+  // 由脚负责 —— 上台阶、路缘）。`horizontal`（着地）把推出转为水平推，使墙壁
+  // 绝不把着地角色上下推挤（不与地面吸附对抗）。修改 pos，填充接触 `c`。
   collideBody(pos, radius, lift, height, c, horizontal = false, skipGrates = false, iterations = 3) {
     c.ground = false; c.wall = false; c.ceiling = false;
     c.groundNormal.set(0, 1, 0); c.wallNormal.set(0, 0, 0); c.groundBlock = -1; c.wallBlock = -1;
@@ -236,7 +236,7 @@ export class Physics {
         }
         const hl = Math.hypot(_n.x, _n.z);
         if (horizontal && hl > 0.3 && _n.y > -0.6) {
-          // grounded: push straight out sideways by the horizontal distance that clears the penetration
+          // 着地：按清除穿透的水平距离直接侧向推出
           const push = Math.min(0.45, pen / hl) + 1e-4;
           pos.x += (_n.x / hl) * push; pos.z += (_n.z / hl) * push;
           c.wall = true; c.wallNormal.set(_n.x / hl, 0, _n.z / hl); c.wallBlock = b.id;
@@ -253,7 +253,7 @@ export class Physics {
     return c;
   }
 
-  // Would a body capsule (same shape as collideBody) at `pos` overlap solid geometry? (step-up / ledge checks)
+  // 位于 `pos` 的身体胶囊（与 collideBody 形状相同）是否会与实体几何体重叠？（上台阶 / 台沿检查）
   bodyFits(pos, radius, lift, height, skipGrates = false, margin = 0.01) {
     const blocks = this.level.blocks;
     const bot = lift + radius, top = Math.max(bot, height - radius);
@@ -275,16 +275,16 @@ export class Physics {
     return true;
   }
 
-  // Soft camera probe ("sphere-cast feel"): a cylinder of rays parallel to the boom — the centre plus two rings
-  // (radius 0.5·R and R). Each ray's hit limits the boom length; off-axis rays only partially (weight w), so an
-  // obstacle sweeping toward the line of sight starts pulling the camera in several frames before it crosses it.
-  // `back` = unit boom direction (pivot → lens). Returns out = { hard, soft, floor }: hard = centre-ray limit,
-  // soft = blended limit (≤ hard), floor = true when the centre ray hit an upward-facing surface (never go under).
+  // 柔和相机探测（“球体投射手感”）：一组与摇臂平行的射线柱 —— 中心加两个环
+  // （半径 0.5·R 和 R）。每条射线的命中会限制摇臂长度；离轴射线只部分限制（权重 w），因此
+  // 扫向视线的障碍物会在真正穿越视线好几帧之前就开始拉近相机。
+  // `back` = 单位摇臂方向（枢轴 → 镜头）。返回 out = { hard, soft, floor }：hard = 中心射线限制，
+  // soft = 混合限制（≤ hard），floor = 中心射线击中朝上表面时为 true（绝不穿到下方）。
   cameraProbe(pivot, back, want, radius, out, pad = 0.3) {
     const h = this._camHit || (this._camHit = new Hit());
     _a.set(0, 1, 0); if (Math.abs(back.y) > 0.95) _a.set(1, 0, 0);
-    _p.crossVectors(back, _a).normalize();     // side
-    _q.crossVectors(_p, back).normalize();     // up-ish
+    _p.crossVectors(back, _a).normalize();     // 侧面
+    _q.crossVectors(_p, back).normalize();     // 偏上
     let hard = want, soft = want;
     out.floor = false;
     for (let i = 0; i < CAM_RAYS.length; i++) {
@@ -301,16 +301,16 @@ export class Physics {
     return out;
   }
 
-  // Distance from point p to the vertical capsule (feet at base).
+  // 点 p 到垂直胶囊体（脚在 base）的距离。
   static pointCapsuleDist(p, base, radius, height) {
     const y = Math.min(Math.max(p.y, base.y + radius), base.y + Math.max(radius, height - radius));
     const dx = p.x - base.x, dy = p.y - y, dz = p.z - base.z;
     return Math.sqrt(dx * dx + dy * dy + dz * dz);
   }
 
-  // Closest approach of segment a→b to the vertical capsule; returns distance and sets outT (0..1 along segment).
+  // 线段 a→b 到垂直胶囊体的最近距离；返回距离并设置 outT（沿线段 0..1）。
   static segmentCapsuleDist(a, b, base, radius, height, res) {
-    // sample-based closest point (short segments; robust enough for projectiles)
+    // 基于采样的最近点（短线段；对弹丸足够稳健）
     let best = Infinity, bt = 0;
     const steps = 6;
     for (let i = 0; i <= steps; i++) {
@@ -319,7 +319,7 @@ export class Physics {
       const d = Physics.pointCapsuleDist(_p, base, radius, height);
       if (d < best) { best = d; bt = t; }
     }
-    // refine
+    // 细化
     let lo = Math.max(0, bt - 1 / steps), hi = Math.min(1, bt + 1 / steps);
     for (let k = 0; k < 8; k++) {
       const m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;

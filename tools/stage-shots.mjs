@@ -1,63 +1,63 @@
-// Stage-select art (menus stream): one hero shot per stage × time of day, rendered from the REAL game — attract mode
-// booted on the stage, every actor hidden, ink / projectiles / FX cleared, a static cinematic camera, a fixed world
-// clock — then captured straight from the WebGL canvas (no DOM UI) at 2× supersampling and saved as WebP.
+// 地图选择美术（菜单流）：每张地图 × 每个时段一张主图，从真实游戏渲染 —— 演示模式
+// 在该地图启动，隐藏所有角色，清除墨水 / 投射物 / 特效，使用静态电影摄像机、固定世界
+// 时钟 —— 然后以 2 倍超采样直接从 WebGL canvas 截取（不含 DOM UI）并保存为 WebP。
 //
-// usage: node tools/stage-shots.mjs [--only halyard[,kelpline]] [--time day|dusk] [--out assets/stages] [--scratch]
+// 用法：node tools/stage-shots.mjs [--only halyard[,kelpline]] [--time day|dusk] [--out assets/stages] [--scratch]
 //                                   [--dsf 2] [--cams cams.json|'{json}'] [--no-contact] [--base http://localhost:8490]
-//   --only     stage ids (comma separated); default: every stage in MAPS (new stages are picked up automatically)
-//   --time     one time of day; default: every entry of TIMES
-//   --out      output folder (default assets/stages); manifest.json there lists every stage × time file present
-//   --scratch  write to /private/tmp/menus/stages/ instead of --out (iterate on cameras without touching assets/)
-//   --dsf      supersampling = device scale factor: the game renders 1920×1080 × dsf and the frame is downsampled
-//              (default 2 → 3840×2160; use 1.5 if the GPU struggles)
-//   --cams     camera exploration: {"<stage>": [cam, ...]} (cam as in SHOTS below, or { pos, dir: [yaw°, pitch°],
-//              fov }) renders every candidate of each stage into /private/tmp/menus/stages/explore/ plus one numbered
-//              sheet per stage × time
-//   --verbose  print every console error/warning from the game pages (default hides known capture noise)
-// outputs: <out>/<id>-<time>.webp (1920×1080, q ≈ 0.86, kept ≤ ~350 KB), <out>/<id>-<time>-sm.webp (640×360,
-//          q ≈ 0.82), <out>/manifest.json, and a review sheet /private/tmp/menus/stages/contact.png (the crop of the
-//          ~1100×520 `object-fit: cover` hero panel is shown undimmed; everything outside it is dimmed).
+//   --only     地图 id（逗号分隔）；默认：MAPS 中的每张地图（新地图会自动纳入）
+//   --time     单个时段；默认：TIMES 中的每一项
+//   --out      输出文件夹（默认 assets/stages）；其中的 manifest.json 列出存在的每个地图 × 时段文件
+//   --scratch  写入 /private/tmp/menus/stages/ 而不是 --out（迭代摄像机而不改动 assets/）
+//   --dsf      超采样 = 设备缩放因子：游戏渲染 1920×1080 × dsf，然后对帧降采样
+//              （默认 2 → 3840×2160；GPU 吃力时用 1.5）
+//   --cams     摄像机探索：{"<stage>": [cam, ...]}（cam 同下方 SHOTS，或 { pos, dir: [yaw°, pitch°],
+//              fov }）将每张地图的每个候选渲染到 /private/tmp/menus/stages/explore/，另生成一张带编号的
+//              拼图，每张地图 × 每个时段一张
+//   --verbose  打印游戏页面的每条控制台错误/警告（默认隐藏已知的截图噪声）
+// 输出：<out>/<id>-<time>.webp（1920×1080，q ≈ 0.86，保持在 ≤ 约 350 KB）、<out>/<id>-<time>-sm.webp（640×360，
+//          q ≈ 0.82）、<out>/manifest.json，以及一张审阅拼图 /private/tmp/menus/stages/contact.png（其中
+//          约 1100×520 的 `object-fit: cover` 主图区域不调暗显示；其外全部调暗）。
 import puppeteer from 'puppeteer-core';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MAPS, TIMES, TEAM_PALETTES } from '../src/config.js';
 
-// ------------------------------------------------------------------------------------------------ camera table
-// World metres: arena floor y = 0, sea y = -1.6, Team Alpha spawns at -Z. The sun sits in the west / south-west for
-// every theme (day az 222° el 43°, golden 194°/28°, sunset 206°/15° — az measured from +X toward +Z), the city skyline
-// + ferris wheel lie east (+X), the container port with its cranes south-east, the suspension bridge north-west.
-//   pos / look  camera position and look-at point. Day and dusk use the SAME camera (the stage-select UI cross-fades
-//               between them, so the two images must line up exactly).
-//   orbit       optional instead of pos: [azimuth°, elevation°, distance] of the camera around `look`
-//   fov         horizontal field of view (degrees, 16:9 — the game's settings.fov)
-//   t           world clock (s) for the shot: water, clouds, gulls, sailboats, blinking lights are identical by day
-//               and at dusk
-//   palette     team palette id (config TEAM_PALETTES) for the team-coloured set dressing (banners, bunting, pads)
-// The hero panel shows the middle ~2.2:1 band of the 16:9 frame (object-fit: cover), so keep the subject between
-// ~10 % and ~90 % of the frame height.
-// All three: a low 3/4 aerial (camera 12.5–16 m up, 7–9° down, horizon ≈ 25–32 % from the top) from just outside a
-// corner of the arena, each looking at a different backdrop landmark with the sun to the side or behind (never into
-// it — at dusk that blows out the sea and the floor).
+// ------------------------------------------------------------------------------------------------ 摄像机表
+// 世界单位米：场地地面 y = 0，海面 y = -1.6，Alpha 队出生点在 -Z。太阳位于西 / 西南方，
+// 所有主题均如此（白天方位角 222° 仰角 43°，黄金时刻 194°/28°，日落 206°/15° —— 方位角从 +X 向 +Z 测量），城市天际线
+// 和摩天轮在东侧（+X），带起重机的集装箱港在东南，悬索桥在西北。
+//   pos / look  摄像机位置和注视点。白天和黄昏使用同一个摄像机（地图选择 UI 在两者之间
+//               交叉淡化，因此两张图必须完全对齐）。
+//   orbit       可代替 pos：摄像机绕 `look` 的 [方位角°, 仰角°, 距离]
+//   fov         水平视野角（度，16:9 —— 游戏的 settings.fov）
+//   t           该镜头的世界时钟（秒）：水面、云、海鸥、帆船、闪烁灯在白天
+//               和黄昏都一致
+//   palette     队伍调色板 id（config TEAM_PALETTES），用于队伍配色的场景陈设（横幅、彩旗、垫子）
+// 主图区域显示 16:9 画面中间约 2.2:1 的带状区域（object-fit: cover），因此请将主体保持在
+// 画面高度约 10% 到约 90% 之间。
+// 三者都是：低角度 3/4 俯视（摄像机高 12.5–16 m，下俯 7–9°，地平线约在顶部下方 25–32%），位置刚出
+// 场地一角，各自看向不同的背景地标，太阳在侧面或后方（绝不朝向
+// 太阳 —— 黄昏时会令海面和地面过曝）。
 const SHOTS = {
-  // Tidewater Plaza — from off the Alpha kiosk corner (SE) looking NW over the tiled plaza: Bravo's lavender deck +
-  // palm in the foreground, the central tower mid-frame, the INKWAVE spawn wall at the back, the suspension bridge
-  // spanning the bay behind. Sun from the right (golden rim at dusk, bridge lights on).
+  // Tidewater Plaza —— 从 Alpha 小亭一角外（东南）朝西北望向铺砖广场：Bravo 的薰衣草色甲板 +
+  // 棕榈在前景，中央塔在画面中部，TIDEMARK 出生墙在后方，悬索桥
+  // 横跨身后的海湾。阳光从右侧来（黄昏有金色轮廓光，桥灯亮起）。
   tidewater: { pos: [36, 12.5, -30], look: [-3.07, 5.19, 14.95], fov: 62, t: 40, palette: 'tangerine-cobalt' },
-  // Kelpline Terminal — from off the Bravo yard (NW) looking SE: the steel gantry deck over the trench + grate bridges
-  // mid-frame, KRAKEN container stacks and the Alpha spawn wall behind, the container port's three cranes right above
-  // it. Sun from the left. (Height keeps Bravo's teal container at (-10.2, 23) just below the bottom edge.)
+  // Kelpline Terminal —— 从 Bravo 堆场外（西北）朝东南看：沟槽上方的钢制龙门架甲板 + 格栅桥
+  // 在画面中部，KRAKEN 集装箱堆和 Alpha 出生墙在后方，集装箱港的三台起重机正位于其
+  // 上方。阳光从左来。（高度使 Bravo 位于 (-10.2, 23) 的青色集装箱刚好在底边之下。）
   kelpline: { pos: [-26, 14.5, 38], look: [6.38, 6.36, -11.85], fov: 60, t: 40, palette: 'tangerine-cobalt' },
-  // Halyard Marina — from over the water west of the Alpha quay looking NE along the ferry: KRAKEN LINES hull side,
-  // wheelhouse + funnel centred, both tugs on blocks flanking it, the Alpha houseboat in front, the Bravo clubhouse
-  // (HALYARD MARINA sign) back right, the city skyline across the bay (windows lit at dusk). Sun behind-left.
-  // (x/z nudged 3 m sideways so the quay palm at (-15.5, -38.5) stays out of the bottom-left corner.)
+  // Halyard Marina —— 从 Alpha 码头以西的水面上方朝东北沿渡轮看去：KRAKEN LINES 船体侧面、
+  // 驾驶室 + 烟囱居中，两艘拖船架在墩上分列两侧，Alpha 船屋在前方，Bravo 会所
+  // （HALYARD MARINA 招牌）在右后方，海湾对岸是城市天际线（黄昏窗户亮起）。阳光在左后方。
+  // （x/z 横向微调 3 m，使位于 (-15.5, -38.5) 的码头棕榈不进入左下角。）
   halyard: { pos: [-41, 16, -43], look: [-0.55, 6.92, 0.38], fov: 58, t: 40, palette: 'tangerine-cobalt' },
 };
-// A stage missing from the table gets a generic 3/4 aerial from its layout bounds (computed in the page).
+// 表中缺失的地图会依据其布局边界（在页面中计算）获得通用的 3/4 俯视视角。
 const FALLBACK = { pos: null, look: null, fov: 60, t: 40, palette: 'tangerine-cobalt' };
 
-// ------------------------------------------------------------------------------------------------ options
+// ------------------------------------------------------------------------------------------------ 选项
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRATCH = '/private/tmp/menus/stages';
 const args = process.argv.slice(2);
@@ -83,10 +83,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const kb = (n) => `${Math.round(n / 1024)} KB`;
 const DEG = Math.PI / 180;
 
-// resolve a table / exploration entry into a concrete camera (pos may stay null → generic fallback in the page)
+// 将表格 / 探索条目解析为具体摄像机（pos 可能保持为 null → 页面中使用通用回退）
 function camFor(c) {
   const cam = { ...FALLBACK, ...c };
-  if (cam.dir && cam.pos) {   // exploration: [yaw°, pitch°] from pos (yaw from +X toward +Z, pitch < 0 looks down)
+  if (cam.dir && cam.pos) {   // 探索：[yaw°, pitch°] 从 pos 出发（yaw 从 +X 向 +Z，pitch < 0 为俯视）
     const [yaw, pitch] = cam.dir;
     cam.look = [cam.pos[0] + Math.cos(pitch * DEG) * Math.cos(yaw * DEG) * 60, cam.pos[1] + Math.sin(pitch * DEG) * 60, cam.pos[2] + Math.cos(pitch * DEG) * Math.sin(yaw * DEG) * 60];
   }
@@ -98,26 +98,26 @@ function camFor(c) {
   return cam;
 }
 
-// ------------------------------------------------------------------------------------------------ in-page capture
-// Runs inside the game page. Freezes the live loop, cleans the frame, then for each camera: settle at the camera,
-// re-clean, pin the world clock, render ONE frame via debug.step and grab the drawing buffer in the same task
-// (preserveDrawingBuffer is off — the buffer is only valid until the frame is composited).
+// ------------------------------------------------------------------------------------------------ 页内截图
+// 在游戏页面内运行。冻结实时循环、清理画面，然后对每个摄像机：在该机位稳定、
+// 再次清理、固定世界时钟，通过 debug.step 渲染一帧，并在同一任务中抓取绘制缓冲区
+// （preserveDrawingBuffer 已关闭 —— 缓冲区仅在帧被合成前有效）。
 async function captureInPage(P) {
   const g = window.__inkwave, G = window.__G;
   const V = g.rig.camera.position.constructor;
   g.debug.freeze();
-  g.shotT = 1e9;              // attract director never cuts to another shot
-  g.attractT = -1e9;          // ... and never restarts the attract round
+  g.shotT = 1e9;              // 演示导演从不切到其他镜头
+  g.attractT = -1e9;          // ... 也从不重开演示回合
   g.debug.freezeBots();
-  // every actor hidden for good (respawns call setVisible(true)); nobody splatted may respawn (drop-in splash) either
+  // 所有角色永久隐藏（重生会调用 setVisible(true)）；被击倒者也不得重生（重生落入时的水花）
   for (const a of G.actors) {
     const c = a.character;
     c.setVisible(false);
     c.setVisible = function () { this.visible = false; this.root.visible = false; };
     if (!a.alive) a.respawnTimer = 1e9;
   }
-  if (g.fxHooks) g.fxHooks.enabled = false;   // no ambient sea spray / feathers / trails
-  // spawn barriers glow when an enemy stands near them — hidden bots must not change the look
+  if (g.fxHooks) g.fxHooks.enabled = false;   // 无环境海沫 / 羽毛 / 拖尾
+  // 敌人靠近时出生屏障会发光 —— 隐藏的机器人不得改变外观
   if (g.decor && !g.decor.__stageShot) {
     const du = g.decor.update.bind(g.decor);
     g.decor.update = (dt) => { du(dt); for (const p of g.decor.pads || []) p.barMat.uniforms.uAlpha.value = 0.12; };
@@ -135,19 +135,19 @@ async function captureInPage(P) {
     G.settings.fov = cam.fov;
     const aim = () => { g.rig.trauma = 0; g.rig._traumaIn = 0; g.rig.cinematic(pos, pos, look, look, 1e6); };
     clean(); aim();
-    g.debug.step(P.settleMs);                  // water, clouds, paint atlas, shadows settle at this camera
-    // final frame: re-clean, pin the clock (day + dusk identical), render once; if anything inked the floor in those
-    // two sim frames (a late charger release / slam landing from a frozen bot), clean and render again
+    g.debug.step(P.settleMs);                  // 水面、云、涂色图集、阴影在此机位稳定
+    // 最终帧：再次清理、固定时钟（白天 + 黄昏一致）、渲染一次；若在这
+    // 两个模拟帧中有什么涂到了地面（被冻结的机器人延迟松开蓄能枪扳机 / 落地砸击），则清理后再渲染
     let inked = 0;
     for (let k = 0; k < 4; k++) {
       clean(); aim();
       G.time = cam.t; G.env.time = cam.t; if (g.decor) g.decor.time = cam.t;
-      g.debug.step(34);                        // 2 sim frames, renders once
+      g.debug.step(34);                        // 2 个模拟帧，渲染一次
       const cov = G.paint.coverage?.() || [0, 0];
       inked = cov[0] + cov[1];
       if (!(inked > 0) && !(G.projectiles.list?.length > 0)) break;
     }
-    // ---- grab + downsample (same task as the render)
+    // ---- 抓取 + 降采样（与渲染同一任务）
     const src = G.renderer.domElement;
     const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; return [c, x]; };
     const [big, bx] = mk(P.W, P.H);
@@ -164,7 +164,7 @@ async function captureInPage(P) {
         q = Math.round((q - 0.02) * 100) / 100;
       }
     };
-    // an all-black / all-one-colour frame means the capture failed (lost context, composited buffer)
+    // 全黑 / 纯色帧表示截图失败（上下文丢失、缓冲区已被合成）
     const probe = sx.getImageData(0, 0, P.SW, P.SH).data;
     let mn = 255, mx = 0;
     for (let i = 0; i < probe.length; i += 4 * 97) { const l = probe[i] + probe[i + 1] + probe[i + 2]; if (l < mn) mn = l; if (l > mx) mx = l; }
@@ -177,7 +177,7 @@ async function captureInPage(P) {
   return out;
 }
 
-// ------------------------------------------------------------------------------------------------ browser
+// ------------------------------------------------------------------------------------------------ 浏览器
 const browser = await puppeteer.launch({
   executablePath: '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
   headless: 'new',
@@ -188,7 +188,7 @@ const browser = await puppeteer.launch({
 
 const READY = "window.__inkwave && __inkwave.menus && __inkwave.menus.current === 'main' && window.__G && __G.level && __G.env";
 
-// Boot one stage × time; a boot that fails (the shared dev server may be mid-edit) is retried after a minute.
+// 启动一张地图 × 一个时段；启动失败（共享开发服务器可能正在保存）会在一分钟后重试。
 async function boot(id, time) {
   const url = `${BASE}/?map=${encodeURIComponent(id)}&time=${time}&skipTitle`;
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -196,13 +196,13 @@ async function boot(id, time) {
     const logs = [];
     page.on('console', (m) => { const t = m.type(); if (t === 'error' || t === 'warn' || t === 'warning') logs.push(`[${t}] ${m.text()}`); });
     page.on('pageerror', (e) => logs.push(`[pageerror] ${e.message}`));
-    // ultra quality for the run, set before any game script reads it (fresh headless profile)
+    // 本次运行使用 ultra 画质，在任何游戏脚本读取前设置（全新的无头配置）
     await page.evaluateOnNewDocument(() => {
       try {
         const k = 'inkwave.settings';
         const s = JSON.parse(localStorage.getItem(k) || '{}') || {};
         localStorage.setItem(k, JSON.stringify({ ...s, quality: 'ultra', fovMode: 'h', shadows: true, bloom: true }));
-      } catch { /* no storage */ }
+      } catch { /* 不使用存储 */ }
     });
     const t0 = Date.now();
     try {
@@ -224,14 +224,14 @@ async function boot(id, time) {
 }
 
 const dataOf = (url) => Buffer.from(url.slice(url.indexOf(',') + 1), 'base64');
-// console errors/warnings from the game page (the GPU-stall/readback notices come from our own canvas capture)
+// 游戏页面的控制台错误/警告（GPU 停滞/回读提示来自我们自己的 canvas 截图）
 const printLogs = (logs, tag) => {
   const shown = flag('verbose') ? logs : logs.filter((l) => !/favicon|preload|GPU stall|ReadPixels|WebGL-/.test(l));
   if (shown.length) console.log(`  console (${tag}):\n    ` + shown.slice(0, 20).join('\n    '));
 };
 const show = (f) => { const r = relative(ROOT, f); return r && !r.startsWith('..') ? r : f; };
 
-// ------------------------------------------------------------------------------------------------ run
+// ------------------------------------------------------------------------------------------------ 运行
 mkdirSync(OUT, { recursive: true });
 mkdirSync(SCRATCH, { recursive: true });
 const tStart = Date.now();
@@ -280,7 +280,7 @@ for (const map of stages) {
   }
 }
 
-// ------------------------------------------------------------------------------------------------ manifest
+// ------------------------------------------------------------------------------------------------ 清单
 if (!EXPLORE) {
   const rel = relative(ROOT, OUT);
   const webPath = (f) => (rel && !rel.startsWith('..') ? `${rel.split('\\').join('/')}/${f}` : f);
@@ -296,12 +296,12 @@ if (!EXPLORE) {
   console.log(`manifest: ${show(join(OUT, 'manifest.json'))}`);
 }
 
-// ------------------------------------------------------------------------------------------------ review sheets
-// Hero-panel crop: 1100×520 with object-fit: cover shows the middle (1920 / (1100/520)) px of the 1080 px height.
-const BAND = W / (1100 / 520) / H;   // ≈ 0.84 of the frame height
+// ------------------------------------------------------------------------------------------------ 审阅拼图
+// 主图区域裁剪：1100×520 配 object-fit: cover 显示 1080 px 高度中间的 (1920 / (1100/520)) px。
+const BAND = W / (1100 / 520) / H;   // 约为画面高度的 0.84
 async function sheet(file, cells, cols, cw, thumbs) {
   const ch = Math.round((cw * 9) / 16), pad = (1 - BAND) / 2;
-  const pageW = cols * (cw + 14) + 14, tw = Math.floor((pageW - 28 - 5 * 10) / 6);   // list thumbnails: 6 across
+  const pageW = cols * (cw + 14) + 14, tw = Math.floor((pageW - 28 - 5 * 10) / 6);   // 列表缩略图：每行 6 张
   const cell = (c) => `<figure><div class="img"><img src="${c.url}"><i style="top:0;height:${(pad * 100).toFixed(2)}%"></i><i style="bottom:0;height:${(pad * 100).toFixed(2)}%"></i></div><figcaption>${c.label}</figcaption></figure>`;
   const html = `<!doctype html><html><head><style>
     body{margin:0;background:#101217;color:#e8eaf0;font:500 15px/1.3 -apple-system,system-ui,sans-serif}
@@ -326,7 +326,7 @@ async function sheet(file, cells, cols, cw, thumbs) {
 if (EXPLORE) {
   for (const s of exploreSheets) await sheet(join(SCRATCH, 'explore', s.name), s.files, 2, 900);
 } else if (!flag('no-contact')) {
-  // every stage × time present in the output folder (not just this run), day | dusk per row, + the list thumbnails
+  // 输出文件夹中存在的每个地图 × 时段（不只是本次运行），每行 白天 | 黄昏，+ 列表缩略图
   const cells = [], thumbs = [];
   for (const m of MAPS) {
     for (const t of TIMES) {

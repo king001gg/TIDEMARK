@@ -1,27 +1,27 @@
-// Showcase stage: a studio-lit overlay scene drawn on top of the live arena for the loadout screen (one squidkid on an
-// ink-dipped pedestal) and the results screen (your team on a tiered ink podium with confetti + ink bursts, or a cool
-// drizzle on defeat).
+// 展示舞台：为配装界面叠加绘制在实时场地之上的棚拍光照覆盖场景（一个鱿鱼崽站在
+// 浸墨底座上）以及结算界面（你的队伍站在带彩纸 + 墨水爆发的层叠墨台上，或失败的
+// 阴冷细雨中）。
 //
-// Rendering: the stage is drawn into an MSAA HDR target and composited over the finished frame with three's own tone
-// mapping + sRGB output (identical maths to drawing straight to the canvas, but antialiased). The target is the post
-// composer's ping-pong buffer when it is compatible (those buffers are dead once composer.render() has output the frame,
-// so borrowing costs no memory), else a private one. Framing is a full-screen projection with a lens shift
-// (camera.setViewOffset) that puts the subject inside the UI's free area — measured from the live DOM, with stylesheet
-// formula fallbacks — so nothing is ever cut by a viewport edge. Every effect is pooled/instanced; nothing allocates
-// per frame. render() leaves the renderer exactly as it found it (target, clear colour/alpha, autoClear; viewport and
-// scissor are untouched).
+// 渲染：舞台绘制到 MSAA HDR 目标中，并用 three 自带的色调映射 + sRGB 输出合成到
+// 已完成的帧上（数学上与直接绘制到 canvas 相同，但带抗锯齿）。该目标优先使用后期
+// 合成器的乒乓缓冲（若兼容；这些缓冲在 composer.render() 输出帧后即闲置，
+// 因此借用不占额外内存），否则使用私有缓冲。构图采用全屏投影加镜头偏移
+// （camera.setViewOffset），将主体置于 UI 空白区域内 — 从实时 DOM 测量，并以样式表
+// 公式作为回退 — 因此不会被视口边缘裁切。所有特效均池化/实例化；每帧不进行
+// 分配。render() 会将渲染器完全恢复原状（目标、清除颜色/alpha、autoClear；视口与
+// 裁剪区域不受影响）。
 //
-// API (driven by main.js): new Showcase(renderer, CharacterClass); showLoadout(weapon, color[, style]); showResults(team,
-// won, color, styles); hide(); update(dt); render(); .mode ('loadout' | 'locker' | 'results' | null). Additive: dispose().
-// Locker (driven by menus.js): showLocker(style, color[, weapon]) — same pedestal, closer framing, drag to spin;
-// setStyle(style, cause) — swaps the look with a reaction ('hair'|'eyes'|'skin'|'outfit' → squash-pop / twirl,
-// 'preset'|'random' → dives into the ink and bursts back out in the new look); portrait({ style, color, kind:
-// 'head'|'bust'|'body', size, weapon }, cb(canvas)) — queued studio portraits for menu tiles (one per frame).
+// API（由 main.js 驱动）：new Showcase(renderer, CharacterClass); showLoadout(weapon, color[, style]); showResults(team,
+// won, color, styles); hide(); update(dt); render(); .mode ('loadout' | 'locker' | 'results' | null). 附加：dispose()。
+// 更衣室（由 menus.js 驱动）：showLocker(style, color[, weapon]) — 同一底座，更近的构图，拖动旋转；
+// setStyle(style, cause) — 带反应地切换外观（'hair'|'eyes'|'skin'|'outfit' → 挤压弹跳 / 旋转，
+// 'preset'|'random' → 潜入墨中、以新外观破墨而出）；portrait({ style, color, kind:
+// 'head'|'bust'|'body', size, weapon }, cb(canvas)) — 为菜单图块排队的棚拍肖像（每帧一个）。
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { G, damp, lerp, rng } from '../core/ctx.js';
 
-// ================================================================================================ helpers
+// ================================================================================================ 辅助函数
 const TAU = Math.PI * 2;
 const c01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const sstep = (a, b, x) => { const t = c01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
@@ -29,25 +29,25 @@ const eOut3 = (t) => { t = 1 - c01(t); return 1 - t * t * t; };
 const eInOut = (t) => { t = c01(t); return t * t * t * (t * (t * 6 - 15) + 10); };
 const backOut = (t, k = 1.70158) => { t = c01(t) - 1; return 1 + t * t * ((k + 1) * t + k); };
 const smin = (a, b, k) => { const h = c01(0.5 + 0.5 * (b - a) / k); return lerp(b, a, h) - k * h * (1 - h); };
-// damped oscillation after an impulse at t = 0 (0 → swings → settles to 0)
+// t = 0 时冲激后的阻尼振荡（0 → 摆动 → 稳定到 0）
 const wobble = (t, f = 17, z = 7) => (t < 0 ? 0 : Math.exp(-t * z) * Math.sin(t * f));
-// fast attack / slower release pulse, peak ≈ 0.75
+// 快起 / 慢落的脉冲，峰值 ≈ 0.75
 const punch = (t, a = 22, r = 4.2) => (t < 0 ? 0 : (1 - Math.exp(-t * a)) * Math.exp(-t * r));
 const UPV = new THREE.Vector3(0, 1, 0);
 
-// Loadout pedestal and results podium dimensions (metres; y = 0 is the pedestal/drum top before the ink coat).
+// 配装底座与结算领奖台的尺寸（米；y = 0 为墨层覆盖前的底座/鼓面顶部）。
 const PED = { R: 0.64, bevel: 0.09, groove: { y: -0.235, h: 0.021, d: 0.022 }, flange: { y: -0.5, out: 0.075, b: 0.04 }, bottom: -3.0, ink: 0.014 };
 const DRUM = { bevel: 0.09, groove: { y: -0.2, h: 0.019, d: 0.02 }, flange: { y: -0.44, out: 0.065, b: 0.035 }, bottom: -3.2, ink: 0.013 };
-// results slots, styles order (0 = local player on the centre top tier)
+// 结算槽位、外观顺序（0 = 位于中央顶层的本地玩家）
 const SLOTS = [
   { x: 0, z: 0, R: 0.7, top: 0.72, yaw: 0 },
   { x: -1.34, z: -0.14, R: 0.63, top: 0.46, yaw: 0.2 },
   { x: 1.34, z: -0.14, R: 0.63, top: 0.46, yaw: -0.2 },
   { x: 2.55, z: -0.36, R: 0.56, top: 0.22, yaw: -0.34 },
 ];
-const CHAR_H = 1.62; // squidkid height incl. hair
-const LOAD_FOCUS_Y = 0.76; // camera aims here on the loadout character (feet at 0)
-const PEDESTAL = new Set(['loadout', 'locker']); // modes that stand one squidkid on the ink pedestal
+const CHAR_H = 1.62; // 鱿鱼崽高度（含头发）
+const LOAD_FOCUS_Y = 0.76; // 配装角色上相机瞄准的位置（脚在 0）
+const PEDESTAL = new Set(['loadout', 'locker']); // 让一个鱿鱼崽站在墨底座上的模式
 const sameStyle = (a, b) => {
   if (!a || !b) return false;
   for (const k in a) if (a[k] !== b[k]) return false;
@@ -55,8 +55,8 @@ const sameStyle = (a, b) => {
   return true;
 };
 
-// ================================================================================================ geometry
-// Lathe outline strips of [r, y] → rows {r, y, nr, ny}: normals smooth inside a strip, hard between strips.
+// ================================================================================================ 几何体
+// 由 [r, y] 构成的车削轮廓条带 → 行 {r, y, nr, ny}：条带内法线平滑，条带间硬边。
 function stripRows(strips) {
   const rows = [];
   for (const st of strips) {
@@ -73,8 +73,8 @@ function arcPts(out, cx, cy, rad, a0, a1, n, skipFirst) {
   for (let i = skipFirst ? 1 : 0; i <= n; i++) { const a = a0 + (a1 - a0) * (i / n); out.push([cx + Math.cos(a) * rad, cy + Math.sin(a) * rad]); }
 }
 
-// Chunky drum outline: flat top → big rounded bevel → side with a rounded light groove → hard step out onto a bevelled
-// flange → long skirt (runs off-screen / into the UI scrim, so the stage never shows a floating bottom edge).
+// 厚实鼓形轮廓：平顶 → 大圆角斜边 → 带圆角灯槽的侧面 → 硬台阶外扩到
+// 法兰 → 长裙边（延伸到屏幕外 / 进入 UI 遮罩，因此舞台从不露出悬空底边）。
 function drumOutline(R, P) {
   const b = P.bevel, gv = P.groove, fl = P.flange;
   const top = [];
@@ -90,13 +90,13 @@ function drumOutline(R, P) {
   return stripRows([top, ledge]);
 }
 
-// Lathe mesh with a vertical shade gradient (vertex colour) and a glow-spill attribute around the groove light.
+// 带垂直明暗渐变（顶点色）和灯槽周围溢光属性的车削网格。
 function latheGeometry(rows, segs, groove) {
   const nR = rows.length, nV = nR * segs;
   const pos = new Float32Array(nV * 3), nor = new Float32Array(nV * 3), col = new Float32Array(nV * 3), glw = new Float32Array(nV);
   for (let i = 0; i < nR; i++) {
     const w = rows[i];
-    // top stays full value, the skirt sinks into a deep shade; a touch lighter just under the bevel (bounce from the ink)
+    // 顶部保持满亮度，裙边沉入深阴影；斜边正下方稍亮（来自墨水的反弹光）
     const shade = lerp(0.2, 1, sstep(-1.7, -0.06, w.y)) * (1 + 0.1 * Math.exp(-(((w.y + 0.14) / 0.08) ** 2)));
     const gd = (w.y - groove.y) / 0.055;
     const glow = 0.26 * Math.exp(-gd * gd) + 0.05 * Math.exp(-(((w.y - groove.y) / 0.2) ** 2));
@@ -124,7 +124,7 @@ function latheGeometry(rows, segs, groove) {
   return g;
 }
 
-// Drum body + the light tube sitting in its groove, merged (one draw call: the tube is black diffuse + full glow).
+// 鼓身 + 位于其灯槽中的灯管，合并（一次绘制调用：灯管为黑色漫反射 + 满强度发光）。
 function drumGeometry(R, P, segs) {
   const body = latheGeometry(drumOutline(R, P), segs, P.groove);
   const tube = P.groove.h * 0.8;
@@ -139,7 +139,7 @@ function drumGeometry(R, P, segs) {
   return g;
 }
 
-// Ink coat profile (no groove/flange: drips bridge over the groove) with arclength s.
+// 墨层轮廓（无灯槽/法兰：墨滴跨过灯槽），带弧长 s。
 function inkProfile(R, b, depth) {
   const st = [];
   for (let i = 0; i < 12; i++) st.push([(R - b) * (i / 12), 0]);
@@ -163,10 +163,10 @@ function profAt(P, s, o) {
   return o;
 }
 
-// Glossy ink coat: covers the top, rolls over the bevel and runs down the side as drips with round, beaded tips.
-// Built on the (u = arclength around, s = arclength down the profile) plane: the coat region is the smooth union of a
-// wavy lip and one capsule per drip (signed distance), each column of the grid ends exactly on that outline, and the
-// thickness rolls off to zero with a quarter-round profile near the outline (so every edge reads as a liquid bead).
+// 光亮墨层：覆盖顶部，翻过斜边，沿侧面流下成带圆润珠状末端的墨滴。
+// 构建在（u = 周向弧长，s = 沿轮廓向下的弧长）平面上：墨层区域是以下平滑并集：
+// 波浪形唇边与每滴一个胶囊体（有符号距离），网格每一列恰好结束在该轮廓上，
+// 厚度在轮廓附近以四分之一圆轮廓衰减到零（使每条边缘都呈现为液体珠）。
 function inkCoatGeometry(R, b, drips, o) {
   const P = inkProfile(R, b, o.depth || 0.45);
   const rnd = rng(o.seed || 1);
@@ -188,7 +188,7 @@ function inkCoatGeometry(R, b, drips, o) {
     }
     return d;
   };
-  // columns: coarse all round, fine across every drip
+  // 列：整体较粗，每个墨滴处较细
   const th = [];
   const nC = Math.ceil(circ / o.du);
   for (let j = 0; j < nC; j++) th.push((j / nC) * TAU);
@@ -202,7 +202,7 @@ function inkCoatGeometry(R, b, drips, o) {
   for (let i = 1; i < th.length; i++) if (th[i] - cols[cols.length - 1] > minGap) cols.push(th[i]);
   if (TAU - cols[cols.length - 1] + cols[0] < minGap) cols.pop();
   const NC = cols.length;
-  // per-column outline depth (bisection on the sdf along s)
+  // 逐列轮廓深度（沿 s 对有符号距离场二分）
   const sEnd = new Float32Array(NC);
   for (let j = 0; j < NC; j++) {
     const u = cols[j] * R;
@@ -210,7 +210,7 @@ function inkCoatGeometry(R, b, drips, o) {
     for (let it = 0; it < 26; it++) { const m = (lo + hi) * 0.5; if (sdf(u, m) < 0) lo = m; else hi = m; }
     sEnd[j] = lo;
   }
-  // rows: flat top, bevel (dense), then drip part scaled per column and packed toward the tip
+  // 行：平顶、斜边（密集），然后是按列缩放的墨滴部分，向末端收拢
   const rowsA = [];
   const nTop = 9, nBev = 14;
   for (let i = 0; i < nTop; i++) rowsA.push(P.sTopEnd * (i / nTop));
@@ -258,7 +258,7 @@ function inkCoatGeometry(R, b, drips, o) {
   return g;
 }
 
-// Drip layout: golden-angle spread with jitter; `front` limits them to the camera-facing half.
+// 墨滴布局：黄金角散布加抖动；`front` 将其限制在面向相机的一半。
 function makeDrips(seed, n, o) {
   const rnd = rng(seed);
   const out = [];
@@ -272,7 +272,7 @@ function makeDrips(seed, n, o) {
   return out;
 }
 
-// Flat ink splat decal (domed centre, wavy rim, satellite droplets). Radius ≈ 1, dome height ≈ 0.16.
+// 平面墨水溅射贴花（拱形中心、波浪边缘、卫星液滴）。半径 ≈ 1，拱高 ≈ 0.16。
 function splatGeometry() {
   const rnd = rng(77);
   const parts = [];
@@ -303,7 +303,7 @@ function splatGeometry() {
   return g;
 }
 
-// Paper strip with a slight curl (reads as paper when it tumbles through the light).
+// 带轻微卷曲的纸条（在光中翻滚时看起来像纸）。
 function confettiGeometry() {
   const g = new THREE.PlaneGeometry(1, 1, 1, 4);
   const p = g.attributes.position;
@@ -313,12 +313,12 @@ function confettiGeometry() {
   return g;
 }
 
-// ================================================================================================ effects (pooled)
+// ================================================================================================ 特效（池化）
 const _m4 = new THREE.Matrix4(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _d = new THREE.Vector3();
 const ZERO_M = new THREE.Matrix4().makeScale(0, 0, 0);
 const Q_FLAT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 
-// Ink blobs (splash droplets, arcing ink bombs, drizzle, floating bubbles) + landing splats + ripple rings.
+// 墨水团（飞溅液滴、弧线墨水炸弹、细雨、漂浮气泡）+ 落点墨斑 + 涟漪环。
 class InkFX {
   constructor(root, mat, rand) {
     this.rand = rand;
@@ -326,7 +326,7 @@ class InkFX {
     this.mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 2), mat, N);
     this.P = new Float32Array(N * 3); this.V = new Float32Array(N * 3);
     this.R = new Float32Array(N); this.A = new Float32Array(N); this.L = new Float32Array(N); this.S = new Float32Array(N);
-    this.K = new Uint8Array(N); // 0 free · 1 droplet · 2 bomb · 3 bubble · 4 drizzle
+    this.K = new Uint8Array(N); // 0 空闲 · 1 液滴 · 2 炸弹 · 3 气泡 · 4 细雨
     const SN = (this.SN = 56);
     this.splats = new THREE.InstancedMesh(splatGeometry(), mat, SN);
     this.SP = new Float32Array(SN * 3); this.SS = new Float32Array(SN); this.SY = new Float32Array(SN);
@@ -367,7 +367,7 @@ class InkFX {
     this.RP[j * 3] = x; this.RP[j * 3 + 1] = y + 0.002; this.RP[j * 3 + 2] = z;
     this.R0[j] = r0; this.R1[j] = r1; this.RA[j] = 0; this.RL[j] = life;
   }
-  // crown splash around a point on a deck (e.g. feet landing / a squidkid bursting out of the ink)
+  // 甲板上某点周围的皇冠水花（例如双脚落地 / 鱿鱼崽破墨而出）
   crown(x, y, z, power, n, ring = 0.2) {
     const rnd = this.rand;
     for (let i = 0; i < n; i++) {
@@ -406,7 +406,7 @@ class InkFX {
       let x = P[i3], y = P[i3 + 1], z = P[i3 + 2];
       const r = this.R[i];
       if (k === 3) {
-        // bubble: rises with a lazy wobble, swells and pops
+        // 气泡：缓慢摇晃上升，膨胀后破裂
         const L = this.L[i];
         if (age >= L) { this.K[i] = 0; this.mesh.setMatrixAt(i, ZERO_M); continue; }
         const S = this.S[i];
@@ -448,7 +448,7 @@ class InkFX {
     }
     this.mesh.count = top + 1;
     this.mesh.instanceMatrix.needsUpdate = true;
-    // splats: pop in with overshoot, sink back into the surface
+    // 墨斑：带过冲地弹出，再沉回表面
     let sTop = -1;
     for (let j = 0; j < this.SN; j++) {
       const L = this.SL[j];
@@ -463,7 +463,7 @@ class InkFX {
       this.splats.setMatrixAt(j, _m4);
       sTop = j;
     }
-    // ripple rings: expand and flatten out
+    // 涟漪环：扩散并变平
     let rTop = -1;
     for (let j = 0; j < this.RN; j++) {
       const L = this.RL[j];
@@ -477,7 +477,7 @@ class InkFX {
       this.rings.setMatrixAt(j, _m4);
       rTop = j;
     }
-    // keep counts covering every live slot (dead slots in between hold zero matrices)
+    // 使数量覆盖所有活动槽位（中间的空槽位保存零矩阵）
     this.splats.count = this._span(this.SA, this.SL, this.SN, sTop);
     this.rings.count = this._span(this.RA, this.RL, this.RN, rTop);
     this.splats.instanceMatrix.needsUpdate = true;
@@ -486,7 +486,7 @@ class InkFX {
   _span(A, L, n, top) { for (let j = n - 1; j > top; j--) if (A[j] < L[j]) return j + 1; return top + 1; }
 }
 
-// Paper + foil confetti: cannon bursts and a falling rain; tumbles with flutter and settles on the podium tops.
+// 纸屑 + 铝箔彩纸：炮击爆发与飘落雨；带飘动翻滚并落在领奖台顶部。
 class Confetti {
   constructor(scene, rand) {
     this.rand = rand;
@@ -505,7 +505,7 @@ class Confetti {
     this.ANG = new Float32Array(N); this.SPIN = new Float32Array(N); this.PH = new Float32Array(N); this.FQ = new Float32Array(N);
     this.SW = new Float32Array(N); this.SH = new Float32Array(N); this.AGE = new Float32Array(N); this.LIFE = new Float32Array(N);
     this.YAW = new Float32Array(N); this.REST = new Float32Array(N);
-    this.ST = new Uint8Array(N); // 0 free · 1 flying · 2 settled
+    this.ST = new Uint8Array(N); // 0 空闲 · 1 飞行 · 2 落定
     this.acc = 0;
     this.palette = [new THREE.Color(), new THREE.Color(), new THREE.Color(), new THREE.Color()];
     this.foils = [new THREE.Color(1.0, 0.72, 0.28), new THREE.Color(0.86, 0.88, 0.92), new THREE.Color()];
@@ -607,7 +607,7 @@ class Confetti {
   }
 }
 
-// Twinkling star glints (camera-facing, bright core + 4 rays).
+// 闪烁星光（面向相机，亮核 + 4 条光芒）。
 class Sparkles {
   constructor(root, mat, rand) {
     this.rand = rand;
@@ -646,7 +646,7 @@ class Sparkles {
   }
 }
 
-// ================================================================================================ materials
+// ================================================================================================ 材质
 function makeBodyMaterial(glowUniform) {
   const m = new THREE.MeshPhysicalMaterial({ color: 0x38306a, roughness: 0.36, metalness: 0, clearcoat: 0.85, clearcoatRoughness: 0.16, vertexColors: true });
   m.onBeforeCompile = (sh) => {
@@ -721,8 +721,8 @@ function makeSparkMaterial() {
   });
 }
 
-// Composite: un-premultiply the MSAA-resolved HDR stage, tone map + sRGB encode exactly like a direct canvas draw
-// (three injects toneMapping()/linearToOutputTexel for the default framebuffer), then premultiplied-over the frame.
+// 合成：反预乘 MSAA 解析后的 HDR 舞台，完全像直接绘制到 canvas 那样进行色调映射 + sRGB 编码
+// （three 会为默认帧缓冲注入 toneMapping()/linearToOutputTexel），然后以预乘 over 方式合成到帧上。
 function makeCompositeMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: { tMap: { value: null }, uOpacity: { value: 1 }, uSat: { value: 1.06 } },
@@ -750,7 +750,7 @@ function makeCompositeMaterial() {
   });
 }
 
-// Light rigs per scene mood. Directions are relative to the stage focus; the camera sits on +Z.
+// 每种场景氛围的灯光布置。方向相对于舞台焦点；相机位于 +Z。
 const MOODS = {
   loadout: { key: 2.75, keyCol: 0xfff0de, rimA: 3.4, rimB: 1.9, fill: 0.5, hemi: 0.8, sky: 0xdce8ff, ground: 0x2c2442, env: 0.6, glow: 2.2 },
   win: { key: 2.9, keyCol: 0xfff1dc, rimA: 3.6, rimB: 2.0, fill: 0.55, hemi: 0.85, sky: 0xdfe9ff, ground: 0x2e2644, env: 0.62, glow: 2.3 },
@@ -788,12 +788,12 @@ export class Showcase {
     this.fx = new InkFX(this.fxRoot, this.inkMat, this.rand);
     this.confetti = new Confetti(this.scene, this.rand);
     this.sparks = new Sparkles(this.fxRoot, makeSparkMaterial(), this.rand);
-    // soft contact shadows under the feet (one instanced draw)
+    // 脚下的柔和接触阴影（一次实例化绘制）
     this.contact = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), makeContactMaterial(), 8);
     this.contact.frustumCulled = false; this.contact.count = 0; this.contact.renderOrder = 1;
     for (let i = 0; i < 8; i++) { this.contact.setMatrixAt(i, ZERO_M); this.contact.setColorAt(i, this._c.setRGB(0, 0, 0)); }
     this.scene.add(this.contact);
-    // composite pass
+    // 合成通道
     const tri = new THREE.BufferGeometry();
     tri.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     this.compMat = makeCompositeMaterial();
@@ -801,17 +801,17 @@ export class Showcase {
     this.compScene = new THREE.Scene(); this.compScene.add(this.compQuad);
     this.compCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-    this.stageL = null; this.stageR = null; // built lazily (first show)
-    // locker: current look, an in-flight look change (+ one queued behind it), camera framing blend between modes
+    this.stageL = null; this.stageR = null; // 延迟构建（首次显示时）
+    // 更衣室：当前外观、进行中的外观切换（+ 其后排队的一个）、模式间的相机构图混合
     this.style = null; this.look = null; this.lookNext = null; this.emT0 = 0; this.danceBack = -1;
     this.shotFrom = null; this.shotT = 9; this._shotA = {}; this._shotB = {};
-    // portraits
+    // 肖像
     this._pq = []; this._pcache = new Map(); this._prt = null; this._prt8 = null; this._pbuf = null; this._pcam = null;
     this._bindDrag();
     addEventListener('resize', () => { this.ui.next = 0; });
   }
 
-  // ---------------------------------------------------------------------------------------------- setup
+  // ---------------------------------------------------------------------------------------------- 初始化
   _buildLights() {
     const s = this.scene;
     const key = (this.key = new THREE.DirectionalLight(0xfff0de, 2.7));
@@ -842,7 +842,7 @@ export class Showcase {
     this._tintLights();
   }
 
-  // team-coloured rim + groove glow follow the ink colour
+  // 队伍色边缘光 + 灯槽辉光跟随墨水颜色
   _tintLights() {
     const M = this.mood || MOODS.loadout;
     const c = this._c.copy(this.color);
@@ -912,7 +912,7 @@ export class Showcase {
     addEventListener('pointerup', () => { this.drag = null; });
   }
 
-  // ---------------------------------------------------------------------------------------------- lifecycle
+  // ---------------------------------------------------------------------------------------------- 生命周期
   _clear() {
     for (const c of this.chars) { this.scene.remove(c.root); c.dispose?.(); }
     if (this._warmChar) { this.scene.remove(this._warmChar.root); this._warmChar.dispose?.(); this._warmChar = null; }
@@ -931,7 +931,7 @@ export class Showcase {
     return { time: 0, speed: 0, localMove: { x: 0, z: 0 }, grounded: true, vy: 0, aimPitch: 0, firing: false, charge: 0, rolling: false, form: 'kid', wallNormal: new THREE.Vector3(0, 0, 1), ink: 1, lowInk: false, special: 0, invuln: false };
   }
 
-  /** The saved player look (main.js keeps the profile; menus save to it) — the default for pedestal kids. */
+  /** 已保存的玩家外观（main.js 保存档案；菜单会写入其中）— 底座小子的默认外观。 */
   _profileStyle() {
     const st = G.game?.profile?.style;
     return st && typeof st === 'object' ? { ...st } : { hair: 0, skin: 1 };
@@ -966,7 +966,7 @@ export class Showcase {
       this.ui.next = 0;
       this.shotFrom = null;
     } else if (this.mode !== mode) {
-      // same kid, new framing: blend the camera from the old shot
+      // 同一个小子，新构图：从旧镜头混合相机
       this.shotFrom = PEDESTAL.has(this.mode) ? this.mode : this._lastMode;
       this.shotT = 0;
       this.ui.next = 0; this.ui.stamp = -1;
@@ -979,7 +979,7 @@ export class Showcase {
     c.setColor(color);
     if (!fresh) {
       if (weapon !== this.weapon) {
-        // weapon change: hop + twirl, the new weapon materialises mid-air, splash on landing, camera punch
+        // 更换武器：跳跃 + 旋转，新武器在半空出现，落地溅起水花，相机冲击
         this.weapon = weapon;
         this.hopWeapon = weapon;
         this.hopT = this.t;
@@ -989,7 +989,7 @@ export class Showcase {
     }
   }
 
-  /** Change the pedestal kid's look with a reaction. cause: 'hair' | 'eyes' | 'skin' | 'outfit' | 'preset' | 'random'. */
+  /** 带反应地改变底座小子的外观。cause：'hair' | 'eyes' | 'skin' | 'outfit' | 'preset' | 'random'。 */
   setStyle(style, cause = 'swap') {
     const look = { ...style };
     if (!PEDESTAL.has(this.mode) || !this.chars.length) { this.style = look; return; }
@@ -997,21 +997,21 @@ export class Showcase {
     if (sameStyle(look, want)) return;
     const kind = cause === 'preset' || cause === 'random' ? 'dip' : 'pop';
     const L = this.look;
-    // still before the swap point of the running change → just retarget it
+    // 仍在进行中切换的替换点之前 → 直接重定向目标
     if (L && !L.swapped) { L.style = look; if (kind === 'dip' && L.kind === 'pop') { L.kind = 'dip'; } L.cause = cause; return; }
     if (L || this.phase !== 'pose') { this.lookNext = { style: look, cause, kind }; return; }
     this._startLook(look, cause, kind);
   }
 
   _startLook(style, cause, kind) {
-    // full turns only (they end where they started, so nothing has to unwind): outfit spins one way, hair the other
+    // 仅整圈（起止相同，无需回绕）：服装往一边转，头发往另一边
     const spin = cause === 'outfit' ? TAU : cause === 'hair' ? -TAU : 0;
     this.look = { style, cause, kind, t0: this.t, swapped: false, landed: false, spin, dove: false };
     this.danceBack = -1;
     if (kind === 'dip') { this.phase = 'dip'; this.chars[0].trigger('jump'); }
   }
 
-  /** Replace the pedestal kid with one wearing `style` (pre-warmed off-screen so it appears mid-pose, not T-posed). */
+  /** 用穿着 `style` 的小子替换底座小子（在屏幕外预热，使其以预设姿势出现而非 T 姿势）。 */
   _swapChar(style, dance = 'lobby_pose') {
     const old = this.chars[0];
     const c = new this.CharacterClass({ color: this.color.clone(), weapon: this.weapon || 'shooter', style: { ...style }, name: 'preview', isLocal: false });
@@ -1055,7 +1055,7 @@ export class Showcase {
       c.root.visible = !this.won;
       if (!this.won) {
         c.setDance('defeat');
-        for (let k = 0; k < i * 7 + 3; k++) c.update(0.1, c._a); // desync the slump cycles
+        for (let k = 0; k < i * 7 + 3; k++) c.update(0.1, c._a); // 使颓丧动画周期不同步
       }
       this.scene.add(c.root);
       this.chars.push(c);
@@ -1069,7 +1069,7 @@ export class Showcase {
     if (!this.mode) return;
     this._lastMode = this.mode;
     this.mode = null;
-    this._out = 0.2; // quick fade-out, then _clear()
+    this._out = 0.2; // 快速淡出，然后 _clear()
   }
 
   dispose() {
@@ -1083,7 +1083,7 @@ export class Showcase {
     this._rt?.dispose(); this._rt = null;
   }
 
-  // ---------------------------------------------------------------------------------------------- update
+  // ---------------------------------------------------------------------------------------------- 更新
   update(dt) {
     dt = Math.min(dt || 0, 0.1);
     if (!this._warmState && G.env) this._warmup();
@@ -1115,11 +1115,11 @@ export class Showcase {
 
   _updateLoadout(dt) {
     const t = this.t, st = this.stageL, rnd = this.rand;
-    // pedestal rises in
+    // 底座升起入场
     const stageY = -0.95 * (1 - backOut(t / 0.6, 1.25));
     st.group.position.y = stageY;
     const deckY = stageY + PED.ink;
-    // turntable: user drag + momentum; otherwise a slow sway that drifts home
+    // 转台：用户拖动 + 惯性；否则缓慢摇摆并漂回原位
     const rx = PEDESTAL.has(this.mode) && G.input?.padAxis ? G.input.padAxis(2) : 0;
     if (Math.abs(rx) > 0.25) { this.spinVel = lerp(this.spinVel, rx * 3.4, 1 - Math.exp(-10 * dt)); this.sinceDrag = 0; }
     if (!this.drag) {
@@ -1137,18 +1137,18 @@ export class Showcase {
     const dk = this.decks[0] || (this.decks[0] = { x: 0, z: 0, r: 0, y: 0 });
     dk.x = 0; dk.z = 0; dk.r = PED.R - 0.035; dk.y = PED.ink;
 
-    // character choreography
+    // 角色编排
     let c = this.chars[0];
     let y = 0, sy = 1, twirl = 0, air = false, vy = 0;
     const L = this.look;
     if (this.phase === 'dip') {
-      // costume change: hop, turn squid at the apex and dive into the pedestal ink; the new look bursts back out
+      // 换装：跳跃，在最高点变成鱿鱼并潜入底座墨中；新外观再破墨而出
       const tl = t - L.t0, ant = 0.09, T = 0.4, H = 0.22, y1 = -1.5;
       if (tl < ant) { sy = 1 - 0.12 * Math.sin((Math.PI * 0.5 * tl) / ant); }
       else {
         const x = Math.min(1, (tl - ant) / T);
-        // ballistic from 0 through apex H down to y1 at x = 1
-        const b = 2 * H + 2 * Math.sqrt(H * H - H * y1), a = y1 - b; // y(x) = a x² + b x: apex H, y(1) = y1
+        // 从 0 经过最高点 H 下落到 x = 1 处的 y1 的弹道
+        const b = 2 * H + 2 * Math.sqrt(H * H - H * y1), a = y1 - b; // y(x) = a x² + b x：最高点 H，y(1) = y1
         y = a * x * x + b * x; vy = (2 * a * x + b) / T; air = true;
         twirl = 1.2 * eInOut(x);
         c._a.form = x > 0.3 ? 'squid' : 'kid';
@@ -1169,7 +1169,7 @@ export class Showcase {
       }
     }
     if (this.phase === 'emerge') {
-      // bursts out of the ink: ballistic from inside the pedestal, stretched on the way up, squash on landing
+      // 破墨而出：从底座内部开始的弹道，上升时拉伸，落地时压扁
       const t0 = 0.12, y0 = -1.45, tp = 0.4, peak = 0.3;
       const g = (2 * (peak - y0)) / (tp * tp), v0 = g * tp;
       const te = t - this.emT0 - t0;
@@ -1187,7 +1187,7 @@ export class Showcase {
           c.trigger('land', 7);
           this.fx.crown(0, PED.ink, 0, 0.7, 16, 0.3);
           if (L && L.kind === 'dip') {
-            // new look lands: a short celebration before settling back into the lobby stance
+            // 新外观落地：短暂庆祝后回到大厅站姿
             c.setDance('victory'); this.danceBack = t + 1.7;
             this._sparkleBurst(14);
             this.look = null;
@@ -1221,7 +1221,7 @@ export class Showcase {
     if (this.phase === 'pose') {
       const tl = t - this.landT;
       sy = 1 - 0.13 * wobble(tl, 15, 6.5);
-      // look change: squash (anticipation) → swap at full squash under an ink pop → stretch hop with a twirl → settle
+      // 外观切换：压扁（预备）→ 在最大压扁时于墨水爆裂中替换 → 带旋转的拉伸跳跃 → 稳定
       if (L && L.kind === 'pop') {
         const lt = t - L.t0, ant = 0.085, T = 0.34, H = L.cause === 'outfit' ? 0.2 : 0.13;
         if (lt < ant) { sy *= 1 - 0.15 * Math.sin((Math.PI * 0.5 * lt) / ant); y -= 0.015 * (lt / ant); }
@@ -1241,7 +1241,7 @@ export class Showcase {
           } else {
             if (!L.landed) {
               L.landed = true; c.trigger('land', L.cause === 'outfit' ? 6 : 4.5); this.landT = t; this.fx.crown(0, PED.ink, 0, 0.5, 10, 0.3);
-              // look-specific flourish (no-ops when the character has no such trigger)
+              // 针对特定外观的花式动作（角色无此触发器时为空操作）
               c.trigger(L.cause === 'outfit' ? 'admire' : L.cause === 'hair' ? 'hairflip' : 'wink');
             }
             if (x > 1.35) this.look = null;
@@ -1264,11 +1264,11 @@ export class Showcase {
     c.root.scale.set(sxz, sy, sxz);
     c.root.rotation.y = -0.45 + yawStage + twirl;
     c.update(dt, a);
-    // contact shadow
+    // 接触阴影
     const hgt = Math.max(0, y);
     this._contactAt(0, 0, deckY + 0.004, 0, 0.78 * (1 + hgt * 0.8), y < -0.05 ? 0 : 0.8 * (1 - c01(hgt / 1.1) * 0.75));
 
-    // idle life: a few ink bubbles drifting up off the pedestal, glints around the kid
+    // 待机生机：几个墨泡从底座向上飘，小子周围有闪光
     if (t > 1.2) {
       this.emit.bubble += dt * 0.85;
       while (this.emit.bubble >= 1) {
@@ -1286,7 +1286,7 @@ export class Showcase {
     }
   }
 
-  // a ring of glints around the kid (look changes)
+  // 小子周围一圈闪光（外观切换时）
   _sparkleBurst(n) {
     const rnd = this.rand;
     for (let i = 0; i < n; i++) {
@@ -1299,7 +1299,7 @@ export class Showcase {
   _updateResults(dt) {
     const t = this.t, rnd = this.rand, won = this.won;
     const slots = this.slots;
-    // drums rise from under the UI band, centre first
+    // 墨鼓从 UI 条带下方升起，中央先起
     this.decks.length = slots.length;
     for (let i = 0; i < slots.length; i++) {
       const S = slots[i], d = this.stageR.drums[i];
@@ -1308,7 +1308,7 @@ export class Showcase {
       const dk = this.decks[i] || (this.decks[i] = { x: 0, z: 0, r: 0, y: 0 });
       dk.x = S.x; dk.z = S.z; dk.r = S.R - 0.04; dk.y = d.position.y + DRUM.ink;
     }
-    // squidkids: winners drop in one by one and splash down; losers ride the drums up, already slumped
+    // 鱿鱼崽：胜者逐个落下并溅起水花；败者随墨鼓升起，已呈颓丧状
     for (let i = 0; i < this.chars.length; i++) {
       const c = this.chars[i], S = c._slot, a = c._a, dk = this.decks[i];
       a.time = G.time;
@@ -1340,12 +1340,12 @@ export class Showcase {
       this._contactAt(i, S.x, dk.y + 0.004, S.z, 0.74 * (1 + hgt * 0.35), c.root.visible ? 0.78 * (1 - c01(hgt / 2.5) * 0.85) : 0);
     }
     if (won) {
-      // confetti cannons from both wings + a rain that tapers to a gentle trickle
+      // 两翼的彩纸炮 + 逐渐减弱为轻柔细流的彩纸雨
       const ev = this.events;
       if (ev.cannon === 0 && t > 0.98) { ev.cannon = 1; this.confetti.burst(-3.3, 0.1, 0.8, 0.42, 1, -0.12, 95, 8.8, 0.7); this.confetti.burst(4.3, 0.1, 0.8, -0.42, 1, -0.12, 95, 8.8, 0.7); }
       if (ev.cannon === 1 && t > 1.3) { ev.cannon = 2; this.confetti.burst(-3.0, 0.2, 0.6, 0.3, 1, -0.1, 45, 7.2, 0.8); this.confetti.burst(4.0, 0.2, 0.6, -0.3, 1, -0.1, 45, 7.2, 0.8); }
       if (t > 0.9) this.confetti.rain(dt, lerp(30, 5, sstep(1.5, 7, t)), -2.9, 4.0, -1.1, 1.0, 3.9);
-      // glossy ink bombs arc in from off-stage and splat on the drums
+      // 光亮墨水炸弹从舞台外弧线飞来，在墨鼓上炸开
       const plan = [[1.05, 0, -1], [1.3, 2, 1], [1.62, 1, -1], [2.0, 3, 1], [3.6, 0, 1], [5.2, 2, -1], [6.9, 1, 1]];
       while (ev.bombs < plan.length && t > plan[ev.bombs][0]) {
         const [, di, side] = plan[ev.bombs++];
@@ -1355,7 +1355,7 @@ export class Showcase {
         const sx = tx + side * (2.4 + rnd()), sy2 = ty - 1.2, sz = tz - 2.2, T = 0.78, g = 9.5;
         this.fx.drop(sx, sy2, sz, (tx - sx) / T, (ty - sy2) / T + 0.5 * g * T, (tz - sz) / T, 0.05 + rnd() * 0.025, 2, 3);
       }
-      // gold/white glints over the team
+      // 队伍上方金色/白色闪光
       this.emit.spark += dt * (t < 3 ? 7 : 3.5);
       while (this.emit.spark >= 1) {
         this.emit.spark -= 1;
@@ -1364,14 +1364,14 @@ export class Showcase {
         this.sparks.spawn(S.x + (rnd() - 0.5) * 1.3, S.top + 0.3 + rnd() * 2.0, S.z + (rnd() - 0.5) * 0.8, 0.07 + rnd() * 0.08, col, 0.6 + rnd() * 0.7);
       }
     } else if (t > 1.0) {
-      // defeat: a light, slow ink drizzle pattering on the podium
+      // 失败：轻柔缓慢的墨水细雨拍打领奖台
       this.emit.spark += dt * 2.4;
       while (this.emit.spark >= 1) {
         this.emit.spark -= 1;
         this.fx.drop(-2.4 + rnd() * 5.6, 3.6 + rnd() * 0.8, -0.8 + rnd() * 1.4, 0, -2.5, 0, 0.013 + rnd() * 0.012, 4, 3);
       }
     }
-    // bubbles off the drum tops (both moods)
+    // 墨鼓顶部的气泡（两种氛围）
     if (t > 1.5) {
       this.emit.bubble += dt * (won ? 1.1 : 0.7);
       while (this.emit.bubble >= 1) {
@@ -1382,8 +1382,8 @@ export class Showcase {
     }
   }
 
-  // ---------------------------------------------------------------------------------------------- framing
-  // Free screen areas come from the live DOM (layout boxes, transform-free) with stylesheet-formula fallbacks.
+  // ---------------------------------------------------------------------------------------------- 构图
+  // 空白屏幕区域来自实时 DOM（布局盒，无变换），并以样式表公式回退。
   _measureUI(W, H) {
     const U = this.ui;
     const u = Math.min(W * 0.01, H * 0.017778);
@@ -1410,20 +1410,20 @@ export class Showcase {
         const tag = box('.iw-results:not(.is-leaving) .iw-res__metarow');
         if (hd && hd.b < H * 0.5) U.titleB = Math.min(hd.b, tag ? tag.b + 8 : hd.b);
         if (bd && bd.t > H * 0.25) U.bandB = bd.t;
-        // podium moment: the scoreboard is still below the fold → frame the team big
+        // 领奖台时刻：计分板仍在首屏之下 → 将队伍构图得更大
         if (document.querySelector('.iw-results.is-intro:not(.is-leaving)')) U.bandB = H * 0.86;
       }
       if (U.stamp < 0) { U.s.panelR = U.panelR; U.s.titleR = U.titleR; U.s.titleB = U.titleB; U.s.bandB = U.bandB; }
       U.stamp = this.t;
     }
-    // ease toward new measurements so a late layout never snaps the camera
+    // 缓动到新测量值，使迟到的布局不会让相机突跳
     const k = 1 - Math.exp(-8 * (this._fdt || 0.016));
     U.s.panelR += (U.panelR - U.s.panelR) * k; U.s.titleR += (U.titleR - U.s.titleR) * k;
     U.s.titleB += (U.titleB - U.s.titleB) * k; U.s.bandB += (U.bandB - U.s.bandB) * k;
     return U.s;
   }
 
-  // Orbit the focus point, aim at it, then lens-shift so the focus lands on screen pixel (sx, sy).
+  // 环绕焦点，对准它，然后镜头偏移，使焦点落在屏幕像素 (sx, sy) 上。
   _place(focus, yaw, pitch, dist, fov, sx, sy, W, H, roll = 0) {
     const cam = this.camera, cp = Math.cos(pitch);
     cam.fov = fov;
@@ -1436,8 +1436,8 @@ export class Showcase {
     cam.updateMatrixWorld();
   }
 
-  // Pedestal framing for a mode → o { fy, yaw, pitch, dist, fov, sx, sy, roll }. Loadout: whole kid + pedestal in the free
-  // area right of the panel. Locker: closer, a touch lower angle, the kid fills more of the frame (the look is the point).
+  // 某模式的底座构图 → o { fy, yaw, pitch, dist, fov, sx, sy, roll }。配装：整个小子 + 底座位于
+  // 面板右侧的空白区域。更衣室：更近、角度略低，小子占据更多画面（外观才是重点）。
   _pedestalShot(mode, W, H, U, o) {
     const t = this.t, locker = mode === 'locker';
     const fov = locker ? 23 : 25, tanH = Math.tan((fov * Math.PI) / 360);
@@ -1463,7 +1463,7 @@ export class Showcase {
   _cameraPedestal(mode, W, H) {
     const U = this._measureUI(W, H);
     const A = this._pedestalShot(mode, W, H, U, this._shotA);
-    // switching loadout ⇄ locker keeps the kid on stage and glides the camera between the two framings
+    // 在配装 ⇄ 更衣室之间切换时，小子留在舞台上，相机在两种构图间滑动
     if (this.shotFrom && this.shotT < 0.75) {
       const B = this._pedestalShot(this.shotFrom, W, H, U, this._shotB);
       const k = eInOut(this.shotT / 0.75);
@@ -1480,7 +1480,7 @@ export class Showcase {
     const topPx = H * 0.05;
     const feetPx = Math.min(H * 0.66, Math.max(H * 0.34, U.bandB - H * 0.11));
     let k = (feetPx - topPx) / (yHead - yFeet);
-    // horizontal: stay clear of the title block and inside the right edge
+    // 水平方向：避开标题区块并保持在右边缘之内
     let xL = 0, xR = 0, yTopL = yHead;
     for (const S of this.slots) {
       if (S.x - 0.42 < xL) { xL = S.x - 0.42; yTopL = S.top + CHAR_H + 0.28; }
@@ -1506,10 +1506,10 @@ export class Showcase {
     this._place(this._tgt.set(0, fy, 0), yaw, pitch, dist, fov, sx0, sy, W, H);
   }
 
-  // ---------------------------------------------------------------------------------------------- portraits
-  // Studio portraits for menu tiles: the kid is posed in this same scene (same lights → the character shaders are already
-  // compiled, and portraits match the pedestal look), rendered into a small MSAA HDR target, tone mapped + sRGB encoded
-  // by a resolve pass (straight alpha, transparent background) and read back into a 2D canvas. One per frame; cached.
+  // ---------------------------------------------------------------------------------------------- 肖像
+  // 菜单图块的棚拍肖像：小子在同一场景中摆姿势（相同灯光 → 角色着色器已
+  // 编译，且肖像与底座外观一致），渲染到小型 MSAA HDR 目标，由解析通道进行色调映射 + sRGB 编码
+  // （非预乘 alpha、透明背景）并读回 2D canvas。每帧一个；已缓存。
   portrait(req, cb) {
     const key = [req.kind || 'head', req.size | 0 || 128, '#' + this._c2.set(req.color || this.color).getHexString(), req.weapon || '',
       ...Object.keys(req.style || {}).sort().map((k) => `${k}:${req.style[k]}`)].join('|');
@@ -1517,12 +1517,12 @@ export class Showcase {
     if (hit) { cb(copyCanvas(hit)); return null; }
     let q = this._pq.find((x) => x.key === key);
     if (q) q.cbs.push(cb); else this._pq.push((q = { key, req: { ...req, style: { ...(req.style || {}) } }, cbs: [cb] }));
-    // handle: cancel() drops this request (a job nobody waits for any more is skipped, never rendered)
+    // 句柄：cancel() 丢弃此请求（不再有人等待的任务会被跳过，绝不渲染）
     return { cancel: () => { const i = q.cbs.indexOf(cb); if (i >= 0) q.cbs.splice(i, 1); } };
   }
 
   _portraitStep() {
-    // the podium lights are aimed at the results stage; portraits wait until it's gone. Shaders first (see _warmup).
+    // 领奖台灯光对准结算舞台；肖像会等到它消失。先编译着色器（见 _warmup）。
     if (this.mode === 'results' || (!this.mode && this._out > 0 && this._lastMode === 'results')) return;
     if (this._warmState !== 'done' || (this._pflight || 0) >= 2) return;
     while (this._pq.length && !this._pq[0].cbs.length) this._pq.shift();
@@ -1544,7 +1544,7 @@ export class Showcase {
   _renderPortrait(req) {
     const r = this.r, S = Math.max(32, Math.min(512, req.size | 0 || 128)), kind = req.kind || 'head';
     this._renderPortraitSetup(S);
-    // isolate the portrait kid in the showcase scene (lights stay)
+    // 在展示场景中隔离肖像小子（灯光保留）
     return this._renderPortraitRun(req, S, kind, r);
   }
 
@@ -1560,7 +1560,7 @@ export class Showcase {
         vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }',
         fragmentShader: /* glsl */`
           uniform sampler2D tMap; uniform float uExposure; varying vec2 vUv;
-          vec3 neutral(vec3 color) { // three.js NeutralToneMapping (the canvas' tone mapper), exposure applied
+          vec3 neutral(vec3 color) { // three.js NeutralToneMapping（画布所用的色调映射器），已应用曝光
             const float S0 = 0.8 - 0.04; const float D = 0.15;
             color *= uExposure;
             float x = min(color.r, min(color.g, color.b));
@@ -1602,10 +1602,10 @@ export class Showcase {
     c.setDance(kind === 'body' ? 'lobby_pose' : 'menu_idle');
     this.scene.add(c.root);
     for (let i = 0; i < 14; i++) { a.time = i / 30; c.update(1 / 30, a); }
-    // framing
+    // 取景
     const cam = this._pcam || (this._pcam = new THREE.PerspectiveCamera(18, 1, 0.05, 40));
-    // three-quarter view from the kid's right (the key-lit side); tiles put a name label over the bottom ~25 %, so
-    // the subject sits a little high in frame
+    // 从小子右侧（主光侧）的四分之三视角；图块会在底部约 25% 覆盖名字标签，因此
+    // 主体在画面中稍偏高
     let fy, span, yaw = -0.4, pitch = -0.06, fx = 0, fz = 0;
     const fov = 18;
     if (kind === 'body') { fy = 0.72; span = 1.74; yaw = -0.3; pitch = -0.07; }
@@ -1623,7 +1623,7 @@ export class Showcase {
     cam.lookAt(fx, fy, fz);
     cam.near = Math.max(0.05, dist - 3); cam.far = dist + 3;
     cam.updateProjectionMatrix();
-    // render → resolve → read back
+    // 渲染 → 解析 → 读回
     const prevRT = r.getRenderTarget(), prevAuto = r.autoClear, prevAlpha = r.getClearAlpha();
     r.getClearColor(this._clr);
     r.autoClear = false;
@@ -1638,15 +1638,15 @@ export class Showcase {
     this._pres.uniforms.uExposure.value = r.toneMappingExposure;
     r.setRenderTarget(this._prt8);
     r.render(this._presScene, this.compCam);
-    // async read-back (PBO + fence): no GPU pipeline stall; the next portrait may reuse the target right away
+    // 异步读回（PBO + fence）：无 GPU 管线停顿；下一张肖像可立即复用目标
     const buf = new Uint8Array(S * S * 4);
     const read = r.readRenderTargetPixelsAsync ? r.readRenderTargetPixelsAsync(this._prt8, 0, 0, S, S, buf) : Promise.resolve(r.readRenderTargetPixels(this._prt8, 0, 0, S, S, buf));
     this._pres.uniforms.tMap.value = null;
     r.setRenderTarget(prevRT);
     r.setClearColor(this._clr, prevAlpha);
     r.autoClear = prevAuto;
-    r.shadowMap.needsUpdate = true; // the pedestal render after us needs its own shadow pass
-    // restore
+    r.shadowMap.needsUpdate = true; // 之后进行的底座渲染需要自己的阴影通道
+    // 恢复
     this.scene.remove(c.root); c.dispose?.();
     for (const o of hidden) o.visible = true;
     if (idle) this._setColor(keepCol);
@@ -1662,8 +1662,8 @@ export class Showcase {
     });
   }
 
-  // Compile every showcase shader (pedestal, ink, FX pools, a squidkid under these lights, the portrait resolve)
-  // asynchronously once, right after boot, so the first loadout / locker / portrait never hitches on a compile.
+  // 在启动后立即异步编译一次所有展示用着色器（底座、墨水、特效池、此灯光下的鱿鱼崽、肖像解析）
+  // 使首次配装 / 更衣室 / 肖像不会因编译而卡顿。
   _warmup() {
     if (this._warmState) return;
     this._warmState = 'busy';
@@ -1689,8 +1689,8 @@ export class Showcase {
     } catch (e) { console.warn('[showcase] warm-up', e); this._warmState = 'done'; }
   }
 
-  // ---------------------------------------------------------------------------------------------- render
-  // MSAA HDR target: the composer's spare ping-pong buffer when it matches the canvas, else a private one.
+  // ---------------------------------------------------------------------------------------------- 渲染
+  // MSAA HDR 目标：合成器的备用乒乓缓冲（若与 canvas 匹配），否则使用私有缓冲。
   _target() {
     const r = this.r;
     r.getDrawingBufferSize(this._dbs);
